@@ -460,23 +460,28 @@ describe("fetchDocData suggestion readability", () => {
 
     // An empty list here is authoritative — the doc really has no suggestions.
     expect(result.suggestions).toEqual([]);
+    expect(result.suggestionThreads).toEqual([]);
     expect(result.suggestionsUnavailable).toBeUndefined();
   });
 
   it("reports 'denied' when suggestions are withheld but the text reads", async () => {
-    const denied = driveError(403, "The caller does not have permission to access the document suggestions");
     documentsGet
       .mockReset()
-      // with threads, then without threads — both refused — then text only
-      .mockRejectedValueOnce(denied)
-      .mockRejectedValueOnce(denied)
+      // The threaded read is refused (no comment access); the text-only retry reads.
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
       .mockResolvedValueOnce(plainDocResponse());
 
     const result = await fetchDocData(auth, "doc1");
 
-    // The retry drops the suggestion fields, so the empty list proves nothing.
+    // One retry, with no suggestion or comment fields at all.
+    expect(documentsGet).toHaveBeenCalledTimes(2);
+    const retry = documentsGet.mock.calls[1][0];
+    expect(retry.commentsViewMode).toBeUndefined();
+    expect(retry.suggestionsViewMode).toBeUndefined();
+    // So the empty list proves nothing, and there's no thread list to sync.
     expect(result.documentText).toContain("Hello");
     expect(result.suggestionsUnavailable).toBe("denied");
+    expect(result.suggestionThreads).toBeUndefined();
   });
 
   it("reports 'denied' when the document itself is inaccessible", async () => {
@@ -558,18 +563,5 @@ describe("fetchDocData suggestion threads", () => {
     expect(result.suggestionContent["suggest.open"].insertedText).toBe("x");
   });
 
-  it("falls back to the body-only read when the threads are refused", async () => {
-    documentsGet
-      .mockReset()
-      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
-      .mockResolvedValueOnce(plainDocResponse());
 
-    const result = await fetchDocData(auth, "doc1");
-
-    expect(documentsGet).toHaveBeenCalledTimes(2);
-    expect(documentsGet.mock.calls[1][0].commentsViewMode).toBeUndefined();
-    expect(result.suggestionThreads).toBeUndefined();
-    expect(result.suggestionsUnavailable).toBeUndefined();
-    expect(result.documentText).toContain("Hello");
-  });
 });

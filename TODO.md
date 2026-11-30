@@ -62,6 +62,7 @@ Easy:
   * deleted replies are dropped from suggestion threads (no tombstones), so a delete + new reply between syncs can hide the reply; posts have IDs and exact createTimes now, so an ID-based read boundary could fix this (schema change)
   * not yet verified: suggestions in headers/footers/footnotes, commenter/viewer behavior
   * the extension is still the only source for "original content deleted" on suggestions
+* cleanup: drop the deprecated `comments.suggestion_content_hash` column and its index (migration; needs schema review)
 * for comments, the API can't tell us if they're attached to deleted text
   * the extension detects this from the doc's "Original content deleted" marker,
     but there's no way to know from the API alone
@@ -72,8 +73,6 @@ Easy:
     * we don't get clickable links in the view
 * *the quoted text we display for comments is always a snapshot from creation time*
 * other locales / languages - some parsing code for emails, times and dates, etc, won't work right
-* we match suggestions across drive/gmail/extension by hash on old/new text, but text is empty for format and spacing changes, so they'll have collisions
-  * now only a fallback: the Docs API thread sync gives every suggestion its disco ID, so Gmail joins by ID
 
 ## consider later
 * we fetch all comments with full reply text when opening the comments page

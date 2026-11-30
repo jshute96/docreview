@@ -68,21 +68,23 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
   parser still honors `deleted: true` if it ever appears.)
 
 **Not yet verified:** that suggestions in headers/footers/footnotes are in the list, and how a
-commenter (vs editor) or viewer is treated. A 403 on the threaded request falls back to the body-only sync below.
+commenter (vs editor) or viewer is treated. A 403 on the threaded request means the user
+can't see comments (and so can't see suggestions either) — see
+[Read failures and view-only access](#read-failures-and-view-only-access).
 
 ## Sync Approach
 
-`syncComments` uses `syncSuggestionThreads` whenever `fetchDocData` returned threads, and the
-body-only `syncDocsSuggestions` only as a fallback.
+`syncComments` syncs suggestions with `syncSuggestionThreads` from the thread list
+`fetchDocData` returns. (Older versions read only the suggestions inline in the body; rows
+they created carry just a `suggest.xxx` ID and are linked by the first thread sync — step 4
+below.)
 
 ### Thread sync (normal path)
 
 For each thread:
 
-1. **Match** the row by `googleSuggestionId`, then by `googleCommentId` (disco ID), then — for
-   the rare row with neither ID (a Gmail notification whose link had no usable disco ID) — by a
-   unique content-hash match.
-2. **Merge** if both lookups found *different* rows (a body-only row with the suggestion ID and
+1. **Match** the row by `googleSuggestionId`, then by `googleCommentId` (disco ID).
+2. **Merge** if both lookups found *different* rows (an old row with only the suggestion ID and
    a Gmail-created row with the disco ID): the suggestion-ID row is deleted and its ID moved
    onto the disco-ID row, which came from a live source and carries the user's read state.
    A star on either survives. A row claimed by an earlier thread in the same pass is skipped,
@@ -107,10 +109,10 @@ For each thread:
    flap). Status uses `computeSuggestionStatusUpdate` and doc unarchive
    `suggestionShouldUnarchive` (`src/lib/suggestion-status.ts`); the read boundary uses `nextReadSlotCount`, exactly as for comments.
    - **Quiet baseline on first link.** A row without a disco ID has never been linked to a
-     thread — it came from the body-only sync, which knew nothing of replies, so its counts
+     thread — it came from an older version's body-only sync, which knew nothing of replies, so its counts
      are zeros rather than an earlier view of the thread. Diffing against them would report
      the whole history as new. The first link instead fills in the metadata, marks the
-     thread read, and changes status only as the body-only sync would have (an Inbox row
+     thread read, and changes status only as that sync would have (an Inbox row
      that has closed moves to Archived). This is what keeps the rollout from flooding
      Inboxes with old replies and old accepts.
 5. **Close** rows whose suggestion is missing from the list. With every open and closed
@@ -121,9 +123,11 @@ For each thread:
 
 The suggestion type comes from the body classification when the suggestion is open (it
 detects formatting changes rendered as delete+insert of identical text) and from the summary
-label otherwise. The content hash is computed from body text when there is some and left
-as-is otherwise; for thread-linked rows it only matters to Gmail's fallback matching, which
-now matches by disco ID first anyway.
+label otherwise.
+
+There is no content-hash matching: every row is found by an ID. (Older versions paired rows
+from different sources by a hash of the suggestion text; `suggestionContentHash` is no longer
+written or read and is marked for removal in the schema.)
 
 ### Single-suggestion sync
 
@@ -134,45 +138,30 @@ per-suggestion Refresh, the thread GET/POST for suggestions, and the re-read aft
 suggestion write. No freshness retry is needed: re-reads straight after writes have
 always included them.
 
-### Body-only fallback
+### Read failures and view-only access
 
-When the Docs API won't return suggestion threads (it answers the `commentsViewMode`
-request with a 403 — the user can't view comments), `fetchDocData` retries without
-`commentsViewMode` and `syncComments` falls back to `syncDocsSuggestions`, the sync
-Docreview used before threads existed. It reads `documents.get` with
-`suggestionsViewMode: "SUGGESTIONS_INLINE"` and `includeTabsContent: true`, then
-recursively walks the structural elements of every tab (including nested child tabs,
-tables, and table-of-contents blocks) to collect all pending suggestion IDs (`suggest.xxx`). Each is upserted into the Comment table:
+The sync treats absence from the thread list as proof a suggestion is gone, so it only runs
+on an **authoritative** read. `fetchDocData` handles its own errors (except `invalid_grant`,
+an expired OAuth token, which it rethrows so the route can answer 401 — see `docs/auth.md`)
+and says why it has no thread list with `suggestionsUnavailable`:
 
-- **Create** (new): `type: "SUGGESTION"`, `googleSuggestionId` set to the `suggest.xxx` ID,
-  `suggestionType` set, `resolved: false`, `status: "INBOX"` if `doc.role === "AUTHOR"`,
-  otherwise `"ARCHIVED"`. `driveCreatedAt` and `driveModifiedAt` are set to
-  `doc.lastModifiedInDrive` (Docs API doesn't provide per-suggestion timestamps).
-- **Update** (existing): only `suggestionType` is updated (preserves user-set status).
+- **`"denied"`** — the threaded read got a 403 (the user can't view comments; in Google Docs
+  that also means they can't see suggestions), or the doc is gone (404). On a 403 it retries
+  once with no suggestion or comment fields, so the document text can still be shown.
+- **`"error"`** — any other failure (transient).
 
-After upserting, any `suggest.xxx` records **no longer in the Docs API response** are
-marked `resolved: true` (the suggestion was accepted or rejected). This runs even when the
-Docs API returns zero suggestions, so the last remaining suggestion is correctly resolved —
-and in that case rows without a `googleSuggestionId` are resolved too (see
-[Resolution and cleanup](#resolution-and-cleanup)).
-
-The resolution step treats absence as proof of closure, so it only runs on an
-**authoritative** read. `fetchDocData` handles its own errors (except `invalid_grant`, an
-expired OAuth token, which it rethrows so the route can answer 401 — see `docs/auth.md`)
-and returns an empty suggestion list on failure, so it also sets `suggestionsUnavailable`
-to say why the list is empty: `"denied"` when Drive refused the call with a 403 or 404 — including the view-only case,
-where it is retried without suggestion fields and succeeds with text but no suggestion data
-— and `"error"` for any other failure. Only the HTTP status decides which; the message
-regex nearby widens the choice of log level, not this, since "settled" means callers stop
-retrying. `syncComments` returns before Phase 3 either way — `suggestionsDenied` for
-`"denied"`, `transientError` for `"error"` — so nothing is resolved from a list we were
-never allowed to see. This mirrors `permissionDenied` / `commentsAreHidden()` on the
-comments side.
+`syncComments` returns before the suggestion phase either way — `suggestionsDenied` for
+`"denied"`, `transientError` for `"error"` — so nothing is resolved from a list we were never
+allowed to see. It also treats a read that somehow lacks a thread list as `transientError`.
+This mirrors `permissionDenied` / `commentsAreHidden()` on the comments side.
 
 `suggestionsDenied` is deliberately **not** `permissionDenied`: the doc's comments synced
 fine, so it isn't a failed doc, and counting it as one would let a set of view-only docs
 zero out the success count and block the Drive changes-token update (see
 [`refresh.md` § Systemic Failure Protection](./refresh.md#systemic-failure-protection-allfailed)).
+
+A user without comment access can still get Gmail notifications (an @-mention, or access
+removed after the fact); those suggestions arrive as Gmail-only rows — see below.
 
 ## Writes (Docs API batchUpdate)
 
@@ -237,95 +226,36 @@ Suggestions are stored with two separate ID fields:
   `headPost.postId`. Used for `?disco=` deep links, to join with Gmail notifications, and to
   key the extension's per-thread flags.
 
-The thread sync sets both on every suggestion it sees. A row can still have just one: a
-disco-only row that a Gmail notification created before the next sync, or a
-suggestion-ID-only row from the body-only fallback.
+The thread sync sets both on every suggestion it sees. A row can have just one: a disco-only
+row a Gmail notification created for a suggestion the sync can't see, or a
+suggestion-ID-only row left by an older version, until the doc's next sync links it.
 
 Comments use only `googleCommentId` (Drive comment ID). Both fields have unique indexes
 with `docId`. PostgreSQL treats NULLs as distinct in unique constraints, so NULL values
 in either field don't conflict.
 
-## Cross-Source Merge (Docs API + Gmail)
+## Gmail Notifications
 
-Suggestion rows come from two writers: the Docs API sync and Gmail notification merge
-(`suggestion-merge.ts`). With thread data, every Docs API row carries the disco ID, and a
-Gmail notification's `discussionId` is that same ID, so the two join on `googleCommentId`
-directly. A Gmail notification that arrives first inserts a disco-only row, which the next
-thread sync links by disco ID (merging it with a body-only row for the same suggestion if
-one exists — see [Thread sync](#thread-sync-normal-path)).
+Suggestion rows have two writers: the Docs API thread sync, which owns them, and the Gmail
+notification merge (`mergeSuggestionsFromGmail`), which mirrors the comment merge
+(`mergeCommentsFromGmail`; both use the helpers in `comment-merge.ts`):
 
-The content hash (`suggestionContentHash`) is the fallback join, used only where an ID
-can't be: a Gmail row whose notification link had no usable disco ID, and docs in the
-body-only fallback, where Docs API rows have no disco ID.
+- A notification's `discussionId` is the suggestion's disco ID — the same ID the thread sync
+  stores as `googleCommentId` — so the two join on it directly.
+- If a row with that disco ID exists, the merge does nothing: the thread sync maintains it.
+  A refresh runs the sync before the merge, so this is the normal case.
+- Otherwise it inserts a row keyed by the disco ID: `INBOX`, the type from the notification's
+  Add/Delete/Replace label, its times, and its reply count. That happens for a suggestion
+  the sync can't see — no comment access (a notification can still arrive for an @-mention,
+  or after access was removed) — or one created since the sync ran. If the sync later sees
+  the suggestion, it links the row by disco ID (and merges it with an old `suggest.xxx`-only
+  row for the same suggestion, if one exists).
+- A notification without a valid disco ID is skipped, as for comments. (Not observed in
+  practice; the check guards the join key.)
 
-**Observed source behavior.** Each source exposes suggestion text differently, and the
-normalizer rules below are driven by these observations:
-
-| Source | Whitespace | Length | Truncation marker |
-|--------|------------|--------|-------------------|
-| Docs API (`documents.get` body) | Verbatim, including paragraph-crossing newlines | Full | — |
-| Gmail notification body | Trimmed and whitespace runs collapsed to one space | ~100 chars | Single-character `…` glyph |
-
-Because Gmail ships pre-truncated + collapsed text while the Docs API ships full text, the
-hash can only match if the stricter treatment is applied to every input.
-
-**Text Normalization:** To ensure the Docs API and Gmail hashes match, both strings are
-normalized before hashing:
-1. Trailing ellipses (both `...` and `…`) are removed — this allows truncated Gmail
-   text to match full Docs API text.
-2. Strings are trimmed and all whitespace sequences (including newlines) are replaced
-   by a single space.
-3. The normalized string is truncated to 100 characters.
-4. Truncated strings are trimmed again to ensure no trailing spaces.
-
-**Assembly Logic:** When collecting suggestion fragments from the Docs API, Docreview
-preserves structural newlines between fragments (e.g., when a suggestion spans multiple
-paragraphs). This ensures that normalized whitespace exists between these fragments in the
-final hash. Only the final trailing newline of the fully concatenated suggestion is
-stripped before storage.
-
-### What Gmail merge writes
-
-| Column | Gmail notification | Rule |
-|--------|-------------------|------|
-| `googleCommentId` | `discussionId` (`AAA*` or `doco.*`) | Set on insert / hash match |
-| `suggestionContentHash` | from notification text | Only fills when missing (the notification is a truncated snapshot) |
-| `suggestionType` | from Add/Delete/Replace/Other | On insert |
-| `driveCreatedAt` / `driveModifiedAt` | `time` (minute precision) | On insert / hash match; the thread sync later writes exact times |
-| `replyCount` / `replySlotCount` | `replies.length` | High-water marks (below) |
-| `status` | — | Inserted as `INBOX`; an unresolved `ARCHIVED` hash match is promoted to `INBOX` |
-
-When Gmail finds the row by disco ID (the normal case once the thread sync has linked it),
-it only fills a missing hash — the thread sync owns everything else.
-
-**Gmail reply counts:** A notification carries no read state and never lists deleted
-replies, so the merge takes each count as a high-water mark against its own column and
-leaves the read boundary alone. Because the boundary is a *read* count, raising the total
-is by itself what makes the new replies unread. Raising `replySlotCount` keeps the next sync
-from counting the same replies as new a second time.
-
-### Resolution in the body-only fallback
-
-*The thread sync reads accepted/rejected status directly and closes a missing row only
-because the suggestion no longer exists — see [Thread sync](#thread-sync-normal-path). This
-section is the body-only fallback.*
-
-Only pending suggestions appear in the document body. After upserting live suggestions, any
-row **with a `googleSuggestionId`** that is not in the live set is marked `resolved: true`
-(and `INBOX → ARCHIVED`; other statuses such as `MUTED` are kept). Absence is the only signal
-the body gives, so accepted, rejected and withdrawn look the same.
-
-Rows without a `googleSuggestionId` (Gmail-first rows) are **not resolved while any
-suggestion is still live**: hash matching is too fragile to prove an individual one is gone.
-The exception is an empty live set on a full sync, which closes every unresolved row —
-there's no live suggestion a row could have failed to match. Hint-driven syncs (run seconds
-after the user acted in the doc, where a lagging read could look empty) leave those rows for
-the next full sync. The `fields` mask covers tab bodies, tables and tables of contents only,
-so a doc whose only open suggestions are in headers/footers/footnotes can look empty here.
-
-If hash matching fails, a Gmail row and a Docs API row can stay separate for the same
-suggestion. With the thread sync available both get linked by ID; in the fallback the
-Gmail row may linger as a duplicate until the doc has no live suggestions left.
+There is no content-hash matching. Older versions paired Gmail rows with Docs API rows by a
+hash of the normalized suggestion text, because the Docs API rows had no disco ID; with
+disco IDs on both sides, nothing needs it.
 
 ---
 
@@ -371,9 +301,9 @@ full suggestion objects; the page reads only the three info fields, so it keeps 
 Google Docs supports `?disco={id}` to open the doc and jump directly to a comment or
 suggestion thread. The ID must be a Drive comment ID (`AAAB0xxx`, or the newer `doco.<base64url>` format).
 
-Every suggestion the thread sync has seen has `googleCommentId` (the thread's
-`headPost.postId`), and the Open button uses `?disco=` to jump directly to it. Only a row
-from the body-only fallback, with just `googleSuggestionId`, opens the doc without `?disco=`.
+Every suggestion the thread sync or a Gmail notification has seen has `googleCommentId` (the
+thread's `headPost.postId`), and the Open button uses `?disco=` to jump directly to it. Only
+an old row not yet linked, with just `googleSuggestionId`, opens the doc without `?disco=`.
 
 Clicking a row always opens the doc using `window.open` with a named window
 (`"docreview-comment-window"`) so repeated clicks reuse the same tab.
@@ -391,13 +321,11 @@ Clicking a row always opens the doc using `window.open` with a named window
 - **No incremental read.** Every sync reads the whole document (body for the text diff, plus
   all threads). There is no per-suggestion or changed-since read.
 
-### Body-only fallback limits
+### Docs without comment access
 
-When the Docs API won't return suggestion threads for a doc, the old limits apply to it:
-no disco ID (no `?disco=` navigation, no join with Gmail other than by content hash), no
-authorship, mention or reply data, timestamps approximated from `doc.lastModifiedInDrive`,
-closure inferred from absence, and no reply/accept/reject from Docreview. Gmail
-notifications fill in what they can (disco ID, reply count, times).
+Without comment access the Docs API shows no suggestions, so Docreview only knows what Gmail
+notifications tell it: the suggestion's type, times and reply count — no thread, no
+authorship, no accept/reject state, and no reply/accept/reject from Docreview.
 
 ### Read tracking can't see deleted replies
 
@@ -462,15 +390,4 @@ For text-change suggestions (INSERT/DELETE/EDIT), the anchor text blockquote is 
 the anchor text blockquote.
 
 Non-text suggestions use `suggestionType: OTHER` in the DB with empty `insertedText` and
-`deletedText`. Their content hashes all collide (`OTHER||`), but primary matching uses
-`googleSuggestionId` or `googleCommentId`, so this is acceptable.
-
-### Permissions and View-Only Access
-
-If a user has "Viewer" access to a document but lacks permission to view suggestions or comments, the Docs API call with `suggestionsViewMode: "SUGGESTIONS_INLINE"` will fail with a `403 Forbidden` error indicating `permission to access the document suggestions`. The threaded call (`commentsViewMode=COMMENTS_VIEW_MODE_INCLUDED`) is refused with a 403 when the user can't view comments.
-
-Docreview handles this gracefully:
-- A 403 on the threaded call falls back to the body-only call (and its sync), so a user who can see suggestions but not comments still gets them.
-- In `fetchDocData`, it logs a warning and retries the fetch *without* requesting suggestions so the document text can still be displayed. The retry can't see suggestions at all, so the result is flagged `suggestionsUnavailable: "denied"` — otherwise its empty suggestion list would be indistinguishable from a doc with none.
-- In `syncComments`, that flag makes the suggestion phase return early with `permissionDenied` before any resolution runs, so existing suggestions in the database are left untouched (not incorrectly marked as resolved).
-- In `fetchAllThreads` (which powers the thread view for the UI), 403 errors are caught and logged as warnings, returning empty lists so the page can continue functioning and load the document text.
+`deletedText`.

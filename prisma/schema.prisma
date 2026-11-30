@@ -184,6 +184,10 @@ model Comment {
   docId              String         @map("doc_id")
   googleCommentId    String?        @map("google_comment_id")
   googleSuggestionId String?        @map("google_suggestion_id")
+  // DEPRECATED — no longer populated or read. It held a content hash used to
+  // pair suggestion rows across sources before the Docs API provided suggestion
+  // threads with disco IDs (see docs/suggestions.md). Existing values are
+  // stale. Drop this column (and the index below) in a later migration.
   suggestionContentHash String?     @map("suggestion_content_hash")
   type               CommentType    @default(COMMENT)
   suggestionType     SuggestionType? @map("suggestion_type")
@@ -238,6 +242,7 @@ model Comment {
 
   @@unique([docId, googleCommentId])
   @@unique([docId, googleSuggestionId])
+  // DEPRECATED with suggestionContentHash — drop together.
   @@index([docId, suggestionContentHash])
   @@map("comments")
 }

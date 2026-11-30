@@ -38,7 +38,6 @@ vi.mock("@/lib/google-drive", async () => {
 import { syncComments, syncSingleComment } from "./sync-comments";
 import { prisma } from "@/lib/prisma";
 import { fetchCommentData, fetchDocData, fetchThreadDetail } from "@/lib/google-drive";
-import { computeSuggestionHash } from "./suggestion-hash";
 import { ExtCommentType } from "@/lib/extension-wire";
 import { CommentStatus, SuggestionType, type Doc } from "@prisma/client";
 
@@ -88,7 +87,7 @@ beforeEach(() => {
   mockComment.deleteMany.mockResolvedValue({ count: 0 });
   mockComment.delete.mockResolvedValue({});
   mockDoc.update.mockResolvedValue({});
-  mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null });
+  mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null, suggestionThreads: [] });
 });
 
 // Helper: a DB comment record (from Prisma findMany) with sensible defaults
@@ -319,61 +318,6 @@ describe("syncComments isInteresting logic", () => {
 
   // --- Suggestion unarchive ---
 
-  it("unarchives for new suggestion on AUTHOR doc", async () => {
-    const doc = makeDoc({ role: "AUTHOR" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "EDIT", insertedText: "new", deletedText: "old" },
-    ], suggestionContent: {}, documentText: null });
-
-    const { shouldUnarchive, suggestionsCreated } = await syncComments(doc, driveAuth);
-    expect(suggestionsCreated).toBe(1);
-    expect(shouldUnarchive).toBe(true);
-  });
-
-  it("creates a Docs-API suggestion as unread", async () => {
-    // The Docs API supplies no reply or authorship data, so the row is one
-    // unread message. Both read counts default to 0, which is exactly that —
-    // the reason the cache stores a *read* count rather than an unread one.
-    const doc = makeDoc({ role: "AUTHOR" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "INSERT", insertedText: "added", deletedText: "" },
-    ], suggestionContent: {}, documentText: null });
-
-    await syncComments(doc, driveAuth);
-
-    const created = mockComment.createMany.mock.calls
-      .flatMap((call) => call[0].data)
-      .find((r: { googleSuggestionId?: string }) => r.googleSuggestionId === "suggest.abc");
-    expect(isThreadRead({ readMessageCount: created.readMessageCount ?? 0, replyCount: 0 })).toBe(false);
-  });
-
-  it("does NOT unarchive for new suggestion on REVIEWER doc", async () => {
-    const doc = makeDoc({ role: "REVIEWER" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "INSERT", insertedText: "added text", deletedText: "" },
-    ], suggestionContent: {}, documentText: null });
-
-    const { shouldUnarchive } = await syncComments(doc, driveAuth);
-    expect(shouldUnarchive).toBe(false);
-  });
-
-  it("does NOT unarchive for existing suggestion", async () => {
-    const doc = makeDoc({ role: "AUTHOR" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "DELETE", insertedText: "", deletedText: "removed text" },
-    ], suggestionContent: {}, documentText: null });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: "DELETE", suggestionContentHash: null }]);
-
-    const { shouldUnarchive, suggestionsCreated } = await syncComments(doc, driveAuth);
-    expect(suggestionsCreated).toBe(0);
-    expect(shouldUnarchive).toBe(false);
-  });
 });
 
 // --------------- Comment status assignment ---------------
@@ -947,44 +891,6 @@ describe("syncComments shouldUnarchive doc-level rules", () => {
 // --------------- Suggestion resolution ---------------
 
 describe("syncComments suggestion resolution", () => {
-  it("marks suggestion as resolved when no longer in Docs API", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null }); // suggestion disappeared
-    mockComment.findMany
-      .mockResolvedValueOnce([])                                                            // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: "EDIT", suggestionContentHash: null }]) // existingSuggestions
-      .mockResolvedValueOnce([{                                                             // activeSuggestions
-        commentId: "cr1", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX",
-      }]);
-
-    await syncComments(doc, driveAuth);
-
-    // INBOX suggestions are batch-resolved via updateMany with status → ARCHIVED
-    const updateManyCall = mockComment.updateMany.mock.calls[0][0];
-    expect(updateManyCall.data.resolved).toBe(true);
-    expect(updateManyCall.data.status).toBe("ARCHIVED");
-  });
-
-  it("preserves MUTED status when marking suggestion as resolved", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null });
-    mockComment.findMany
-      .mockResolvedValueOnce([])                                                            // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: "EDIT", suggestionContentHash: null }])
-      .mockResolvedValueOnce([{
-        commentId: "cr1", googleSuggestionId: "suggest.abc", resolved: false, status: "MUTED",
-      }]);
-
-    await syncComments(doc, driveAuth);
-
-    // MUTED suggestions are batch-resolved via updateMany without changing status
-    const updateManyCall = mockComment.updateMany.mock.calls[0][0];
-    expect(updateManyCall.data.resolved).toBe(true);
-    expect(updateManyCall.data.status).toBeUndefined();
-  });
-
   it("skips suggestion sync for non-Docs MIME types", async () => {
     const doc = makeDoc({ mimeType: "application/vnd.google-apps.spreadsheet" });
     mockFetchCommentData.mockResolvedValue({ comments: [] });
@@ -994,76 +900,16 @@ describe("syncComments suggestion resolution", () => {
     expect(mockFetchDocData).not.toHaveBeenCalled();
   });
 
-  // The resolution pass is the only findMany that filters on `resolved: false`;
-  // finding it by shape keeps these tests from breaking whenever another query
-  // is added earlier in the sync.
-  function activeSuggestionsQuery() {
+  // The suggestion-thread sync's row lookup is the only findMany whose OR asks
+  // for every SUGGESTION row; finding it by shape keeps these tests from
+  // breaking whenever another query is added earlier in the sync.
+  function suggestionRowsQuery() {
     const call = mockComment.findMany.mock.calls.find(
-      ([arg]) => arg?.where?.type === "SUGGESTION" && arg?.where?.resolved === false
+      ([arg]) => (arg?.where?.OR ?? []).some((c: { type?: string; googleCommentId?: unknown }) =>
+        c.type === "SUGGESTION" && c.googleCommentId === undefined)
     );
     return call?.[0];
   }
-
-  it("does not resolve suggestions without googleSuggestionId while others are live", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    // One live suggestion — so an unmatched disco-only row might simply be that
-    // suggestion under a hash we failed to match.
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [{ id: "suggest.abc", suggestionType: SuggestionType.EDIT, insertedText: "x", deletedText: "" }],
-      suggestionContent: {}, documentText: "doc",
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: SuggestionType.EDIT, suggestionContentHash: null }])
-      .mockResolvedValueOnce([]); // activeSuggestions — query filters to googleSuggestionId != null
-
-    await syncComments(doc, driveAuth);
-
-    // With a non-empty live set the Prisma query filters to googleSuggestionId
-    // != null, so rows without one are never candidates for resolution.
-    expect(activeSuggestionsQuery().where.googleSuggestionId).toEqual({ not: null });
-    expect(mockComment.updateMany).not.toHaveBeenCalled();
-  });
-
-  // An empty live set is proof that nothing is open, so disco-only rows (from
-  // the extension or a Gmail notification) can be closed too — otherwise an
-  // accept/reject that happened with nothing watching leaves them stuck open.
-  it("resolves suggestions without googleSuggestionId when the doc has none live", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: "doc" });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([])  // existingSuggestions
-      .mockResolvedValueOnce([{   // activeSuggestions — disco-only row
-        commentId: "cr1", googleSuggestionId: null, googleCommentId: "AAAB0xx", resolved: false, status: CommentStatus.INBOX,
-      }]);
-
-    await syncComments(doc, driveAuth);
-
-    // No googleSuggestionId filter — every unresolved suggestion is a candidate.
-    expect(activeSuggestionsQuery().where.googleSuggestionId).toBeUndefined();
-    // Same treatment as an ID-tracked row: resolved, and INBOX → ARCHIVED.
-    const updateManyCall = mockComment.updateMany.mock.calls[0][0];
-    expect(updateManyCall.where.commentId).toEqual({ in: ["cr1"] });
-    expect(updateManyCall.data.resolved).toBe(true);
-    expect(updateManyCall.data.status).toBe(CommentStatus.ARCHIVED);
-  });
-
-  // Hint-driven syncs run right after the user acted in the doc, where a lagging
-  // Docs read can report an empty document that isn't.
-  it("does not close disco-only rows on a hint-driven sync", async () => {
-    const doc = makeDoc();
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: "doc" });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // existingSuggestions (comments are skipped by the hint)
-      .mockResolvedValueOnce([]); // activeSuggestions
-
-    await syncComments(doc, driveAuth, undefined, undefined, { commentType: ExtCommentType.Suggestion });
-
-    expect(activeSuggestionsQuery().where.googleSuggestionId).toEqual({ not: null });
-  });
 
   it("honours a prefetched suggestionsUnavailable flag", async () => {
     const doc = makeDoc();
@@ -1093,12 +939,24 @@ describe("syncComments suggestion resolution", () => {
 
     const result = await syncComments(doc, driveAuth);
 
-    // Phase 3 never runs: no existingSuggestions lookup, nothing resolved.
-    expect(activeSuggestionsQuery()).toBeUndefined();
+    // Phase 3 never runs: no suggestion rows looked up, nothing resolved.
+    expect(suggestionRowsQuery()).toBeUndefined();
     expect(mockComment.updateMany).not.toHaveBeenCalled();
     // Withheld suggestions are not a failed doc — the comment sync succeeded.
     expect(result.suggestionsDenied).toBe(true);
     expect(result.permissionDenied).toBeUndefined();
+  });
+
+  it("treats a read without a thread list as failed, resolving nothing", async () => {
+    const doc = makeDoc();
+    mockFetchCommentData.mockResolvedValue({ comments: [] });
+    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: "doc" });
+
+    const result = await syncComments(doc, driveAuth);
+
+    expect(result.transientError).toBe(true);
+    expect(suggestionRowsQuery()).toBeUndefined();
+    expect(mockComment.updateMany).not.toHaveBeenCalled();
   });
 
   it("reports a transient error when the Docs read fails", async () => {
@@ -1119,120 +977,7 @@ describe("syncComments suggestion resolution", () => {
 
 // --------------- Deleted comment cleanup ---------------
 
-// --------------- syncDocsSuggestions partner merge ---------------
-//
-// When the Docs API path finds an existing row by googleSuggestionId but that
-// row has no googleCommentId, and there's a unique disco-only row with the
-// same content hash, the two are merged into one.
 
-describe("syncDocsSuggestions partner merge", () => {
-  const driveSuggestion = {
-    id: "suggest.abc",
-    suggestionType: SuggestionType.INSERT,
-    deletedText: "",
-    insertedText: "new text",
-  };
-  const expectedHash = () => computeSuggestionHash("INSERT", "", "new text");
-
-  it("merges a suggestion-only existing row into a unique disco-only partner", async () => {
-    const doc = makeDoc();
-    const hash = expectedHash();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [driveSuggestion],
-      suggestionContent: {},
-      documentText: null,
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([    // allExisting
-        { commentId: "sug", googleSuggestionId: "suggest.abc", googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-        { commentId: "disco", googleSuggestionId: null, googleCommentId: "AAAB0disco",
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-      ])
-      .mockResolvedValueOnce([    // activeSuggestions — disco row now has the merged googleSuggestionId
-        { commentId: "disco", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX" },
-      ]);
-
-    await syncComments(doc, driveAuth);
-
-    // The suggestion-only row was deleted; googleSuggestionId was salvaged onto the disco row
-    expect(mockComment.delete).toHaveBeenCalledWith({ where: { commentId: "sug" } });
-    expect(mockComment.update).toHaveBeenCalledWith({
-      where: { commentId: "disco" },
-      data: { googleSuggestionId: "suggest.abc" },
-    });
-  });
-
-  it("does NOT partner-merge when the only hash candidate also lacks googleCommentId", async () => {
-    const doc = makeDoc();
-    const hash = expectedHash();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [driveSuggestion],
-      suggestionContent: {},
-      documentText: null,
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { commentId: "sug", googleSuggestionId: "suggest.abc", googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-        // Candidate has no IDs at all — defensive filter rejects
-        { commentId: "ghost", googleSuggestionId: null, googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-      ])
-      .mockResolvedValueOnce([
-        { commentId: "sug", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX" },
-      ]);
-
-    await syncComments(doc, driveAuth);
-
-    expect(mockComment.delete).not.toHaveBeenCalled();
-  });
-
-  it("keeps maps consistent: a second same-hash suggestion does not clobber the merged partner", async () => {
-    // Two Docs-API suggestions with the same content hash: the first triggers a
-    // partner merge (into `disco`), the second must NOT re-match `disco` via
-    // byContentHash and overwrite its googleSuggestionId. Instead it should
-    // insert a new row (no matching partner left in the map).
-    const doc = makeDoc();
-    const hash = expectedHash();
-    const secondSuggestion = { ...driveSuggestion, id: "suggest.def" };
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [driveSuggestion, secondSuggestion],
-      suggestionContent: {},
-      documentText: null,
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { commentId: "sug", googleSuggestionId: "suggest.abc", googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-        { commentId: "disco", googleSuggestionId: null, googleCommentId: "AAAB0disco",
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-      ])
-      .mockResolvedValueOnce([
-        { commentId: "disco", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX" },
-      ]);
-
-    await syncComments(doc, driveAuth);
-
-    // Only the first merge assigns googleSuggestionId onto disco; the second
-    // suggestion must not update disco again (that would clobber the ID).
-    const updateCalls = mockComment.update.mock.calls.map((c) => c[0]);
-    const updatesOnDisco = updateCalls.filter((a) => a.where?.commentId === "disco");
-    expect(updatesOnDisco).toHaveLength(1);
-    expect(updatesOnDisco[0].data).toEqual({ googleSuggestionId: "suggest.abc" });
-
-    // The second suggestion should have gone into the create batch (new row).
-    expect(mockComment.createMany).toHaveBeenCalled();
-    const created = mockComment.createMany.mock.calls[0][0].data;
-    expect(created.some((c: { googleSuggestionId?: string }) => c.googleSuggestionId === "suggest.def")).toBe(true);
-  });
-});
 
 // --------------- Deleted comment cleanup ---------------
 
@@ -1850,7 +1595,7 @@ describe("syncComments suggestion threads", () => {
       mentionedMe: true, mentionedMeUnreplied: true, status: CommentStatus.INBOX,
       driveCreatedAt: new Date("2026-03-01T10:00:00Z"),
     });
-    expect(row.suggestionContentHash).toBe(computeSuggestionHash(SuggestionType.INSERT, "", "x"));
+    expect(row.suggestionContentHash).toBeUndefined();
     expect(result.shouldUnarchive).toBe(true);
   });
 

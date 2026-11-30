@@ -155,15 +155,14 @@ These need a suite that can serve Drive/Docs API responses — the offline suite
 sync at all (`getDriveClient()` throws `OfflineModeError`), so they aren't implementable
 against `app-offline/` as it stands.
 
-- [*] Refresh on a doc whose Docs API read returns no suggestions archives suggestion rows that have only a disco ID (no suggestion ID), not just the ID-tracked ones
-- [*] Refresh on a doc with at least one live suggestion leaves disco-only rows alone
+- [*] Refresh closes a disco-only suggestion row whose disco ID isn't in the doc's thread list (and leaves one that is)
 - [*] Refresh on a doc whose suggestions can't be read (view-only access) resolves nothing
 - [*] An extension-triggered sync (not a full refresh) never closes disco-only rows, even when the Docs read comes back empty
-- [*] Refresh links an existing body-only suggestion row to its thread quietly: disco ID filled in, thread marked read, no doc unarchive
+- [*] Refresh links an existing suggest.*-only row (from before the thread sync) to its thread quietly: disco ID filled in, thread marked read, no doc unarchive
 - [*] Refresh files a suggestion that closed before the last sync as archived and read
 - [*] Refresh merges a suggest.*-only row and a disco-only row for the same suggestion into one, keeping a star
 - [*] A suggestion withdrawn by its author is resolved on the next refresh
-- [*] Docs API threads refused (403): refresh falls back to the body-only suggestion sync
+- [*] Docs API threads refused (403, no comment access): refresh skips suggestions, resolves nothing, and still shows the doc text
 - [ ] Suggestion threads (with reply text and authors) appear in the panel without the Chrome extension, and the Open button jumps to the suggestion
 - [ ] Deleting a reply on a suggestion: the reply count drops, and a later new reply still shows as unread
 
@@ -447,7 +446,6 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] "Mark all read" then a refresh leaves a tombstoned thread fully read, with nothing re-marked unread
 - [ ] Folding counts only the messages actually drawn: a read run containing a tombstone doesn't hide the wrong messages
 - [ ] Comment search doesn't match a thread on a deleted reply: Drive strips the placeholder's author and content, and neither reaches the search text
-- [ ] Gmail notification on a suggestion with a deleted reply: the reply total rises and the new replies show unread, and a following sync doesn't mark them unread a second time
 
 ### Suggestion Updates (Docs API thread sync)
 - [ ] Suggestion read count set from my last action: my reply/accept/reject → read; theirs → unread
@@ -524,11 +522,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Cross-source suggestion matching
 - [ ] Gmail notification for a thread-linked suggestion joins its row by disco ID (no duplicate)
-- [ ] Content hash matches between the Docs API body (fallback) and Gmail sync for text suggestions
-- [ ] Drive-created suggestion matched by hash when Gmail notification arrives (body-only fallback, no disco ID yet)
-- [ ] Multiple formatting suggestions on same doc: hash collision doesn't cause incorrect merges (primary match uses IDs)
-- [ ] Disco-only row (Gmail-first) and suggestion-only row (body-only sync) for the same suggestion are merged by the next thread sync — one row remains
-- [ ] Gmail merge only fills `suggestionContentHash` when missing (Gmail text is a stale snapshot)
+- [ ] Gmail notification for a suggestion the sync can't see (no comment access) inserts one INBOX row keyed by disco ID; a repeat notification adds nothing
+- [ ] Disco-only row (Gmail-first) and an old suggest.*-only row for the same suggestion are merged by the next thread sync — one row remains
 
 ---
 
@@ -593,7 +588,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Re-injecting a newer helper build calls the old `teardown()` — no duplicate comment-selection messages and no leaked polling interval afterwards
 - [ ] Partial-scrape retry budget resets after a complete scrape (a later unrelated partial gets a fresh set of retries)
 - [ ] A complete scrape disarms a retry armed by an earlier partial (no redundant extension round-trip fires afterwards)
-- [ ] Gmail notification whose `disco=` value is malformed (not merely absent) doesn't write it to `googleCommentId` — the comment is skipped, the suggestion stores null and stays eligible for hash merging
+- [ ] Gmail notification whose `disco=` value is malformed (not merely absent) doesn't write it to `googleCommentId` — the comment is skipped, the suggestion is skipped too
 - [ ] `loadAllComments()` short-circuits on subsequent calls after a successful settle, while items remain in the DOM
 - [ ] `loadAllComments()` opens pane, waits for pane stream view to stop mutating (250ms settle), closes pane when pane was closed
 - [ ] `loadAllComments()` returns full comment list on slow-loading docs (pane populates incrementally — no early close)

@@ -199,16 +199,16 @@ export async function upsertDocsAndSyncComments(
       // prefetched is only set from single-doc refresh — safe to pass here
       // because processedDocs will contain exactly one doc in that case.
       const result = await syncComments(doc, driveAuth, userEmail, prefetched);
-      // Merge suggestion data from Gmail notifications (if available for this doc).
-      // Runs after syncComments so Drive-created suggestions with content hashes
-      // are in the DB for hash matching. If Gmail arrived first, inserts new rows.
+      // Merge suggestions from Gmail notifications (if available for this doc).
+      // Runs after syncComments, so a suggestion the Docs API sync could see is
+      // already in the DB under its disco ID and the merge is a no-op; it only
+      // inserts suggestions that sync couldn't see (e.g. no comment access).
       // Process all emails for this doc (there may be multiple notifications).
       const emails = gmailEmailMeta?.get(doc.googleDocId);
       if (emails) {
         for (const email of emails) {
           const mergeResult = await mergeSuggestionsFromGmail(doc.docId, doc.googleDocId, email);
           result.suggestionsCreated += mergeResult.inserted;
-          result.suggestionsUpdated += mergeResult.merged;
           if (mergeResult.shouldUnarchive) {
             result.shouldUnarchive = true;
           }

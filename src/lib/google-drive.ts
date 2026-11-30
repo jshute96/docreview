@@ -584,17 +584,15 @@ export interface DocDataResult {
   documentText: string | null;
   /** Suggestion content keyed by suggestion ID — for UI display (diffs). */
   suggestionContent: Record<string, SuggestionContent>;
-  /** DriveSuggestion[] — for DB sync (type classification + content hashing). */
+  /** DriveSuggestion[] — inline suggestions in the body, for type classification of open suggestions. */
   suggestions: DriveSuggestion[];
   /** Set when `suggestions` is empty because we couldn't read them, not because
    *  the doc has none. Absent means the empty list is authoritative — callers
    *  may conclude every suggestion they know about has been closed. */
   suggestionsUnavailable?: SuggestionsUnavailable;
   /** Every suggestion thread in the doc, open and closed, from the Docs API's
-   *  `suggestions[]` (see docs-suggestion-threads.ts). Undefined when the
-   *  threads couldn't be read — the Docs API refused `commentsViewMode` (403)
-   *  and the call was retried without it — so callers fall back to the
-   *  body-only `suggestions` list. An empty array is authoritative. */
+   *  `suggestions[]` (see docs-suggestion-threads.ts). Present exactly when
+   *  `suggestionsUnavailable` is not; an empty array is authoritative. */
   suggestionThreads?: SuggestionThreadData[];
 }
 
@@ -683,12 +681,8 @@ export async function fetchDocData(
 
   let res;
   let suggestionsUnavailable: SuggestionsUnavailable | undefined;
-  // First try with the suggestion threads (commentsViewMode=INCLUDED). The Docs
-  // API answers 403 when the user can't view comments; that's no reason to lose
-  // the body, so a 403 falls through to the request this function made before
-  // threads existed, which has its own handling for "can't see suggestions
-  // either". Anything else is handled by that same path's error handling.
-  let threadsRequested = false;
+  // One request reads the body (with suggestions inline, for the text diff) and
+  // every suggestion thread (commentsViewMode=INCLUDED).
   try {
     res = await withProgressLogging(
       docs.documents.get({
@@ -697,30 +691,6 @@ export async function fetchDocData(
         suggestionsViewMode: "SUGGESTIONS_INLINE",
         commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
         fields: `${tabsFields},${SUGGESTION_THREAD_FIELDS}`,
-      }),
-      `[Docs] documents.get ${googleDocId} (with threads)`
-    );
-    threadsRequested = true;
-  } catch (err) {
-    if (isInvalidGrantError(err)) {
-      logWarning(`[Docs] documents.get ${googleDocId} failed: invalid_grant (${Date.now() - t0}ms)`);
-      throw err;
-    }
-    if (isDriveErrorCode(err, 403)) {
-      logWarning(`[Docs] Suggestion threads unavailable for ${googleDocId} (code 403), retrying without them.`);
-    } else {
-      // Not a refusal: let the legacy request below retry it once and apply
-      // its own transient/permanent classification to whatever happens.
-      logWarning(`[Docs] documents.get ${googleDocId} (with threads) failed (${Date.now() - t0}ms), retrying without threads: ${(err as { message?: string }).message ?? err}`);
-    }
-  }
-  if (!res) try {
-    res = await withProgressLogging(
-      docs.documents.get({
-        documentId: googleDocId,
-        includeTabsContent: true,
-        suggestionsViewMode: "SUGGESTIONS_INLINE",
-        fields: tabsFields,
       }),
       `[Docs] documents.get ${googleDocId}`
     );
@@ -733,18 +703,13 @@ export async function fetchDocData(
       throw err;
     }
     const message = (err as { message?: string }).message ?? "";
-    // If we have view-only access but no permission for comments/suggestions,
-    // Google might fail the entire call. Retry without asking for suggestions.
-    if (
-      isDriveErrorCode(err, 403) &&
-      message.includes("permission to access the document suggestions")
-    ) {
-      logWarning(
-        `[Docs] Permission denied for suggestions on ${googleDocId}, retrying without suggestions.`
-      );
-      // The retry succeeds and yields real text, but with no suggestion fields
-      // requested we learn nothing about suggestions — not even that there are
-      // none. Flag it so callers don't read the empty list as authoritative.
+    if (isDriveErrorCode(err, 403)) {
+      // The user can read the doc but not its comments — and in Google Docs,
+      // seeing suggestions goes with seeing comments, so there is nothing to
+      // sync. The document text is still worth having: retry without any
+      // suggestion or comment fields. Flag the result so callers don't read the
+      // empty suggestion list as authoritative.
+      logWarning(`[Docs] Suggestions not visible on ${googleDocId} (code 403), reading text only.`);
       suggestionsUnavailable = "denied";
       try {
         res = await withProgressLogging(
@@ -753,28 +718,21 @@ export async function fetchDocData(
             includeTabsContent: true,
             fields: tabsFieldsNoSuggestions,
           }),
-          `[Docs] documents.get ${googleDocId} (no suggestions)`
+          `[Docs] documents.get ${googleDocId} (text only)`
         );
       } catch (innerErr) {
-        logError(
-          `[Docs] documents.get ${googleDocId} failed even without suggestions (${
-            Date.now() - t0
-          }ms):`,
-          innerErr
-        );
-        return { documentText: null, suggestionContent: {}, suggestions: [], suggestionsUnavailable: "error" };
+        if (isInvalidGrantError(innerErr)) throw innerErr;
+        logWarning(`[Docs] documents.get ${googleDocId} failed even without suggestions (${Date.now() - t0}ms): ${(innerErr as { message?: string }).message ?? innerErr}`);
+        return { documentText: null, suggestionContent: {}, suggestions: [], suggestionsUnavailable: "denied" };
       }
     } else {
-      // Refusals (403/404) won't clear on a retry; anything else might, so the
-      // two get different `suggestionsUnavailable` values. The message regex
-      // widens the *log level* choice only — it's too loose to decide whether a
-      // caller should stop retrying (a transient error whose text happens to
-      // say "not found" would be stamped as settled and not looked at again).
-      const refused = isDriveErrorCode(err, 403) || isDriveErrorCode(err, 404);
-      const isPermission = refused || /permission|forbidden|not found/i.test(message);
-      if (isPermission) {
-        // Expected whenever the doc was deleted or access was revoked (Drive
-        // returns 404 for both) — a warning, not an error.
+      // A 404 (deleted, or access revoked — Drive returns 404 for both) won't
+      // clear on a retry; anything else might, so the two get different
+      // `suggestionsUnavailable` values. The message regex widens the *log
+      // level* choice only — it's too loose to decide whether a caller should
+      // stop retrying.
+      const refused = isDriveErrorCode(err, 404);
+      if (refused || /permission|forbidden|not found/i.test(message)) {
         logWarning(`[Docs] documents.get ${googleDocId} unavailable (${Date.now() - t0}ms): ${message || err}`);
       } else {
         logError(`[Docs] documents.get ${googleDocId} failed (${Date.now() - t0}ms):`, err);
@@ -933,7 +891,7 @@ export async function fetchDocData(
   // Suggestion threads (open and closed). Closed suggestions have no text left
   // in the body, so their display content comes from Google's summary.
   let suggestionThreads: SuggestionThreadData[] | undefined;
-  if (threadsRequested) {
+  if (!suggestionsUnavailable) {
     const emailLower = userEmail?.toLowerCase();
     suggestionThreads = [];
     for (const raw of res.data.suggestions ?? []) {

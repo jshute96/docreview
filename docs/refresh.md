@@ -338,9 +338,10 @@ timestamps, authorship, mentions, reply counts and read state, with status and u
 rules parallel to comments'. New rows are bulk-inserted with `createMany`; existing
 rows are written only when something changed. Rows whose suggestion is no longer in the list
 (withdrawn by its author) are marked resolved; rows with only a disco ID only on a full sync.
-When the Docs API won't return the threads (403), the sync falls back to the older body-only
-pass, which can only see open suggestions and infers closure from absence. Nothing is
-resolved from a read that failed or was refused. See [`suggestions.md`](./suggestions.md).
+When the Docs API refuses the read (403 — no comment access, which also hides suggestions),
+the suggestion phase is skipped and the doc text is still read; nothing is resolved from a
+read that failed or was refused. Gmail notifications are merged after the sync and only
+insert rows for suggestions the sync couldn't see. See [`suggestions.md`](./suggestions.md).
 
 For full details on comment status logic (INBOX / ARCHIVED / MUTED, who-resolved-it
 detection, `isThreadAuthor` / `isReplyAuthor`), see [`comment-tracking.md`](./comment-tracking.md).

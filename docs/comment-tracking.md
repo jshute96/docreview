@@ -32,7 +32,7 @@ filter and sort controls.
 | `assignedToMe` | Drive | The comment was assigned to me (derived from comment + reply `assigneeEmailAddress`; see limitation below) |
 | `mentionedMe` | Drive | I was @mentioned anywhere in the thread (comment or any reply). Cleared when `assignedToMe` is true (assignment takes precedence) |
 | `mentionedMeUnreplied` | Drive | `mentionedMe` is true and there's no reply/resolve by me after the last mention. Cleared when `assignedToMe` is true |
-| `suggestionContentHash` | Drive / Gmail / Ext | Content hash of suggestion text/action, used to pair up records created by different sync paths. |
+| `suggestionContentHash` | — | **Deprecated, no longer written or read** (formerly a content hash for pairing suggestion rows across sources). To be dropped. |
 | `status` | User | `INBOX`, `ARCHIVED`, or `MUTED` — see below |
 
 ---
@@ -385,50 +385,26 @@ and can go down — see ["Suggestions have no tombstones"](#suggestions-have-no-
 
 Two further exceptions:
 
-- **The first link is a quiet baseline.** A row the body-only sync created before thread
-  data existed holds zeros, not an earlier view of the thread, so diffing against it would
+- **The first link is a quiet baseline.** A row an older version's body-only sync created
+  before thread data existed holds zeros, not an earlier view of the thread, so diffing against it would
   mark every old reply unread. The first sync that links it to a thread (no disco ID before)
   marks the thread read and leaves status alone except for an Inbox→Archived move when it
   has closed.
-- **Rows the Docs API hasn't linked** (only a Gmail notification has seen them, or the doc is
-  in the body-only fallback) get their counts from Gmail, as described below — reply counts
-  and nothing else.
+- **Rows only a Gmail notification has created** (a suggestion the thread sync can't see,
+  e.g. no comment access) get their reply counts from that notification at insert time, and
+  nothing else; later notifications don't change them (see below).
 
-### Gmail raises the total without moving the boundary
+### Gmail notifications insert, never update
 
-`mergeSuggestionsFromGmail` updates an existing row's `replyCount` (to
-`max(notification replies, stored)`) and never moves `readSlotCount`. Leaving the boundary
-alone is exactly what makes a notification about new replies show those replies as unread on
-an otherwise-read suggestion.
+`mergeSuggestionsFromGmail` and `mergeCommentsFromGmail` behave the same way: a notification
+inserts a row for a thread no row has yet (keyed by its disco ID), with its reply count as
+both `replyCount` and `replySlotCount` and the read counts at 0, so the inserted thread is
+fully unread. When a row with that disco ID already exists, the merge is a no-op — the API
+sync owns that row, its counts and its read state. So Gmail never revises an existing row's
+counts, and there is nothing for it to get wrong about read state.
 
-It writes no read state at all. Because the stored count is a *read* count, raising the total
-is by itself exactly what makes the new replies unread — the two fields stay consistent by
-construction, so this path never has to reason about read state.
-
-`replySlotCount` takes a high-water mark too, **against itself** rather than against
-`replyCount`. A notification lists the messages Gmail shows, and Gmail never shows deleted
-ones, so its count is a live count — but against the slot column it's still a valid *lower
-bound*: seeing N live replies proves the thread has at least N slots.
-
-Both parts of that matter. Maxing against `replyCount` instead would write a live count into
-the slot column and *lower* it on any thread with a tombstone, and the next Drive sync would
-then see the true slot count exceed the stored one and read a long-deleted reply as brand-new
-activity. Not writing it at all is also wrong, in a subtler way: the column would lag behind
-replies Gmail already told us about, and the next Drive sync would count those same replies as
-new a second time — marking them unread again after the user had already read them off the
-Gmail bump.
-
-The bound is loose on a thread with tombstones, since Gmail can't see them, so the column can
-still lag there. That only errs low, which over-reports new replies later and never hides one —
-the same safe direction the migration relies on. (That guarantee is about `replySlotCount`
-alone. `replyCount` is a live count with no tombstone signal behind it, and it *can* hide a
-reply — see ["Suggestions have no tombstones"](#suggestions-have-no-tombstones-and-what-that-costs)
-below.) The two maxes also preserve the live-≤-slots ordering: both take the max against the
-same N, and `replySlotCount` starts at or above `replyCount`.
-
-`mergeCommentsFromGmail` has no such interaction: it only inserts threads Drive couldn't
-supply (docs where `comments.list` returns 403) and is a no-op when the row already exists,
-so Gmail never revises an existing comment's reply count. Inserted rows start fully unread.
+(`mergeCommentsFromGmail` additionally only runs for docs where the notification says the
+user has no comment access; a suggestion notification inserts whenever no row has its ID.)
 
 ### Suggestions have no tombstones, and what that costs
 
@@ -663,10 +639,8 @@ in inbox when first synced. See [Phase 3.5 — Smart Unarchive](./refresh.md#pha
   closed *before* the doc's last full sync (or, with no sync time, before the doc was added)
   is history we only see now because older syncs couldn't see closed suggestions; it is filed
   as read and `ARCHIVED`, with no unarchive.
-- **Docs API body-only fallback** (threads unavailable): `status: "INBOX"` when
-  `doc.role === "AUTHOR"`; otherwise `"ARCHIVED"`. No participation/mention data.
-- **Gmail-first inserts**: always `"INBOX"` (notification = interesting activity).
-- Gmail merge promotes unresolved `ARCHIVED` suggestions to `INBOX`; already-resolved and `MUTED` rows stay unchanged.
+- **Gmail-only inserts** (no row with the notification's disco ID): always `"INBOX"`
+  (notification = interesting activity).
 - The Docs API thread sync applies activity-based status transitions on existing suggestions
   (same rules as comments: new reply @-mention breaks MUTED, new activity + relevance
   promotes ARCHIVED → INBOX).
@@ -684,7 +658,7 @@ in inbox when first synced. See [Phase 3.5 — Smart Unarchive](./refresh.md#pha
   not resurfaced.
 
 **Suggestion resolution** (Docs API thread sync, via `computeSuggestionStatusUpdate` in
-`suggestion-status.ts`; the body-only fallback marks resolved with no authorship data):
+`suggestion-status.ts`):
 - I accepted or rejected it (my own suggestion or someone else's) → `ARCHIVED`, like a
   comment I resolved myself.
 - My suggestion, accepted by someone else with no discussion replies → `ARCHIVED` (silent
@@ -836,8 +810,8 @@ thread's `headPost.postId` (confirmed by opening `?disco=<postId>`), so every su
 thread sync has seen has a `googleCommentId`. They **aren't used in Drive API calls** —
 `comments.get` with a suggestion's disco ID doesn't reliably return data — all suggestion
 reads and writes go through the Docs API, which addresses a suggestion by `suggest.xxx`.
-Only a row that the thread sync couldn't link (the body-only fallback) can lack a disco ID,
-in which case the doc opens without scrolling to the suggestion.
+Only an old row from before the thread sync, not yet linked, can lack a disco ID, in which
+case the doc opens without scrolling to the suggestion.
 
 ### Missing disco IDs are transient, never placeholders
 
@@ -847,11 +821,10 @@ finished wiring up its click handlers, so a scrape that runs too early can produ
 whose ID can't be extracted.
 
 **No source may substitute a placeholder value for a missing disco ID.** The ID is the join
-key for every downstream lookup — the DB match in the merge paths, `findUnlinkedSuggestionsByHash`,
-and `?disco=` navigation — all of which use exact equality. A fabricated value can never match
-anything, but it does occupy `googleCommentId`, which permanently excludes the row from the
-hash-merge repair path (that query requires `googleCommentId: null`). The real suggestion then
-inserts a duplicate row and the two never reconcile.
+key for every downstream lookup — the DB match in the sync and merge paths, and `?disco=`
+navigation — all of which use exact equality. A fabricated value can never match anything,
+but it does occupy `googleCommentId`, so the real thread then inserts a duplicate row and the
+two never reconcile.
 
 Instead, each layer drops the item and treats it as a transient failure:
 

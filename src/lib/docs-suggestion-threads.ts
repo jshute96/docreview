@@ -24,7 +24,7 @@ import { SuggestionType } from "@prisma/client";
 import type { OAuth2Client } from "google-auth-library";
 import type { CommentThread, DriveComment, SuggestionContent, ThreadReply } from "@/lib/google-drive";
 import { computeMentionedMeUnreplied, postMentionsEmail } from "@/lib/mentions";
-import { gmailActionToSuggestionType } from "@/lib/suggestion-hash";
+import { gmailActionToSuggestionType } from "@/lib/suggestion-labels";
 import { logInfo } from "@/lib/log";
 import type { SuggestionAction } from "@/lib/suggestion-status";
 
