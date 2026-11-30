@@ -35,7 +35,7 @@ vi.mock("@/lib/google-drive", async () => {
   };
 });
 
-import { syncComments, syncSingleComment } from "./sync-comments";
+import { suggestionHistoryCutoff, syncComments, syncSingleComment } from "./sync-comments";
 import { prisma } from "@/lib/prisma";
 import { fetchCommentData, fetchDocData, fetchThreadDetail } from "@/lib/google-drive";
 import { ExtCommentType } from "@/lib/extension-wire";
@@ -1661,7 +1661,7 @@ describe("syncComments suggestion threads", () => {
 
     await syncComments(makeDoc(), driveAuth);
 
-    expect(mockComment.delete).toHaveBeenCalledWith({ where: { commentId: "sidRow" } });
+    expect(mockComment.deleteMany).toHaveBeenCalledWith({ where: { commentId: "sidRow" } });
     const merged = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "discoRow");
     expect(merged[0].data).toEqual({ googleSuggestionId: "suggest.s1", isStarred: true, status: CommentStatus.INBOX });
     // The surviving row is then synced like any linked thread, not resolved.
@@ -1703,6 +1703,46 @@ describe("syncComments suggestion threads", () => {
     const data = updateData("sr1");
     expect(data).toMatchObject({ googleSuggestionId: "suggest.s1", resolved: true, status: CommentStatus.ARCHIVED });
     expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("treats the accept post on a row already marked resolved as catch-up, not a new reply", async () => {
+    // Older versions paired rows by content hash (both IDs) and resolved them when
+    // the suggestion left the body, without ever seeing the accept post.
+    setup([thread({
+      resolved: true, lastResolveAction: "accept", replyCount: 1, replySlotCount: 1, replyDeleted: [false],
+      replyAuthorMeFlags: [false], replyMentionedMeFlags: [false], replyActionFlags: [true],
+      driveModifiedAt: new Date("2026-05-01T00:00:00Z"),
+    })], [suggestionRow({
+      googleCommentId: "AAABdisco1", resolved: true, status: "ARCHIVED",
+      replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1,
+    })]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    expect(updateData("sr1")).toMatchObject({ status: CommentStatus.ARCHIVED, replySlotCount: 1, readSlotCount: 2 });
+    expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("still treats a discussion reply after the accept on a resolved row as activity", async () => {
+    setup([thread({
+      resolved: true, lastResolveAction: "accept", replyCount: 2, replySlotCount: 2, replyDeleted: [false, false],
+      replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false], replyActionFlags: [true, false],
+      driveModifiedAt: new Date("2026-05-01T00:00:00Z"),
+    })], [suggestionRow({
+      googleCommentId: "AAABdisco1", resolved: true, status: "ARCHIVED",
+      replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1,
+    })]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    expect(updateData("sr1").status).toBe(CommentStatus.INBOX);
+    expect(result.shouldUnarchive).toBe(true);
   });
 
   it("diffs a Gmail row normally when the thread has activity since the last sync", async () => {
@@ -1782,7 +1822,7 @@ describe("syncComments suggestion threads — claimed rows and history", () => {
 
     await syncComments(makeDoc(), driveAuth);
 
-    expect(mockComment.delete).not.toHaveBeenCalled();
+    expect(mockComment.deleteMany).not.toHaveBeenCalledWith({ where: { commentId: "R" } });
     const updatesOfR = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "R");
     expect(updatesOfR).toHaveLength(1);
     expect(updatesOfR[0].data).toMatchObject({ googleSuggestionId: "suggest.s1", googleCommentId: "AAABdisco1" });
@@ -1805,3 +1845,19 @@ describe("syncComments suggestion threads — claimed rows and history", () => {
   });
 });
 
+
+describe("suggestionHistoryCutoff", () => {
+  const added = new Date("2026-01-01T00:00:00Z");
+  const activity = new Date("2026-03-01T00:00:00Z");
+  const synced = new Date("2026-04-01T00:00:00Z");
+
+  it("is the last sync time when there is one", () => {
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: synced, addedAt: added, lastCommentActivity: activity })).toEqual(synced);
+  });
+
+  it("falls back to the later of added time and last comment activity when the sync time was cleared", () => {
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: null, addedAt: added, lastCommentActivity: activity })).toEqual(activity);
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: null, addedAt: activity, lastCommentActivity: added })).toEqual(activity);
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: null, addedAt: added, lastCommentActivity: null })).toEqual(added);
+  });
+});

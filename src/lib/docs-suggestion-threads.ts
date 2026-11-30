@@ -48,6 +48,8 @@ export interface SuggestionThreadSync extends DriveComment {
   summaryType: SuggestionType;
   /** The last accept/reject post's action, if the thread has one. */
   lastResolveAction?: SuggestionAction;
+  /** Slot-indexed: the post is an accept/reject (it carries a suggestionAction). */
+  replyActionFlags: boolean[];
 }
 
 /** One parsed suggestion thread: sync metadata plus display data. */
@@ -170,6 +172,7 @@ export function parseSuggestionThread(
     replyAuthorMeFlags,
     replyMentionedMeFlags,
     replyAssignedToMeFlags: slots.map(() => false),
+    replyActionFlags: slots.map((r) => r.deleted !== true && !!ACTION_OF[r.suggestionAction ?? ""]),
   };
 
   const thread: CommentThread = {

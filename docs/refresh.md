@@ -340,8 +340,9 @@ rows are written only when something changed. Rows whose suggestion is no longer
 (withdrawn by its author) are marked resolved; rows with only a disco ID only on a full sync.
 When the Docs API refuses the read (403 — no comment access, which also hides suggestions),
 the suggestion phase is skipped and the doc text is still read; nothing is resolved from a
-read that failed or was refused. Gmail notifications are merged after the sync and only
-insert rows for suggestions the sync couldn't see. See [`suggestions.md`](./suggestions.md).
+read that failed or was refused. Gmail suggestion notifications are merged after the sync,
+and only for a doc whose suggestion threads that sync couldn't read; they insert rows for
+suggestions the sync couldn't see. See [`suggestions.md`](./suggestions.md).
 
 For full details on comment status logic (INBOX / ARCHIVED / MUTED, who-resolved-it
 detection, `isThreadAuthor` / `isReplyAuthor`), see [`comment-tracking.md`](./comment-tracking.md).

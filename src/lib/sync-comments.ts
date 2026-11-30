@@ -58,6 +58,9 @@ interface SyncResult {
    *  success count to zero and block the Drive changes-token update. */
   suggestionsDenied?: boolean;
   transientError?: boolean;
+  /** The Docs API suggestion-thread list was read and synced, so every
+   *  suggestion the doc has is in the DB (see `mergeSuggestionsFromGmail`). */
+  suggestionThreadsSynced?: boolean;
   /** Thread display data from single-comment sync, so callers can pass it
    *  to the client without a redundant Drive API fetch. */
   thread?: CommentThread;
@@ -433,6 +436,7 @@ export async function syncComments(
     commentsUpdated: commentResult.commentsUpdated,
     ...suggestionResult,
     shouldUnarchive: commentResult.shouldUnarchive || suggestionResult.shouldUnarchive,
+    suggestionThreadsSynced: true,
   };
 }
 
@@ -935,7 +939,9 @@ async function syncSuggestionThreads(
       const isStarred = discoRow.isStarred || dropped.isStarred;
       const status = strongerUserStatus(discoRow.status, dropped.status);
       await prisma.$transaction(async (tx) => {
-        await tx.comment.delete({ where: { commentId: dropped.commentId } });
+        // deleteMany, not delete: a sync running concurrently (a refresh and a
+        // reply route's re-read) may have done this same merge already.
+        await tx.comment.deleteMany({ where: { commentId: dropped.commentId } });
         await tx.comment.update({
           where: { commentId: discoRow.commentId },
           data: { googleSuggestionId: c.suggestionId, isStarred, status },
@@ -1006,10 +1012,7 @@ function buildNewSuggestion(
   // A suggestion that closed before our last full sync of this doc isn't news:
   // we only hear of it now because older syncs couldn't see closed suggestions
   // at all. File it as history — archived and read — rather than surfacing it.
-  // The sync time can be null (never synced, or cleared after a transient
-  // failure); then the time the doc was added to Docreview is the cutoff — a
-  // suggestion closed before that was never something to tell the user about.
-  const cutoff = doc.commentsLastSyncedAt ?? doc.addedAt;
+  const cutoff = suggestionHistoryCutoff(doc);
   const isHistory = c.resolved && !!cutoff && !!c.driveModifiedAt && c.driveModifiedAt < cutoff;
   const status = isHistory
     ? CommentStatus.ARCHIVED
@@ -1047,6 +1050,22 @@ function buildNewSuggestion(
 }
 
 /**
+ * The time before which suggestion-thread activity is old news: the doc's last
+ * full sync. That time is null when the doc has never synced, or after a
+ * transient failure (clearing it is how the next sync is made to retry). Then
+ * the best lower bound for the last real sync is the later of when the doc was
+ * added (activity before that was never something to tell the user about) and
+ * its last recorded comment activity (recorded by a sync, so no later than it).
+ */
+export function suggestionHistoryCutoff(
+  doc: Pick<Doc, "commentsLastSyncedAt" | "addedAt" | "lastCommentActivity">,
+): Date | null {
+  if (doc.commentsLastSyncedAt) return doc.commentsLastSyncedAt;
+  const candidates = [doc.addedAt, doc.lastCommentActivity].filter((d): d is Date => d instanceof Date);
+  return candidates.length > 0 ? new Date(Math.max(...candidates.map((d) => d.getTime()))) : null;
+}
+
+/**
  * Updates an existing suggestion row from thread data.
  *
  * A row with no disco ID has never been linked to a thread: it came from the
@@ -1074,9 +1093,20 @@ async function updateExistingSuggestion(
   // no activity since the doc's last sync, whatever differs (an accept, later
   // replies) is old news: apply it quietly rather than resurfacing the row and
   // the doc. Activity after the cutoff is diffed normally.
-  const cutoff = doc.commentsLastSyncedAt ?? doc.addedAt;
+  const cutoff = suggestionHistoryCutoff(doc);
   const staleFirstLink =
     !baseline && opts.firstThreadLink && !!cutoff && !!c.driveModifiedAt && c.driveModifiedAt < cutoff;
+  // A row already marked resolved whose only new posts are the accept/reject
+  // itself: the resolve was already applied (older versions resolved rows when
+  // the suggestion left the body, without seeing the post), so the post is the
+  // thread catching up, not news. Hash-paired rows from older versions have both
+  // IDs, so the first-link checks above don't cover them.
+  const newLiveSlots = c.replyDeleted
+    .map((deleted, i) => (i >= existing.replySlotCount && !deleted ? i : -1))
+    .filter((i) => i >= 0);
+  const resolvePostCatchUp =
+    !baseline && existing.resolved && c.resolved && newLiveSlots.length > 0 &&
+    newLiveSlots.every((i) => c.replyActionFlags?.[i]);
   const mentionedInThread = c.replyMentionedMeFlags.some(Boolean);
   const resolvedNow = c.resolved && !existing.resolved;
 
@@ -1086,6 +1116,13 @@ async function updateExistingSuggestion(
   if (baseline) {
     status = resolvedNow && existing.status === CommentStatus.INBOX ? CommentStatus.ARCHIVED : existing.status;
     readSlotCount = totalSlotCount(c.replySlotCount);
+  } else if (resolvePostCatchUp) {
+    status = existing.status;
+    // A thread that was fully read stays fully read; otherwise keep the boundary.
+    const wasFullyRead = existing.readSlotCount >= totalSlotCount(existing.replySlotCount);
+    readSlotCount = wasFullyRead
+      ? totalSlotCount(c.replySlotCount)
+      : Math.min(existing.readSlotCount, totalSlotCount(c.replySlotCount));
   } else if (staleFirstLink) {
     status = resolvedNow && existing.status === CommentStatus.INBOX ? CommentStatus.ARCHIVED : existing.status;
     // Keep the read boundary (a row the user marked unread stays unread).

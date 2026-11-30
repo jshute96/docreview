@@ -725,8 +725,10 @@ export async function fetchDocData(
   // Each element remembers its tab's title so suggestions can be labelled with
   // the tab they're in (shown in the thread panel).
   const allContent: { el: docs_v1.Schema$StructuralElement; tabTitle?: string }[] = [];
+  let tabCount = 0;
   function collectTabContent(tabs: docs_v1.Schema$Tab[] | undefined): void {
     for (const tab of tabs ?? []) {
+      tabCount++;
       const tabTitle = tab.tabProperties?.title ?? undefined;
       for (const el of tab.documentTab?.body?.content ?? []) {
         allContent.push({ el, tabTitle });
@@ -735,8 +737,9 @@ export async function fetchDocData(
     }
   }
   collectTabContent(res.data.tabs);
-  // Only worth labelling when there's more than one tab.
-  const multiTab = (res.data.tabs?.length ?? 0) > 1;
+  // Only worth labelling when there's more than one tab, counting child tabs
+  // (one top-level tab with children is still a multi-tab doc).
+  const multiTab = tabCount > 1;
   const suggestionTab: Record<string, string> = {};
 
   const textParts: string[] = [];

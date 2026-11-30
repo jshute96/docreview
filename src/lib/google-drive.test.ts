@@ -595,7 +595,20 @@ describe("fetchDocData suggestion threads", () => {
     // Display content comes from each thread's summary, open or closed.
     expect(result.suggestionContent["suggest.closed"]).toEqual({ deletedText: "a", insertedText: "b" });
     expect(result.suggestionContent["suggest.open"]).toEqual({ insertedText: "x", deletedText: "" });
+    expect(closed.sync.replyActionFlags).toEqual([true]);
+    expect(open.sync.replyActionFlags).toEqual([false]);
   });
 
+  it("labels suggestions with their tab when the only top-level tab has child tabs", async () => {
+    const doc = docWithThreads();
+    doc.data.tabs = [{
+      tabProperties: { title: "Parent" }, documentTab: { body: { content: [] } },
+      childTabs: [{ tabProperties: { title: "Child" }, documentTab: doc.data.tabs[0].documentTab }],
+    } as never];
+    documentsGet.mockReset().mockResolvedValue(doc);
 
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(result.suggestionThreads![0].thread.tabName).toBe("Child");
+  });
 });

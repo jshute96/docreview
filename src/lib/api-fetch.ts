@@ -9,6 +9,7 @@ export const THREAD_LOAD_MESSAGES = {
   authExpired: "Couldn't load comments: Google authorization has expired.",
   failed: "Couldn't load comments from Google Drive.",
   deleted: "This comment no longer exists in Google Drive.",
+  suggestionDeleted: "This suggestion no longer exists in the document (it was withdrawn).",
   forbidden: "Comments not visible on this document.",
 } as const;
 const CONTEXT_ID_HEADER = "x-context-id";

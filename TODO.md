@@ -83,7 +83,7 @@ The query also counts rows that legitimately lack `google_suggestion_id`: ones a
 * `parseSuggestionThread`: drop the `deleted: true` tombstone path — the Docs API drops deleted replies instead, so slots = live replies for suggestions
 * `getThreadInfoFromDoc` (bridge-to-extension.ts): drop the compatibility for extension builds before helper VERSION 5 that returned full suggestion objects
 * `syncComments`: drop the "suggestion read had no thread list" guard; make `DocDataResult` say threads are present whenever `suggestionsUnavailable` is unset
-* `updateExistingSuggestion`: drop the quiet first-link baseline for old `suggest.*`-only rows
+* `updateExistingSuggestion`: drop the quiet first-link baseline for old `suggest.*`-only rows, and the accept/reject "catch-up" rule for rows older versions resolved without seeing the post (`resolvePostCatchUp`; once every doc has synced, a resolved row's posts are always already counted)
 * `syncSuggestionThreads`: drop merging a `suggest.*`-only row with a disco-only row for the same suggestion
 * `syncSuggestionThreads`: drop the "claimed row" (`unclaimed`) protection against rows mis-paired by the old content-hash merge
 

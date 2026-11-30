@@ -164,6 +164,10 @@ against `app-offline/` as it stands.
 - [*] Refresh files a suggestion that closed before the last sync as archived and read
 - [*] Refresh merges a suggest.*-only row and a disco-only row for the same suggestion into one, keeping a star and a Muted/Archived status
 - [*] A Gmail-only suggestion row whose thread was accepted/replied to before the doc's last refresh is linked quietly: its status stays and the doc isn't unarchived
+- [*] A hash-paired suggestion row (both IDs) that older versions had already marked resolved isn't resurfaced by its accept/reject post on the first thread sync
+- [*] A Gmail notification for a suggestion that was withdrawn before the refresh doesn't add an Inbox row or unarchive the doc
+- [ ] Suggestions in a child tab show the tab name when the doc has only one top-level tab
+- [ ] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
 - [ ] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
 - [*] A suggestion withdrawn by its author is resolved on the next refresh
 - [*] Docs API threads refused (403, no comment access): refresh skips suggestions, resolves nothing, and still shows the doc text

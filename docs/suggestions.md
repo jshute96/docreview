@@ -44,7 +44,7 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
   slot-indexed per-reply flags;
 - a **display thread** (`CommentThread`, `id` = `suggest.xxx`) for the panel, with reply post
   IDs so replies can be edited and deleted, `action: "accept" | "reject"` on the closing post,
-  and the suggestion's tab name when the doc has several tabs;
+  and the suggestion's tab name when the doc has several tabs (child tabs count);
 - **display content** parsed from `summaryText` — see
   [Suggestion text content](#suggestion-text-content).
 
@@ -99,8 +99,12 @@ For each thread:
    exception: a suggestion that **closed before the doc's last full sync** is history the old
    sync simply couldn't see; it is filed as read and Archived without unarchiving anything.
    When the doc has no sync time (never synced, or cleared after a transient failure), the
-   time it was added to Docreview is the cutoff instead — so on a newly added doc, suggestions
-   closed before it was added are history too.
+   cutoff is the later of when it was added to Docreview and its last recorded comment
+   activity (`suggestionHistoryCutoff`) — so on a newly added doc, suggestions closed before
+   it was added are history too. That fallback is only a lower bound for the real last sync:
+   after a transient failure, a suggestion that closed between the last recorded activity and
+   the failed sync is treated as new (a separate "last successful sync" time would fix this,
+   at the cost of a column).
 4. **Update** an existing row. Activity is new *live* reply slots or a change in resolved
    state (not timestamps — Gmail writes minute-precision times, so comparing them would
    flap). Status uses `computeSuggestionStatusUpdate` and doc unarchive
@@ -113,13 +117,21 @@ For each thread:
      that has closed moves to Archived). This is what keeps the rollout from flooding
      Inboxes with old replies and old accepts.
    - **Quiet first link for stale Gmail rows.** A row with a disco ID but no suggestion ID
-     came from a Gmail notification (or, before the thread sync, the extension); its counts
-     are what that source saw, possibly long ago. If the thread's last activity is before the
-     doc's last full sync (or when it was added), the differences are old news: the first
+     came from a Gmail notification (or, before the thread sync, an extension scrape that
+     older versions couldn't pair with a body suggestion); its counts are what that source
+     saw, possibly long ago. If the thread's last activity is before the history cutoff
+     (step 3), the differences are old news: the first
      link fills in the metadata and keeps the row's status and read boundary (an Inbox row
      that has closed moves to Archived), without unarchiving the doc. With activity since
      then, it is diffed like any other row. Unlike the baseline above, this isn't
      transitional: Gmail keeps inserting rows on docs whose suggestions the sync can't read.
+   - **The accept/reject post on an already-resolved row is catch-up.** Older versions paired
+     Gmail/extension rows with body suggestions by content hash, so many rows have *both*
+     IDs, and resolved them when the suggestion left the body — without seeing the
+     accept/reject post. When a row was already resolved, is still resolved, and its only new
+     posts are accept/reject posts, the update keeps its status, doesn't unarchive, and keeps
+     a fully read thread fully read. A discussion reply among the new posts is activity as
+     usual.
 5. **Resolve** rows whose suggestion is missing from the list. With every open and closed
    suggestion in the list, absence means the suggestion no longer exists (its author withdrew
    it). The row is kept and marked resolved, and an Inbox row moves to Archived
@@ -253,12 +265,16 @@ notification merge (`mergeSuggestionsFromGmail`), which mirrors the comment merg
 
 - A notification's `discussionId` is the suggestion's disco ID — the same ID the thread sync
   stores as `googleCommentId` — so the two join on it directly.
+- The refresh only runs the merge when that doc's sync couldn't read its suggestion
+  threads (no comment access, a transient failure, or a doc type without them). After a
+  successful read every suggestion is already in the DB, and a notification for one that
+  isn't is for a suggestion since withdrawn — inserting it would add a phantom Inbox row and
+  unarchive the doc.
 - If a row with that disco ID exists, the merge does nothing: the thread sync maintains it.
-  A refresh runs the sync before the merge, so this is the normal case.
 - Otherwise it inserts a row keyed by the disco ID: `INBOX`, the type from the notification's
   Add/Delete/Replace label, its times, and its reply count. That happens for a suggestion
   the sync can't see — no comment access (a notification can still arrive for an @-mention,
-  or after access was removed) — or one created since the sync ran. If the sync later sees
+  or after access was removed) — or one the sync couldn't reach this time. If the sync later sees
   the suggestion, it links the row by disco ID (and merges it with an old `suggest.xxx`-only
   row for the same suggestion, if one exists).
 - A notification without a valid disco ID is skipped, as for comments. (Not observed in

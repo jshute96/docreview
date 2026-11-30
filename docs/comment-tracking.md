@@ -397,7 +397,8 @@ Two further exceptions:
 ### Gmail notifications insert, never update
 
 `mergeSuggestionsFromGmail` and `mergeCommentsFromGmail` behave the same way: a notification
-inserts a row for a thread no row has yet (keyed by its disco ID), with its reply count as
+inserts a row for a thread no row has yet (keyed by its disco ID; for suggestions, only on
+a doc whose suggestion threads the refresh's sync couldn't read), with its reply count as
 both `replyCount` and `replySlotCount` and the read counts at 0, so the inserted thread is
 fully unread. When a row with that disco ID already exists, the merge is a no-op — the API
 sync owns that row, its counts and its read state. So Gmail never revises an existing row's

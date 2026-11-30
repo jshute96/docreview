@@ -200,17 +200,21 @@ export async function upsertDocsAndSyncComments(
       // because processedDocs will contain exactly one doc in that case.
       const result = await syncComments(doc, driveAuth, userEmail, prefetched);
       // Merge suggestions from Gmail notifications (if available for this doc).
-      // Runs after syncComments, so a suggestion the Docs API sync could see is
-      // already in the DB under its disco ID and the merge is a no-op; it only
-      // inserts suggestions that sync couldn't see (e.g. no comment access).
+      // Only when this sync couldn't read the doc's suggestion threads (no
+      // comment access, a transient failure): after a successful read, every
+      // suggestion the doc has is already in the DB under its disco ID, and a
+      // notification for one that isn't is a suggestion since withdrawn —
+      // inserting it would add a phantom Inbox row and unarchive the doc.
       // Process all emails for this doc (there may be multiple notifications).
       const emails = gmailEmailMeta?.get(doc.googleDocId);
       if (emails) {
         for (const email of emails) {
-          const mergeResult = await mergeSuggestionsFromGmail(doc.docId, doc.googleDocId, email);
-          result.suggestionsCreated += mergeResult.inserted;
-          if (mergeResult.shouldUnarchive) {
-            result.shouldUnarchive = true;
+          if (!result.suggestionThreadsSynced) {
+            const mergeResult = await mergeSuggestionsFromGmail(doc.docId, doc.googleDocId, email);
+            result.suggestionsCreated += mergeResult.inserted;
+            if (mergeResult.shouldUnarchive) {
+              result.shouldUnarchive = true;
+            }
           }
           // Merge comments from Gmail for docs where Drive can't list comments
           // (noCommentsPermission). No-op for docs with full access.

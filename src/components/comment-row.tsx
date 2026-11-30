@@ -226,7 +226,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       // threads/route.ts). Those are answers, not failures — say what Drive
       // told us rather than leaving the panel with the generic empty message.
       if (threadList.length === 0) {
-        setThreadLoadError(data.forbidden ? THREAD_LOAD_MESSAGES.forbidden : THREAD_LOAD_MESSAGES.deleted);
+        setThreadLoadError(data.forbidden ? THREAD_LOAD_MESSAGES.forbidden : isSuggestion ? THREAD_LOAD_MESSAGES.suggestionDeleted : THREAD_LOAD_MESSAGES.deleted);
       } else {
         setThreadLoadError(null);
       }
@@ -267,7 +267,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
       applyThreadUpdate(data);
-      setThreadLoadError(Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.deleted : null);
+      setThreadLoadError(Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.suggestionDeleted : null);
       broadcastChange({ type: "comments", docId, googleCommentId: threadId, commentType: comment.type }, contextId);
     } catch (err) {
       if (isAuthError(err)) {
@@ -305,9 +305,17 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
         `/api/docs/${docId}/threads?commentId=${threadId}`,
         { method: "POST", contextId }
       );
+      if (isSuggestion && res.status === 403) {
+        // The doc's suggestion threads can't be read: say so in the panel.
+        setThreadLoadError(THREAD_LOAD_MESSAGES.forbidden);
+        return false;
+      }
       if (!res.ok) throw new Error("Failed");
-      applyThreadUpdate(await res.json());
-      setThreadLoadError(null);
+      const data = await res.json();
+      applyThreadUpdate(data);
+      // A suggestion missing from the doc's thread list was withdrawn; say so
+      // rather than leaving a "click Refresh to load it" footer that can't clear.
+      setThreadLoadError(isSuggestion && Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.suggestionDeleted : null);
       broadcastChange({ type: "comments", docId, googleCommentId: threadId, commentType: comment.type }, contextId);
       // After Drive thread refresh, check the extension for fields it provides
       // (originalContentDeleted, tabName — Drive API doesn't have these)
@@ -1029,7 +1037,9 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   ) : undefined}
                   footerContent={isSynthesizedThread ? (
                     <p className="mt-0 mb-3 text-xs text-zinc-400 italic">{
-                      "Suggestion thread not loaded yet. Click Refresh to load it."
+                      // A load that answered (withdrawn, not visible, failed) says
+                      // why; otherwise the thread just hasn't been fetched yet.
+                      threadLoadError ?? "Suggestion thread not loaded yet. Click Refresh to load it."
                     }</p>
                   ) : undefined}
                 />
