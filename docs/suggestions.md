@@ -333,8 +333,9 @@ Two cases still go wrong:
 - **A deletion can cancel out a new reply.** If a reply is deleted and another posted
   between two syncs, the count is unchanged and the new reply isn't flagged as unread.
 
-A Gmail-only row also keeps a `replyCount` high-water mark, so a deleted reply can leave a
-phantom unread message until the thread sync links the row (it writes the live count).
+A Gmail-only row keeps the reply count from the notification that created it, so a reply
+deleted later can leave a phantom unread message until the thread sync links the row (it
+writes the live count).
 
 Both are accepted: most suggestions never get a reply thread, a reply being *deleted* on one
 is rarer still, and the error is one message wide and clears on the next activity in the

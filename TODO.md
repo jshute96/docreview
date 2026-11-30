@@ -62,7 +62,6 @@ Easy:
   * deleted replies are dropped from suggestion threads (no tombstones), so a delete + new reply between syncs can hide the reply; posts have IDs and exact createTimes now, so an ID-based read boundary could fix this (schema change)
   * not yet verified: suggestions in headers/footers/footnotes, commenter/viewer behavior
   * the extension is still the only source for "original content deleted" on suggestions
-* cleanup: drop the deprecated `comments.suggestion_content_hash` column and its index (migration; needs schema review)
 * for comments, the API can't tell us if they're attached to deleted text
   * the extension detects this from the doc's "Original content deleted" marker,
     but there's no way to know from the API alone
@@ -73,6 +72,19 @@ Easy:
     * we don't get clickable links in the view
 * *the quoted text we display for comments is always a snapshot from creation time*
 * other locales / languages - some parsing code for emails, times and dates, etc, won't work right
+
+## cleanup after the suggestion-threads transition
+Code kept for the move to Docs API suggestion threads (see docs/suggestions.md), removable once
+every doc has synced with it. Check first that no suggestion row is missing either ID:
+`scripts/query_database.sh "SELECT count(*) FROM comments WHERE type = 'SUGGESTION' AND (google_comment_id IS NULL OR google_suggestion_id IS NULL)"`
+(Gmail-only rows on docs without comment access legitimately lack `google_suggestion_id`; they never reach the thread sync, so they don't need this code.)
+* drop the deprecated `comments.suggestion_content_hash` column and its index (migration; needs schema review)
+* `parseSuggestionThread`: drop the `deleted: true` tombstone path — the Docs API drops deleted replies instead, so slots = live replies for suggestions
+* `getThreadInfoFromDoc` (bridge-to-extension.ts): drop the compatibility for extension builds before helper VERSION 5 that returned full suggestion objects
+* `syncComments`: drop the "suggestion read had no thread list" guard; make `DocDataResult` say threads are present whenever `suggestionsUnavailable` is unset
+* `updateExistingSuggestion`: drop the quiet first-link baseline for old `suggest.*`-only rows
+* `syncSuggestionThreads`: drop merging a `suggest.*`-only row with a disco-only row for the same suggestion
+* `syncSuggestionThreads`: drop the "claimed row" (`unclaimed`) protection against rows mis-paired by the old content-hash merge
 
 ## consider later
 * we fetch all comments with full reply text when opening the comments page

@@ -597,8 +597,8 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
    *
    *  A suggestion syncs through the Docs API, a comment through Drive. Either can
    *  come back still short — the sync may fail, and a Gmail-only suggestion's
-   *  stored `replyCount` is a high-water mark (`suggestion-merge.ts`) that can
-   *  exceed the messages the panel renders. Then the clamp moves the point somewhere
+   *  stored `replyCount` comes from the notification (`suggestion-merge.ts`)
+   *  and can exceed the messages the panel renders. Then the clamp moves the point somewhere
    *  other than where it was asked to go, so say so rather than leaving the user
    *  looking at rails that didn't move. A failed sync has already complained on
    *  its own, so don't pile a second toast on top of it. */

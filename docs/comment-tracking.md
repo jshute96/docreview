@@ -428,9 +428,9 @@ protection here.
 two syncs, the live count is unchanged, so the new reply isn't seen as a new slot and never
 becomes unread.
 
-On a row only Gmail has updated, `replyCount` is a high-water mark, so a deleted reply can
-also leave a phantom unread message until the thread sync links the row and writes the live
-count (or the user marks it read).
+On a row only a Gmail notification has created, `replyCount` is the notification's count and
+is never revised, so a reply deleted later can leave a phantom unread message until the thread
+sync links the row and writes the live count (or the user marks it read).
 
 **Why we live with it.** Most suggestions never get a reply thread at all, and a reply being
 *deleted* on one is rarer still; when it does happen the error is one message wide and clears
@@ -479,9 +479,9 @@ unreads just the last message.)
 Suggestions get the same controls, over the Docs API thread when the suggestion is linked. A
 suggestion with no thread loaded renders as a single synthesized message, where the only
 reachable values are 0 and 1 — both meaningful, and the Unread column keeps counting against
-the stored `replyCount` either way. On rows only Gmail has updated, `replyCount` is a
-high-water mark (`suggestion-merge.ts` stores `Math.max(replies.length, stored)`), so it can
-exceed the messages the panel renders; the per-message control then can't reach "fully read"
+the stored `replyCount` either way. On rows only a Gmail notification has created,
+`replyCount` is the notification's count (`suggestion-merge.ts`), so it can exceed the
+messages the panel renders; the per-message control then can't reach "fully read"
 from the last visible message, and the footer's whole-thread button is the way to get there.
 
 The control sends an absolute `readSlotCount` — converted from the position the panel drew,
@@ -551,8 +551,8 @@ back out.
 Suggestions fold too — it's the same panel — but rarely do: most suggestions have few or no
 replies, and a synthesized single-message suggestion fails both conditions. The suggestion
 summary in `headerContent` is never folded, since it isn't a message. The fold measures the live
-thread and clamps the render-space read count to it, so a suggestion's high-water-mark `replyCount` can't
-distort it.
+thread and clamps the render-space read count to it, so a stored `replyCount` larger than the drawn thread (a
+Gmail-only suggestion) can't distort it.
 
 **What folds is decided once per open, and after that the fold can only go away.** `CommentRow`
 bumps an `expandId` on every expand and the panel re-decides on the first render after it where
