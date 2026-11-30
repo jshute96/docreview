@@ -808,7 +808,8 @@ Suggestions also have these disco IDs, and they work for `?disco=` navigation (s
 the suggestion in the document). The Docs API reports a suggestion's disco ID as its
 thread's `headPost.postId` (confirmed by opening `?disco=<postId>`), so every suggestion the
 thread sync has seen has a `googleCommentId`. They **aren't used in Drive API calls** —
-`comments.get` with a suggestion's disco ID doesn't reliably return data — all suggestion
+Drive's comment endpoints don't return suggestions (`comments.get` with a suggestion's disco
+ID answers 404) — all suggestion
 reads and writes go through the Docs API, which addresses a suggestion by `suggest.xxx`.
 Only an old row from before the thread sync, not yet linked, can lack a disco ID, in which
 case the doc opens without scrolling to the suggestion.

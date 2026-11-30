@@ -189,18 +189,10 @@ export async function syncSingleComment(
     }
   }
 
-  // Look up existing DB record. Not filtered by type: Drive's comments API
-  // sometimes returns a suggestion thread as a comment, and that disco ID may
-  // already belong to a suggestion row — which the suggestion sync owns. Creating
-  // a comment row for it would violate the (docId, googleCommentId) unique index.
-  const existingAny = await prisma.comment.findFirst({
-    where: { docId: doc.docId, googleCommentId },
+  // Look up existing DB record
+  const existing = await prisma.comment.findFirst({
+    where: { docId: doc.docId, googleCommentId, type: CommentType.COMMENT },
   });
-  if (existingAny?.type === CommentType.SUGGESTION) {
-    logInfo(`[Comments] ${doc.googleDocId}: ${googleCommentId} is a suggestion thread — leaving it to suggestion sync`);
-    return { comment: null, created: false, updated: false, deleted: false, shouldUnarchive: false };
-  }
-  const existing = existingAny;
 
   if (drivePermissionDenied) {
     return {
@@ -541,29 +533,14 @@ async function syncDriveComments(
   let updatedCount = 0;
   let shouldUnarchive = false;
 
-  // Batch-fetch all existing comments for this doc to avoid N+1 queries — plus
-  // the disco IDs of suggestion rows. Drive's comments API sometimes returns a
-  // suggestion thread as a comment (see docs/suggestions.md); once the
-  // suggestion sync has claimed that ID, a comment row for it would duplicate
-  // the suggestion and violate the (docId, googleCommentId) unique index.
-  const rows = await prisma.comment.findMany({
-    where: {
-      docId: doc.docId,
-      OR: [
-        { type: CommentType.COMMENT },
-        { type: CommentType.SUGGESTION, googleCommentId: { not: null } },
-      ],
-    },
-  });
-  const suggestionDiscoIds = new Set(
-    rows.filter((r) => r.type === CommentType.SUGGESTION).map((r) => r.googleCommentId),
-  );
+  // Batch-fetch all existing comments for this doc to avoid N+1 queries
   const existingComments = new Map(
-    rows.filter((r) => r.type !== CommentType.SUGGESTION).map((c) => [c.googleCommentId, c])
+    (await prisma.comment.findMany({
+      where: { docId: doc.docId, type: CommentType.COMMENT },
+    })).map((c) => [c.googleCommentId, c])
   );
 
   for (const c of comments) {
-    if (suggestionDiscoIds.has(c.id)) continue;
     const existing = existingComments.get(c.id) ?? null;
 
     if (!existing) {
@@ -928,18 +905,8 @@ async function syncSuggestionThreads(
   bodySuggestions: DriveSuggestion[],
   options: { fullSync: boolean },
 ): Promise<SuggestionSyncResult> {
-  // Also load COMMENT rows holding a thread's disco ID: Drive's comments API
-  // sometimes returns a suggestion thread as a comment, and Drive comment sync
-  // stored it as one. Such a row is converted into the suggestion's row (it is
-  // the same thread, and it carries the user's read state and star).
   const rows = await prisma.comment.findMany({
-    where: {
-      docId: doc.docId,
-      OR: [
-        { type: CommentType.SUGGESTION },
-        { type: CommentType.COMMENT, googleCommentId: { in: threads.map((t) => t.sync.id) } },
-      ],
-    },
+    where: { docId: doc.docId, type: CommentType.SUGGESTION },
   });
   const bySid = new Map(rows.filter((r) => r.googleSuggestionId).map((r) => [r.googleSuggestionId!, r]));
   const byDisco = new Map(rows.filter((r) => r.googleCommentId).map((r) => [r.googleCommentId!, r]));
@@ -980,10 +947,10 @@ async function syncSuggestionThreads(
         await tx.comment.delete({ where: { commentId: dropped.commentId } });
         await tx.comment.update({
           where: { commentId: discoRow.commentId },
-          data: { googleSuggestionId: c.suggestionId, isStarred, type: CommentType.SUGGESTION },
+          data: { googleSuggestionId: c.suggestionId, isStarred },
         });
       });
-      Object.assign(discoRow, { googleSuggestionId: c.suggestionId, isStarred, type: CommentType.SUGGESTION });
+      Object.assign(discoRow, { googleSuggestionId: c.suggestionId, isStarred });
       handled.add(dropped.commentId);
       sidRow = discoRow;
       updatedIds.add(discoRow.commentId);
@@ -1021,7 +988,7 @@ async function syncSuggestionThreads(
   }
 
   const toResolve = rows.filter((r) => {
-    if (handled.has(r.commentId) || r.resolved || r.type !== CommentType.SUGGESTION) return false;
+    if (handled.has(r.commentId) || r.resolved) return false;
     if (r.googleSuggestionId) return !seenSids.has(r.googleSuggestionId);
     if (!options.fullSync) return false;
     return !r.googleCommentId || !seenDiscos.has(r.googleCommentId);
@@ -1161,7 +1128,6 @@ async function updateExistingSuggestion(
   const driveModifiedAt = c.driveModifiedAt ?? existing.driveModifiedAt;
 
   const changed =
-    existing.type !== CommentType.SUGGESTION ||
     existing.googleCommentId !== c.id ||
     existing.googleSuggestionId !== c.suggestionId ||
     existing.suggestionType !== suggestionType ||
@@ -1187,7 +1153,6 @@ async function updateExistingSuggestion(
     await tx.comment.update({
       where: { commentId: existing.commentId },
       data: {
-        type: CommentType.SUGGESTION,
         googleCommentId: c.id,
         googleSuggestionId: c.suggestionId,
         suggestionType,

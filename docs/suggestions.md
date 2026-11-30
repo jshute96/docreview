@@ -89,13 +89,6 @@ For each thread:
    onto the disco-ID row, which came from a live source and carries the user's read state.
    A star on either survives. A row claimed by an earlier thread in the same pass is skipped,
    so a row whose IDs were once paired wrongly can't be merged away or flip back and forth.
-   - **Comment rows that are really suggestions.** Drive's `comments.list` sometimes returns a
-     suggestion thread as a comment (see below), and Drive comment sync stored it as a
-     `COMMENT` row under the suggestion's disco ID. The thread sync loads those too and
-     converts the row into the suggestion's row (it is the same thread, with the user's read
-     state and star). From then on, Drive comment sync skips any comment whose ID belongs to a
-     suggestion row (and `syncSingleComment` leaves such a row alone), since a second row
-     under that disco ID would violate the `(docId, googleCommentId)` unique index.
 3. **Create** a missing row with both IDs, the thread's timestamps, authorship, mentions and
    counts. Status and read state follow the comment rules (`computeInitialInboxStatus`,
    `initialReadSlotCount`), and an Inbox row the user hasn't read unarchives the doc. One
@@ -193,26 +186,18 @@ edit/delete menu on the user's own replies.
 
 ---
 
-## Why Drive API Is Not Used for Suggestions
+## Drive's Comment API Doesn't Return Suggestions
 
-`comments.list` (Drive API) exposes some suggestions as comment threads, but it is
-unreliable: in testing, a document with 4 pending suggestions (confirmed by Docs API)
-returned only 1 via `comments.list`. The others were invisible. The exact rule is
-undocumented.
+Drive's `comments.list` and `comments.get` return comment threads only. Checked against real
+docs: `comments.list` listed only the comments, and `comments.get` with a suggestion's disco ID
+answered 404 for open, accepted and rejected suggestions alike. All suggestion data comes from
+the Docs API.
 
-Additionally, the `anchor` field that Drive uses to mark suggestion threads comes in two
-formats:
-
-- **JSON format**: `{"r":"head","a":[{"ct":"sgst","si":"suggest.xxxxx"}]}`
-- **Plain string**: `kix.ms71xr5lj8t`
-
-The plain `kix.xxx` format cannot be used to identify suggestions because regular comments
-in older Google Docs use the same anchor style. The JSON format is unambiguous but only
-appears in newer docs, and Drive still doesn't surface all suggestions that way.
-
-Because of these reliability problems, **Docreview does not use Drive API to detect or
-store suggestions**. All suggestion data comes from the Docs API — which, since its suggestion
-threads arrived, also covers what Drive's comment endpoints were missing.
+(The project's first version, in February 2026, tried to detect suggestions among Drive
+comments by their `anchor` field and concluded Drive surfaced "some" of them. That detection
+treated any plain `kix.xxx` anchor as a suggestion, but ordinary comments use those anchors
+too, so the count was likely ordinary comments; the detection was removed the same day and
+Drive comments have been stored as comments since, with no suggestion ever seen among them.)
 
 ---
 
