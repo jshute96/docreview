@@ -45,6 +45,8 @@ interface CommentRowProps {
   isSelected?: boolean;
   onSelectInDoc?: () => void;
   onSuggestionRefresh?: (discoId: string, thread: CommentThread, content: SuggestionContent, raw: ExtensionSuggestion) => void;
+  /** Suggestion routes return fresh display content alongside the thread. */
+  onSuggestionContentUpdate?: (content: Record<string, SuggestionContent>) => void;
   userName?: string;
   emptyMessage?: string;
 }
@@ -55,8 +57,13 @@ function splitContent(raw: string): { author: string | null; text: string } {
   return { author: raw.slice(0, sep), text: raw.slice(sep + 2) };
 }
 
-export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionRefresh, userName, emptyMessage }: CommentRowProps) {
+export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionRefresh, onSuggestionContentUpdate, userName, emptyMessage }: CommentRowProps) {
   const isSuggestion = comment.type === CommentType.SUGGESTION;
+  // A suggestion the Docs API can address (it has its suggest.xxx ID): its
+  // thread is read, replied to, edited, accepted and rejected through Docreview's
+  // routes like a comment's. Suggestions only Gmail or the extension has seen so
+  // far fall back to the extension until the next refresh links them.
+  const isDocsSuggestion = isSuggestion && !!comment.googleSuggestionId;
   const currentModifiedMs = comment.driveModifiedAt
     ? new Date(comment.driveModifiedAt).getTime()
     : 0;
@@ -192,8 +199,9 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
     return next;
   }
 
-  function applyThreadUpdate(data: { threads: ThreadMap; comment: Comment }) {
+  function applyThreadUpdate(data: { threads: ThreadMap; comment: Comment; suggestionContent?: Record<string, SuggestionContent> }) {
     const threadList = Object.values(data.threads);
+    if (data.suggestionContent) onSuggestionContentUpdate?.(data.suggestionContent);
     setThreads(prev => preserveExtensionFields(prev, threadList));
     if (onThreadUpdate && threadList.length > 0) {
       onThreadUpdate(threadId, threadList[0]);
@@ -224,6 +232,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       if (onThreadUpdate && threadList.length > 0) {
         onThreadUpdate(threadId, threadList[0]);
       }
+      if (data.suggestionContent) onSuggestionContentUpdate?.(data.suggestionContent);
       fetchedModifiedMs.current = currentModifiedMs;
       // Check the extension for fields Drive API doesn't provide
       if (comment.googleCommentId) {
@@ -283,8 +292,13 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
     }
   }
 
-  // Refresh a suggestion by re-scraping its data from the Google Docs DOM via the extension.
+  // Refresh a suggestion: through the Docs API when it's linked, otherwise by
+  // re-scraping it from the Google Docs DOM via the extension.
   async function refreshSuggestion() {
+    if (isDocsSuggestion) {
+      await refreshThread();
+      return;
+    }
     if (!comment.googleCommentId) return;
     setRefreshingThread(true);
     try {
@@ -389,6 +403,10 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
           // Re-open with locally-fresh data — background check against Drive
           backgroundCheck();
         }
+      } else if (isDocsSuggestion && threads.length === 0) {
+        // Suggestion threads normally arrive with the page's /content fetch;
+        // fetch this one if that hadn't brought it (e.g. a row created since).
+        fetchThread();
       }
       setHasBeenExpanded(true);
       setShowReadMessages(false);
@@ -460,6 +478,22 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       "Reply posted",
     );
     await updateStatus(CommentStatus.ARCHIVED);
+  }
+
+  async function handleAccept(content: string) {
+    await postReply(
+      { commentId: threadId, content: content || undefined, suggestionAction: "accept" },
+      "Failed to accept suggestion",
+      content ? "Replied and accepted" : "Suggestion accepted",
+    );
+  }
+
+  async function handleReject(content: string) {
+    await postReply(
+      { commentId: threadId, content: content || undefined, suggestionAction: "reject" },
+      "Failed to reject suggestion",
+      content ? "Replied and rejected" : "Suggestion rejected",
+    );
   }
 
   /** Normalizes a failed edit/delete response into an Error the thread panel
@@ -599,7 +633,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
   async function setReadCount(count: number) {
     let synced = true;
     if (count > totalMessageCount(comment.replyCount)) {
-      if (!isSuggestion) synced = await refreshThread();
+      if (!isSuggestion || isDocsSuggestion) synced = await refreshThread();
       else if (!suggestionRefreshDisabled) await refreshSuggestion();
     }
     // The flags read back after any refresh above. A sync can only append slots,
@@ -790,8 +824,10 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
   // Whether a doc tab is actually open is only known at refresh time (runtime error).
   const extStatus = getExtensionStatus();
   const extensionAvailable = supportsCommentNavigation();
-  const suggestionRefreshDisabled = !hasDiscoLink || !extensionAvailable;
-  const suggestionRefreshTitle = !extStatus
+  const suggestionRefreshDisabled = !isDocsSuggestion && (!hasDiscoLink || !extensionAvailable);
+  const suggestionRefreshTitle = isDocsSuggestion
+    ? "Refresh this suggestion"
+    : !extStatus
     ? "Cannot Refresh suggestions: Docreview Chrome extension not loaded"
     : !extStatus.enableDocs
     ? "Cannot Refresh suggestions: Docs integration is disabled in the Docreview Chrome extension"
@@ -968,12 +1004,14 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   refreshing={refreshingThread}
                   refreshDisabled={isSuggestion ? suggestionRefreshDisabled : undefined}
                   refreshTitle={isSuggestion ? suggestionRefreshTitle : undefined}
-                  onReply={isSuggestion ? undefined : handleReply}
+                  onReply={!isSuggestion || isDocsSuggestion ? handleReply : undefined}
                   onResolve={isSuggestion ? undefined : handleResolve}
                   onReopen={isSuggestion ? undefined : handleReopen}
-                  onReplyAndArchive={isSuggestion ? undefined : handleReplyAndArchive}
-                  onEditEntry={isSuggestion ? undefined : (t, r, c) => entryWrite(() => handleEditEntry(t, r, c))}
-                  onDeleteEntry={isSuggestion ? undefined : (t, r) => entryWrite(() => handleDeleteEntry(t, r))}
+                  onAccept={isDocsSuggestion ? handleAccept : undefined}
+                  onReject={isDocsSuggestion ? handleReject : undefined}
+                  onReplyAndArchive={!isSuggestion || isDocsSuggestion ? handleReplyAndArchive : undefined}
+                  onEditEntry={!isSuggestion || isDocsSuggestion ? (t, r, c) => entryWrite(() => handleEditEntry(t, r, c)) : undefined}
+                  onDeleteEntry={!isSuggestion || isDocsSuggestion ? (t, r) => entryWrite(() => handleDeleteEntry(t, r)) : undefined}
                   onArchive={() => updateStatus(isArchived ? CommentStatus.INBOX : CommentStatus.ARCHIVED)}
                   isArchived={isArchived}
                   onToggleRead={toggleRead}
@@ -989,7 +1027,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   expandId={expandId}
                   onMute={() => updateStatus(isMuted ? CommentStatus.INBOX : CommentStatus.MUTED)}
                   isMuted={isMuted}
-                  onDirtyChange={isSuggestion ? undefined : handleDirtyChange}
+                  onDirtyChange={!isSuggestion || isDocsSuggestion ? handleDirtyChange : undefined}
                   searchFilter={searchFilter}
                   documentText={isSuggestion ? undefined : documentText}
                   isSelected={isSelected}
@@ -1006,7 +1044,9 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   ) : undefined}
                   footerContent={isSynthesizedThread ? (
                     <p className="mt-0 mb-3 text-xs text-zinc-400 italic">{
-                      !extensionAvailable
+                      isDocsSuggestion
+                        ? "Suggestion thread not loaded yet. Click Refresh to load it."
+                        : !extensionAvailable
                         ? "Cannot show reply threads or suggestion details. Open the doc to process suggestions."
                         : !hasDiscoLink
                           ? "Suggestion synced from Drive is not linked to a comment ID in the doc."

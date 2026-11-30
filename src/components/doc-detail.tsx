@@ -71,6 +71,18 @@ function commentKey(c: Comment): string {
   return c.googleCommentId ?? "";
 }
 
+/** Suggestion threads from the Docs API are keyed by their suggest.xxx ID, which
+ *  never collides with a comment's disco ID. They arrive from /content and
+ *  /refresh rather than /threads, so a /threads reload must keep them. */
+const SUGGESTION_KEY_PREFIX = "suggest.";
+function keepSuggestionThreads(prev: ThreadMap, next: ThreadMap): ThreadMap {
+  const kept: ThreadMap = {};
+  for (const [id, t] of Object.entries(prev)) {
+    if (id.startsWith(SUGGESTION_KEY_PREFIX)) kept[id] = t;
+  }
+  return { ...kept, ...next };
+}
+
 /** Merge new thread data into an existing map, preserving extension-sourced fields
  *  (originalContentDeleted, tabName) that Drive API data doesn't carry. */
 function mergeThreads(prev: ThreadMap, incoming: ThreadMap): ThreadMap {
@@ -203,6 +215,12 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
     setThreadMap((prev) => mergeThreads(prev, { [id]: thread }));
   }, []);
 
+  // Suggestion routes return fresh display content with the thread (e.g. after
+  // an accept, the text is gone from the body and comes from the summary).
+  const handleSuggestionContentUpdate = useCallback((content: Record<string, SuggestionContent>) => {
+    setSuggestionContent((prev) => ({ ...prev, ...content }));
+  }, []);
+
   // Push extension suggestions to the server for DB merge, then replace the
   // matching entries in the local comments list with the updated DB records.
   // Returns the server's `skipped` count — suggestions it refused to store
@@ -285,6 +303,8 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       if (res.ok) {
         const data = await res.json();
         setSuggestionContent(prev => ({ ...prev, ...(data.suggestions ?? {}) }));
+        // Docs API suggestion threads, keyed by suggest.xxx (see SUGGESTION_KEY_PREFIX).
+        if (data.suggestionThreads) setThreadMap(prev => mergeThreads(prev, data.suggestionThreads));
         if (data.documentText !== undefined) setDocumentText(data.documentText);
       }
     } catch { /* content is optional */ }
@@ -587,7 +607,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
                 setThreadMap(prev => mergeThreads(prev, threadData.threads));
               }
             } else {
-              setThreadMap(threadData.threads ?? {});
+              setThreadMap(prev => keepSuggestionThreads(prev, threadData.threads ?? {}));
             }
             if (threadData.viewedByMeTime !== undefined) setViewedByMeTime(threadData.viewedByMeTime);
             // Only the full-list fetch speaks for the doc; a targeted fetch can be
@@ -600,6 +620,10 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
           // After updating DB records, re-scrape the extension for richer data
           // (replies, author, accepted/rejected status) — fire-and-forget so the
           // cross-tab handler isn't blocked by the extension round-trip.
+          // Suggestion threads now come from the Docs API — re-read them. The
+          // extension re-scrape below still runs for rows the Docs API hasn't
+          // linked yet (and for the tab/orphan flags only it can see).
+          if (isSuggestionEvent) void fetchDocContent(contextId);
           if (isSuggestionEvent && googleCommentId) {
             void (async () => {
               try {
@@ -645,9 +669,28 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   const hasAnyReplied = comments.some((c) => c.isReplyAuthor);
   const hasAnyAssigned = comments.some((c) => c.assignedToMe);
   const hasAnyMentioned = comments.some((c) => c.mentionedMe);
+  /** Docs API suggestion threads with the extension's DOM-only fields
+   *  (originalContentDeleted, tabName) laid over them. The extension keys its
+   *  entries by disco ID, the Docs API by suggest.xxx, so the two never merge
+   *  in threadMap itself. Memoized so a row's initialThread keeps its identity
+   *  between renders. */
+  const suggestionOverlay = useMemo(() => {
+    const result: ThreadMap = {};
+    for (const c of comments) {
+      if (c.type !== CommentType.SUGGESTION || !c.googleSuggestionId || !c.googleCommentId) continue;
+      const docsThread = threadMap[c.googleSuggestionId];
+      const ext = threadMap[c.googleCommentId];
+      if (!docsThread || !ext) continue;
+      const restore: Partial<CommentThread> = {};
+      if (docsThread.originalContentDeleted === undefined && ext.originalContentDeleted !== undefined) restore.originalContentDeleted = ext.originalContentDeleted;
+      if (!docsThread.tabName && ext.tabName) restore.tabName = ext.tabName;
+      if (Object.keys(restore).length > 0) result[c.googleSuggestionId] = { ...docsThread, ...restore };
+    }
+    return result;
+  }, [comments, threadMap]);
   /** Thread entry for a comment, with the same fallback the row uses for its initial thread. */
   const threadFor = (c: Comment) =>
-    threadMap[commentKey(c)] ?? (c.googleCommentId ? threadMap[c.googleCommentId] : undefined);
+    suggestionOverlay[commentKey(c)] ?? threadMap[commentKey(c)] ?? (c.googleCommentId ? threadMap[c.googleCommentId] : undefined);
   /** True when the extension reported this thread's anchored text was deleted
    *  from the doc (same rule as the row's "Deleted" badge). Only known once the
    *  extension has supplied state, so the filter is hidden until at least one
@@ -1473,6 +1516,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
                     ? () => selectCommentInDoc(googleDocId, comment.googleCommentId!)
                     : undefined}
                   onSuggestionRefresh={comment.type === CommentType.SUGGESTION ? handleSuggestionRefresh : undefined}
+                  onSuggestionContentUpdate={comment.type === CommentType.SUGGESTION ? handleSuggestionContentUpdate : undefined}
                   userName={userName}
                   emptyMessage={threadsForbidden ? THREAD_LOAD_MESSAGES.forbidden : threadsLoadError ?? undefined}
                 />

@@ -174,6 +174,10 @@ interface CommentThreadPanelProps {
   onResolve?: (content: string) => Promise<void>;
   onReopen?: (content: string) => Promise<void>;
   onReplyAndArchive?: (content: string) => Promise<void>;
+  /** Suggestions only: accept / reject it, posting the reply box text first
+   *  if there is any. Shown in place of Resolve/Reopen. */
+  onAccept?: (content: string) => Promise<void>;
+  onReject?: (content: string) => Promise<void>;
   /** Edit an entry the user wrote. `replyId` is null for the thread's first
    *  comment. Must not resolve until the new content has been read back, and
    *  must reject with a user-readable message on failure. Omit to hide the
@@ -313,6 +317,8 @@ export function CommentThreadPanel({
   onResolve,
   onReopen,
   onReplyAndArchive,
+  onAccept,
+  onReject,
   onEditEntry,
   onDeleteEntry,
   onArchive,
@@ -653,6 +659,20 @@ export function CommentThreadPanel({
     }
   }
 
+  /** Accept/reject: the reply text is optional, like Resolve's. */
+  async function handleSuggestionAction(fn: ((content: string) => Promise<void>) | undefined) {
+    if (!fn) return;
+    setSubmitting(true);
+    try {
+      await fn(replyText.trim());
+      setReplyText("");
+    } catch {
+      // Keep text on failure
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleReopen() {
     if (!onReopen) return;
     setSubmitting(true);
@@ -804,7 +824,60 @@ export function CommentThreadPanel({
          min-w-fit was tried earlier but it made the box stretch beyond 90% width
          when suggestion text was long. */}
       <div ref={buttonsRowRef} className={`${onReply ? "mt-2 " : ""}flex flex-wrap items-center gap-2`}>
-        {onReply && (resolved ? (
+        {onReply && isSuggestion && (
+          // Suggestions: there's no resolve/reopen — an open suggestion is
+          // accepted or rejected, and a closed one stays closed (you can still
+          // reply to it).
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 px-3 text-xs"
+              title="Reply to this suggestion"
+              disabled={replyText.trim().length === 0 || submitting}
+              onClick={handleReply}
+            >
+              Reply
+            </Button>
+            {!resolved && onAccept && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-3 text-xs"
+                title={replyText.trim() ? "Post the reply and accept this suggestion in the document" : "Accept this suggestion in the document"}
+                disabled={submitting}
+                onClick={() => handleSuggestionAction(onAccept)}
+              >
+                Accept
+              </Button>
+            )}
+            {!resolved && onReject && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-3 text-xs"
+                title={replyText.trim() ? "Post the reply and reject this suggestion in the document" : "Reject this suggestion in the document"}
+                disabled={submitting}
+                onClick={() => handleSuggestionAction(onReject)}
+              >
+                Reject
+              </Button>
+            )}
+            {onReplyAndArchive && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-3 text-xs"
+                title="Reply and archive this suggestion"
+                disabled={replyText.trim().length === 0 || submitting}
+                onClick={handleReplyAndArchive}
+              >
+                Reply &amp; Archive
+              </Button>
+            )}
+          </>
+        )}
+        {onReply && !isSuggestion && (resolved ? (
           <Button
             variant="outline"
             size="sm"
@@ -1018,7 +1091,9 @@ export function CommentThreadPanel({
                   </span>
                   <FriendlyDate date={thread.createdTime} className="text-xs text-zinc-400" />
                   {inferredAt(threadIndex) === 0 && inferredResolvedMarker}
-                  {canModify(thread.fromMe, null) && (
+                  {/* A suggestion's first entry is the suggestion itself — the
+                      Docs API can't edit or delete it, only its replies. */}
+                  {!isSuggestion && canModify(thread.fromMe, null) && (
                     <EntryMenu
                       label="comment"
                       onEdit={onEditEntry && (() => startEdit(thread.id, null, thread.content))}
