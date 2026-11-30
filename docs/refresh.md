@@ -330,17 +330,19 @@ comment status (INBOX, ARCHIVED, MUTED). It is safe from transient errors becaus
 return early before reaching the deletion code.
 
 **Suggestions via Docs API:** For Google Docs files, a second pass calls `documents.get`
-via the Docs API (with `includeTabsContent: true` to capture suggestions from all tabs)
-to capture all pending suggestions. These are stored as `type: "SUGGESTION"`
-with `suggest.xxx` IDs. New suggestions are bulk-inserted with `createMany` (like comments).
-Existing suggestions are only updated if `suggestionType` changed (which is rare), and
-skipped entirely otherwise — no write at all. Any previously-active suggestion no longer
-returned by the Docs API is marked resolved. Rows that have only a disco ID (from Gmail or
-the extension, with no `suggest.xxx` ID) are exempt from that — their absence is ambiguous —
-except when a full sync's read comes back with *no* live suggestions at all, which closes
-them too. This only applies to an authoritative read: when
-`documents.get` fails or Drive withholds suggestions, the empty list is flagged and the
-resolution pass is skipped entirely. See [`suggestions.md`](./suggestions.md).
+via the Docs API (with `includeTabsContent: true` to capture suggestions from all tabs, and
+`commentsViewMode=COMMENTS_VIEW_MODE_INCLUDED` for the doc-wide `suggestions[]` thread list).
+Every suggestion thread — open, accepted or rejected — is stored as `type: "SUGGESTION"` with
+both its `suggest.xxx` ID and its disco ID, and synced like a comment thread: real
+timestamps, authorship, mentions, reply counts and read state, with status and unarchive
+rules parallel to comments'. New rows are bulk-inserted with `createMany`; existing
+rows are written only when something changed. Rows whose suggestion is no longer in the list
+(withdrawn by its author) are marked resolved; rows with only a disco ID only on a full sync.
+When the Docs API refuses the read (403 — no comment access, which also hides suggestions),
+the suggestion phase is skipped and the doc text is still read; nothing is resolved from a
+read that failed or was refused. Gmail suggestion notifications are merged after the sync,
+and only for a doc whose suggestion threads that sync couldn't read; they insert rows for
+suggestions the sync couldn't see. See [`suggestions.md`](./suggestions.md).
 
 For full details on comment status logic (INBOX / ARCHIVED / MUTED, who-resolved-it
 detection, `isThreadAuthor` / `isReplyAuthor`), see [`comment-tracking.md`](./comment-tracking.md).
@@ -396,10 +398,9 @@ with its comments array, plus thread details, suggestion content, document text,
 `docs/api-routes.md`), which lets a refresh both raise and clear the "Comments not visible"
 empty state. `DocDetail` destructures all of this from the response and updates state
 directly — no follow-up `/comments` or `/content` fetches needed. After applying the server
-response, the client also runs `fetchExtensionCommentsAndSuggestions()` to fetch both suggestion data and
-comment info from the Chrome extension (if available). Suggestion data overwrites the
-server's Docs API data with richer extension data (replies, author, status). Comment info
-merges `originalContentDeleted` flags into the thread map for orphaned comment detection. The owner and modified date in the header
+response, the client also runs `fetchExtensionThreadInfo()` to read the DOM-only thread flags
+(`originalContentDeleted`, `tabName`) for comments and suggestions from the Chrome extension
+(if available), and merges them into the thread map for orphan detection. The owner and modified date in the header
 reflect the latest Drive data without a page reload. Titles are fetched separately via the
 browser's title cache.
 

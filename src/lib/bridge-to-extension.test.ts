@@ -240,35 +240,52 @@ describe("focusDocTab", () => {
   });
 });
 
-// ---------- getCommentsAndSuggestionsFromDoc ----------
+// ---------- getThreadInfoFromDoc ----------
 
-describe("getCommentsAndSuggestionsFromDoc", () => {
+describe("getThreadInfoFromDoc", () => {
   it("returns null when extension reports failure", async () => {
     const mod = await import("./bridge-to-extension");
-    const p = mod.getCommentsAndSuggestionsFromDoc("gdoc1");
+    const p = mod.getThreadInfoFromDoc("gdoc1");
     const out = win.outbound[0] as { id: number };
     win.respond({ source: "docreview-extension", id: out.id, response: { success: false, error: "no tab" } });
     expect(await p).toBeNull();
   });
 
-  it("returns suggestions+comments arrays on success", async () => {
+  it("returns the info of comments and suggestions alike on success", async () => {
     const mod = await import("./bridge-to-extension");
-    const p = mod.getCommentsAndSuggestionsFromDoc("gdoc1");
+    const p = mod.getThreadInfoFromDoc("gdoc1");
     const out = win.outbound[0] as { id: number };
     win.respond({
       source: "docreview-extension", id: out.id,
       response: {
         success: true,
-        suggestions: [{ id: "AAAB1s" }],
+        suggestions: [{ id: "AAAB1s", originalContentDeleted: true, tabName: "Tab 2" }],
         comments: [{ id: "AAAB1c", originalContentDeleted: false }],
       },
     });
     const result = await p;
     expect(result).toEqual({
-      suggestions: [{ id: "AAAB1s" }],
-      comments: [{ id: "AAAB1c", originalContentDeleted: false }],
+      items: [
+        { id: "AAAB1c", originalContentDeleted: false },
+        { id: "AAAB1s", originalContentDeleted: true, tabName: "Tab 2" },
+      ],
       missingIdCount: 0,
     });
+  });
+
+  it("keeps only the info fields from an older extension's full suggestion objects", async () => {
+    const mod = await import("./bridge-to-extension");
+    const p = mod.getThreadInfoFromDoc("gdoc1");
+    const out = win.outbound[0] as { id: number };
+    win.respond({
+      source: "docreview-extension", id: out.id,
+      response: {
+        success: true,
+        suggestions: [{ id: "AAAB1s", originalContentDeleted: false, status: "open", replies: [], oldText: "a" }],
+        comments: [],
+      },
+    });
+    expect((await p)?.items).toEqual([{ id: "AAAB1s", originalContentDeleted: false }]);
   });
 
   it("allows more than the default 5s before timing out", async () => {
@@ -278,7 +295,7 @@ describe("getCommentsAndSuggestionsFromDoc", () => {
     // would get null — discarding a usable partial result, which is the exact
     // failure the longer timeout exists to prevent. Pin it.
     const mod = await import("./bridge-to-extension");
-    const p = mod.getCommentsAndSuggestionsFromDoc("gdoc1");
+    const p = mod.getThreadInfoFromDoc("gdoc1");
     let settled = false;
     void p.then(() => { settled = true; });
 
@@ -291,7 +308,7 @@ describe("getCommentsAndSuggestionsFromDoc", () => {
 
   it("passes through missingIdCount when the extension reports a partial scrape", async () => {
     const mod = await import("./bridge-to-extension");
-    const p = mod.getCommentsAndSuggestionsFromDoc("gdoc1");
+    const p = mod.getThreadInfoFromDoc("gdoc1");
     const out = win.outbound[0] as { id: number };
     win.respond({
       source: "docreview-extension", id: out.id,
@@ -304,52 +321,17 @@ describe("getCommentsAndSuggestionsFromDoc", () => {
     });
     const result = await p;
     expect(result).toEqual({
-      suggestions: [{ id: "AAAB1s" }],
-      comments: [],
+      items: [{ id: "AAAB1s", originalContentDeleted: false }],
       missingIdCount: 2,
     });
   });
 
   it("returns null when postMessage throws / rejects", async () => {
     const mod = await import("./bridge-to-extension");
-    const p = mod.getCommentsAndSuggestionsFromDoc("gdoc1");
+    const p = mod.getThreadInfoFromDoc("gdoc1");
     const out = win.outbound[0] as { id: number };
     win.respond({ source: "docreview-extension", id: out.id, error: "boom" });
     expect(await p).toBeNull();
-  });
-});
-
-// ---------- getSuggestionFromDoc ----------
-
-describe("getSuggestionFromDoc", () => {
-  it("returns the suggestion when present", async () => {
-    const mod = await import("./bridge-to-extension");
-    const p = mod.getSuggestionFromDoc("gdoc1", "AAAB1disco");
-    const out = win.outbound[0] as { id: number };
-    win.respond({
-      source: "docreview-extension", id: out.id,
-      response: { success: true, suggestion: { id: "AAAB1disco" } },
-    });
-    expect(await p).toEqual({ id: "AAAB1disco" });
-  });
-
-  it("returns null when suggestion not found (success=true, suggestion=null)", async () => {
-    const mod = await import("./bridge-to-extension");
-    const p = mod.getSuggestionFromDoc("gdoc1", "AAAB1disco");
-    const out = win.outbound[0] as { id: number };
-    win.respond({
-      source: "docreview-extension", id: out.id,
-      response: { success: true, suggestion: null },
-    });
-    expect(await p).toBeNull();
-  });
-
-  it("throws when success=false", async () => {
-    const mod = await import("./bridge-to-extension");
-    const p = mod.getSuggestionFromDoc("gdoc1", "AAAB1disco");
-    const out = win.outbound[0] as { id: number };
-    win.respond({ source: "docreview-extension", id: out.id, response: { success: false, error: "nope" } });
-    await expect(p).rejects.toThrow("nope");
   });
 });
 

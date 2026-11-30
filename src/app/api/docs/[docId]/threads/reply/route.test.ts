@@ -24,13 +24,20 @@ vi.mock("@/lib/google-drive", async () => {
 });
 vi.mock("@/lib/sync-comments", () => ({
   syncSingleComment: vi.fn(),
+  syncSingleSuggestion: vi.fn(),
+  unarchiveDocIfNeeded: vi.fn(),
 }));
+vi.mock("@/lib/docs-suggestion-threads", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/docs-suggestion-threads")>("@/lib/docs-suggestion-threads");
+  return { ...actual, writeSuggestion: vi.fn() };
+});
 
 import { POST } from "./route";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { replyToComment } from "@/lib/google-drive";
-import { syncSingleComment } from "@/lib/sync-comments";
+import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
+import { writeSuggestion } from "@/lib/docs-suggestion-threads";
 import { OfflineModeError } from "@/lib/offline";
 
 const mockAuth = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
@@ -122,5 +129,67 @@ describe("POST /api/docs/[docId]/threads/reply", () => {
     vi.mocked(replyToComment).mockRejectedValue(new OfflineModeError("offline"));
     const res = await POST(makeReq({ commentId: "disco1", content: "hello" }), params);
     expect(res.status).toBe(503);
+  });
+});
+
+describe("POST /api/docs/[docId]/threads/reply — suggestions", () => {
+  const SUGGESTION = { commentId: "s1", docId: "d1", googleCommentId: "AAABdisco", googleSuggestionId: "suggest.x", type: "SUGGESTION" };
+  beforeEach(() => {
+    mockComment.findFirst.mockResolvedValue(SUGGESTION);
+    vi.mocked(syncSingleSuggestion).mockResolvedValue({
+      comment: { ...SUGGESTION, resolved: true },
+      thread: { id: "suggest.x", author: "A", fromMe: false, content: "", createdTime: "", resolved: true, replies: [] },
+      suggestionContent: { insertedText: "x", deletedText: "" },
+      shouldUnarchive: true,
+    } as unknown as Awaited<ReturnType<typeof syncSingleSuggestion>>);
+  });
+
+  it("replies and accepts in one Docs write, then re-syncs", async () => {
+    const res = await POST(makeReq({ commentId: "suggest.x", content: " looks good ", suggestionAction: "accept" }), params);
+    expect(res.status).toBe(200);
+    expect(writeSuggestion).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", { reply: "looks good", action: "accept" });
+    expect(replyToComment).not.toHaveBeenCalled();
+    const data = await res.json();
+    expect(data.threads).toHaveProperty("suggest.x");
+    expect(data.suggestionContent["suggest.x"].insertedText).toBe("x");
+    expect(unarchiveDocIfNeeded).toHaveBeenCalledWith("d1", undefined, true);
+  });
+
+  it("rejects without a reply", async () => {
+    await POST(makeReq({ commentId: "suggest.x", suggestionAction: "reject" }), params);
+    expect(writeSuggestion).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", { reply: undefined, action: "reject" });
+  });
+
+  it("explains a 403 on accept as needing edit access", async () => {
+    vi.mocked(writeSuggestion).mockRejectedValue(driveError(403));
+    const res = await POST(makeReq({ commentId: "suggest.x", suggestionAction: "accept" }), params);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/edit access/);
+  });
+
+  it("maps a Docs 400 (already closed) to 409", async () => {
+    vi.mocked(writeSuggestion).mockRejectedValue(driveError(400));
+    const res = await POST(makeReq({ commentId: "suggest.x", suggestionAction: "accept" }), params);
+    expect(res.status).toBe(409);
+  });
+
+  it("refuses resolve, unknown actions, and empty requests", async () => {
+    expect((await POST(makeReq({ commentId: "suggest.x", resolve: true }), params)).status).toBe(400);
+    expect((await POST(makeReq({ commentId: "suggest.x", suggestionAction: "approve" }), params)).status).toBe(400);
+    expect((await POST(makeReq({ commentId: "suggest.x" }), params)).status).toBe(400);
+    expect(writeSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("refuses an accept on a comment", async () => {
+    mockComment.findFirst.mockResolvedValue(COMMENT_RECORD);
+    const res = await POST(makeReq({ commentId: "disco1", suggestionAction: "accept" }), params);
+    expect(res.status).toBe(400);
+  });
+
+  it("says the write was saved when the re-read fails", async () => {
+    vi.mocked(syncSingleSuggestion).mockResolvedValue({ comment: null, shouldUnarchive: false, unavailable: "error" });
+    const res = await suppressingErrors(() => POST(makeReq({ commentId: "suggest.x", content: "hi" }), params));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toMatch(/was saved/);
   });
 });

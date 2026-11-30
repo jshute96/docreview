@@ -36,8 +36,9 @@ export function estimateLines(text: string, width: number): number {
  *  Both counts are in render space: `readCount` is how many of the drawn
  *  messages have been read (converted from the stored slot boundary by
  *  `CommentRow`) and `total` the drawn message count, head comment included.
- *  The clamp is defensive — a suggestion's high-water-mark reply count can
- *  exceed the messages the panel actually renders. */
+ *  The clamp is defensive — a stored reply count can exceed the messages the
+ *  panel actually renders (e.g. a suggestion row created from a Gmail
+ *  notification, whose thread the Docs API can't show). */
 export function foldEnd(
   readCount: number,
   total: number,

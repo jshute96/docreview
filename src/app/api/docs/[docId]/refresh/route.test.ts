@@ -49,7 +49,7 @@ describe("Single-doc Refresh API", () => {
     vi.mocked(getValidSession).mockResolvedValue({ user: { id: userId, email: "test@example.com" } } as any);
     // Default mocks for unified fetchers (called in parallel, feeding both sync and UI)
     vi.mocked(fetchCommentData).mockResolvedValue({ comments: [], threads: [] });
-    vi.mocked(fetchDocData).mockResolvedValue({ documentText: null, suggestionContent: {}, suggestions: [] });
+    vi.mocked(fetchDocData).mockResolvedValue({ documentText: null, suggestionContent: {} });
   });
 
   function makeParams() {
@@ -132,6 +132,21 @@ describe("Single-doc Refresh API", () => {
     const req = new NextRequest(`http://localhost/api/docs/${docId}/refresh`, { method: "POST" });
     const res = await POST(req, makeParams());
     expect((await res.json()).forbidden).toBe(true);
+  });
+
+  it("returns Drive's canEdit capability", async () => {
+    const dbDoc = { docId, userId, googleDocId };
+    vi.mocked(prisma.doc.findUnique).mockResolvedValue(dbDoc as any);
+    vi.mocked(getDriveClient).mockResolvedValue({} as any);
+    vi.mocked(createDriveService).mockReturnValue({
+      files: { get: vi.fn().mockResolvedValue({ data: { id: googleDocId, name: "Title", owners: [{ me: false }], capabilities: { canComment: true, canEdit: false } } }) },
+    } as any);
+    vi.mocked(upsertDocsAndSyncComments).mockResolvedValue({} as any);
+    vi.mocked(fetchCommentData).mockResolvedValue({ comments: [], threads: [] });
+
+    const req = new NextRequest(`http://localhost/api/docs/${docId}/refresh`, { method: "POST" });
+    const res = await POST(req, makeParams());
+    expect((await res.json()).canEdit).toBe(false);
   });
 
   it("does not report denial when a no-comment-capability doc's threads are visible", async () => {

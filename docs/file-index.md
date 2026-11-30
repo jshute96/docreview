@@ -36,7 +36,7 @@ One-line descriptions of every source file, grouped by layer.
 |------|-------------|
 | `manifest.json` | Manifest V3 config — permissions, host permissions, content script registration, service worker |
 | `background.js` | Service worker main — toolbar click, context menus, message handler, comment navigation, URL resolution, bridge registration |
-| `background-injected.js` | Functions injected into page context — disco ID helpers, comment selection/navigation, Gmail doc URL extraction, comment/suggestion data extraction with header info (tab name) |
+| `background-injected.js` | Functions injected into page context — disco ID helpers, comment selection/navigation, Gmail doc URL extraction, comment/suggestion data extraction with header info (tab name; the web app uses only the orphaned flag and tab name) |
 | `background-tabs.js` | Doc tab tracking — maps docId → tabId for in-page comment navigation; `createTabNextTo()` / `createTabInWindowOf()` place new tabs relative to a known tab instead of the last-focused window |
 | `background-comments.js` | Comment sync state — pre-extracted comment IDs, debounce logic, server sync |
 | `content.js` | Content script — injects Docreview icons into Docs titlebar, Drive file lists, Gmail notification emails |
@@ -89,16 +89,14 @@ One-line descriptions of every source file, grouped by layer.
 | `docs/[docId]/refresh/route.test.ts` | Tests for single-doc metadata refresh and comment sync |
 | `docs/sync-comments/[googleDocId]/route.ts` | `POST` sync comments+suggestions for a single doc by Google doc ID — called by Chrome extension when comment activity is detected on a Google Docs page |
 | `docs/[docId]/comments/route.ts` | `PATCH` bulk update comment status or read state |
-| `docs/[docId]/content/route.ts` | `GET` fetch document text and suggestion content (slow path — Docs API `documents.get` with `includeTabsContent` or Drive `files.export`); for Docs, uses a single `SUGGESTIONS_INLINE` call for both |
+| `docs/[docId]/content/route.ts` | `GET` fetch document text and suggestion content (slow path — Docs API `documents.get` with `includeTabsContent` or Drive `files.export`); for Docs, uses a single `SUGGESTIONS_INLINE` call for both, and also returns the suggestion threads |
 | `docs/[docId]/comments/[commentId]/route.ts` | `PATCH` update a comment's status (INBOX/ARCHIVED/MUTED), read state, or star |
 | `docs/[docId]/threads/route.ts` | `GET` fetch threads from Drive (all with `viewedByMeTime`, single, or checkOnly); `POST` refresh a single thread (updates DB) |
 | `docs/metadata/route.ts` | `POST` fetch current doc titles and owners from Google Drive for given IDs — used by client-side metadata cache for stale/missing entries |
-| `docs/[docId]/threads/reply/route.ts` | `POST` reply to / resolve / reopen a comment thread via Drive API; pins `viewedByMeTime` around the action (debug logging) |
-| `docs/[docId]/threads/edit/route.ts` | `PATCH` edit a comment or reply, `DELETE` delete a reply or a whole thread, via Drive API (own entries only; suggestions rejected) |
+| `docs/[docId]/threads/reply/route.ts` | `POST` reply to / resolve / reopen a comment thread via Drive API, or reply to / accept / reject a suggestion via Docs API; pins `viewedByMeTime` around the action (debug logging) |
+| `docs/[docId]/threads/edit/route.ts` | `PATCH` edit a comment or reply, `DELETE` delete a reply or a whole thread, via Drive API; suggestion replies via Docs API (own entries only) |
 | `docs/[docId]/threads/edit/route.test.ts` | Tests for comment/reply edit and delete — auth, ownership (403), suggestion rejection, thread-delete removes the record |
 | `docs/[docId]/viewed-time/route.ts` | `PUT` update `viewedByMeTime` on a Google Drive file |
-| `docs/[docId]/extension-suggestions/route.ts` | `POST` merge extension-scraped suggestions into the DB |
-| `docs/[docId]/extension-suggestions/route.test.ts` | Tests for auth/ownership, the `skipped` response field, and status codes |
 | `labels/route.ts` | `GET` list labels with document counts; `POST` create label |
 | `labels/[labelId]/route.ts` | `GET` single label with document count; `PATCH` update label color; `DELETE` delete label |
 | `labels/reorder/route.ts` | `PATCH` reorder labels by position |
@@ -195,26 +193,26 @@ Shadcn/ui components:
 |------|-------------|
 | `add-doc.ts` | Shared `addDoc()` for add and re-add routes — Drive metadata fetch with permission-denied fallback, transactional delete+create, comment sync; also exports `validateLabelOwnership()` and `validateDocInputs()` used across multiple routes |
 | `api-fetch.ts` | Client-side `apiFetch()` wrapper — intercepts 401 (expired Google token), shows deduplicated reauth toast, throws `ApiAuthError`; `isAuthError()` helper for catch blocks |
-| `google-drive.ts` | Google Drive/Docs API client — OAuth2 with token refresh, `invalidGrantResponse()` for API routes, `isDriveErrorCode()`/`getDriveErrorCode()` for catch-block HTTP-status matching across `err.code`/`err.status` variants, changes feed (`changes.list`/`getStartPageToken`), file listing, `fetchDocsByIds` (batch metadata fetch by ID, reporting transient failures separately from 403/404), comment fetching, `fetchAllThreads` (bulk thread fetch), `fetchDocData` (one Docs API call returning document text, suggestion content, suggestion records, and a `suggestionsUnavailable` flag saying whether an empty suggestion list is authoritative), thread detail (CommentThread includes tabName), reply/resolve; OAuth2 client also used by Gmail scanner |
+| `google-drive.ts` | Google Drive/Docs API client — OAuth2 with token refresh, `invalidGrantResponse()` for API routes, `isDriveErrorCode()`/`getDriveErrorCode()` for catch-block HTTP-status matching across `err.code`/`err.status` variants, changes feed (`changes.list`/`getStartPageToken`), file listing, `fetchDocsByIds` (batch metadata fetch by ID, reporting transient failures separately from 403/404), comment fetching, `fetchAllThreads` (bulk thread fetch), `fetchDocData` (one Docs API call returning document text, the suggestion threads with their display content, and a `suggestionsUnavailable` flag saying why there's no thread list), thread detail (CommentThread includes tabName), reply/resolve; OAuth2 client also used by Gmail scanner |
 | `gmail.ts` | Gmail notification scanner — `scanGmailForDocIds(userId, since)` queries Gmail for doc sharing/comment emails after a `Date`, extracts doc IDs and rich metadata via the structured parser and formats notes (sharing/comments) via structured parsing; `scanGmailNotifications` wraps it with Drive metadata fetch; filters by `internalDate` for timestamp-level precision; also exports `isNoGmailMailboxError`, `describeGoogleApiError`, `formatShareNote` |
 | `refresh.ts` | Combined refresh engine — `executeRefresh(userId, email, sources)` runs parallel Drive+Gmail discovery; `executeFullRefresh(userId, email)` and `refreshSelectedDocs(userId, email, docIds)` run exhaustive syncs via shared `refreshGoogleDocIds` helper |
 | `auth-utils.ts` | Centralized authentication helpers for Server Components and API routes |
-| `sync-comments.ts` | Comment sync engine — full-scan of Drive comments + Docs suggestions, creates/updates/deletes DB records, computes unarchive signals, stores suggestion content hashes; falls back to content hash lookup for Gmail-first suggestion rows; also exports shared helpers `bumpLastCommentActivity()`, `computeInitialInboxStatus()`, and `findUnlinkedSuggestionsByHash()` used by Gmail/extension merge paths |
-| `suggestion-hash.ts` | Content hash for suggestions — SHA-256 of normalized action type + deleted/inserted text, used for cross-source matching (Docs API ↔ Gmail ↔ extension); `gmailActionToSuggestionType` maps Gmail action labels to canonical `SuggestionType`; `extractHashTextsFromGmail` / `extractHashTextsFromExtension` split each source's suggestion shape into the (deletedText, insertedText) pair used by the hash |
-| `comment-merge.ts` | Merges comment data from Gmail notifications into DB for docs with no comment permission — inserts comment records when Drive API can't list comments |
-| `suggestion-merge.ts` | Merges suggestion data from Gmail notifications into DB — matches by content hash, fills in `googleCommentId` and `replyCount`, or inserts new rows if Gmail arrives first |
+| `sync-comments.ts` | Comment sync engine — full-scan of Drive comments + Docs API suggestion threads, `syncSingleSuggestion` for per-suggestion re-sync, creates/updates/deletes DB records, computes unarchive signals; also exports shared helpers `bumpLastCommentActivity()` and `computeInitialInboxStatus()` |
+| `comment-merge.ts` | Merges comment data from Gmail notifications into DB for docs with no comment permission — inserts comment records when Drive API can't list comments; also the shared Gmail helpers (`validGmailDiscoId`, `insertGmailThreadIfAbsent`) used by the suggestion merge |
+| `docs-suggestion-threads.ts` | Docs API suggestion threads — parses `SuggestionThread`s into sync records, display threads and summary content; `batchUpdate` writes for suggestion reply/accept/reject and reply edit/delete |
+| `mentions.ts` | @-mention helpers shared by the Drive comment parser and the suggestion-thread parser — `computeMentionedMeUnreplied`, `postMentionsEmail` (exact `mailto:`/`@email` match) |
+| `suggestion-status.ts` | Status and doc-unarchive rules for existing suggestions in the Docs API thread sync |
+| `suggestion-merge.ts` | Merges suggestions from Gmail notifications into DB — inserts a row keyed by disco ID for a suggestion no row has yet (e.g. no comment access); no-op otherwise |
 | `disco-id.ts` | Disco ID validation — `isDiscoId()` for the `AAAB…` and `doco.…` comment/suggestion identifiers |
-| `bridge-to-extension.ts` | Client-side bridge for communicating with the Chrome extension — handles pinging, URL resolution, in-page comment navigation, and fetching suggestion and comment data (including tabName) from open doc tabs |
-| `extension-suggestions.ts` | Converts extension-scraped suggestion data into display objects — timestamp parsing, CommentThread/SuggestionContent creation (including tabName) for thread panel display |
-| `extension-suggestion-merge.ts` | Server-side merge of extension suggestions into DB — content-hash matching (same algorithm as Gmail merge), inserts or updates suggestion records with disco IDs, author data, computed `readSlotCount`, and comment-parallel unarchive rules |
+| `bridge-to-extension.ts` | Client-side bridge for communicating with the Chrome extension — handles pinging, URL resolution, in-page comment navigation, and fetching the DOM-only thread flags (orphaned state, tabName) for comments and suggestions from open doc tabs |
 | `cross-tab.ts` | Cross-tab state sync via BroadcastChannel — lightweight event types, `broadcastChange()`, `useCrossTabListener()` hook |
 | `doc-filters.ts` | Client-side doc filtering (tri-state logic for inbox/comments/author/starred/mimeType/labels/title regex) and sorting; accepts optional cached titles map for when `doc.title` is empty |
 | `browser-cache.ts` | Generic localStorage cache — namespaced key-value store with JSON values, batch operations, and staleness-based eviction |
 | `resolve-marker.ts` | `inferredResolvedPosition()` — which message of a resolved thread with no resolving reply gets the inferred "(Resolved)" marker |
 | `thread-fold.ts` | Decides which already-read messages an expanded thread folds away — `estimateLines()`, `foldEnd()` |
 | `read-state.ts` | Per-thread read tracking helpers — conversion between slot space (the stored `readSlotCount`, which counts deleted reply slots) and render space (the cached `readMessageCount`, live messages only), plus `unreadMessageCount()`, `isThreadRead()`, `totalMessageCount()`, `nextReadSlotCount()`, `initialReadSlotCount()` (shared by server sync and client UI) |
-| `extension-wire.ts` | `ExtCommentType` / `ExtSuggestionStatus` — the values the Chrome extension sends, with parsers for each boundary (the sync body uses the lowercase spelling, `commentSynced` the Prisma one) |
-| `suggestion-labels.ts` | `SuggestionLabel` — Google's Add/Delete/Replace/Other labels, shared by the Gmail parser and the extension scrape |
+| `extension-wire.ts` | `ExtCommentType` / `parseCommentType` — the values the Chrome extension sends, with parsers for each boundary (the sync body uses the lowercase spelling, `commentSynced` the Prisma one) |
+| `suggestion-labels.ts` | `SuggestionLabel` — Google's Add/Delete/Replace/Other labels (Gmail notifications, Docs API `summaryText`), and `suggestionLabelToType` mapping them to `SuggestionType` |
 | `mime-types.ts` | `GoogleMimeType` — the Doc/Sheet/Slides MIME types, plus `SUPPORTED_MIME_TYPES` and UI labels; client-safe (no Drive imports) |
 | `doc-error-codes.ts` | `DocErrorCode` — the `{ error: <code> }` values the doc validate/add routes return, shared with the client that words them |
 | `doc-queries.ts` | Shared Prisma include constants (`labelInclude`, `docWithCountsInclude`, `docWithCommentsInclude`) + `withCommentCounts` transform + `stripServerOnly` (strips titles from API responses for privacy) |
@@ -229,6 +227,7 @@ Shadcn/ui components:
 | `env-config.ts` | Client-accessible environment config — `CHROME_EXTENSION_URL` with env var override |
 | `tab-targets.ts` | Named window targets for tab reuse — `commentsTarget()`, `docTarget()`, `openCommentsPage()`, `openDocPage()` |
 | `offline.ts` | Offline mode constants — `OFFLINE_MODE` flag, `OfflineModeError`, fallback user |
+| `write-errors.ts` | `writeErrorResponse()` and `PostWriteError`: shared error responses for routes that write to a doc and re-read it, with per-route messages |
 | `tones.ts` | Shared color tones for badges, tri-state filter buttons and toggles (`toneBadgeClass`, `toneTriStateColors`, `toneToggleClass`); `labelToggleStyle()` for label toggles; the selected-ring shadow and default label color |
 | `role-colors.ts` | Tailwind class maps for role (Author/Reviewer) and status (Inbox/Archived) badges and toggles |
 | `load-options.ts` | `parseLoadOptions()` — shared validation for scan/load request body (daysBack, ownership, includeSharedDrives, source) |

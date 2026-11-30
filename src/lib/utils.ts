@@ -73,8 +73,7 @@ export function formatDate(d: Date | null, omitSeconds = false, omitTime = false
  *   - It doesn't parse at all (garbage).
  *   - It has no year. Year-less Docs timestamps ("6:29 PM Feb 21") mean the
  *     current year, but V8 parses them as year 2001, so a string that reached
- *     here without going through parseExtensionTimestamp() would render as
- *     2001. Showing the scraped text is better than showing a wrong date.
+ *     here unresolved would render as 2001. Showing the scraped text is better than showing a wrong date.
  * Only FriendlyDate needs this: the formatting helpers below take real Dates.
  */
 export function isUnparseableDateString(s: string): boolean {

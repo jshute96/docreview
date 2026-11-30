@@ -35,10 +35,9 @@ vi.mock("@/lib/google-drive", async () => {
   };
 });
 
-import { syncComments, syncSingleComment } from "./sync-comments";
+import { suggestionHistoryCutoff, syncComments, syncSingleComment } from "./sync-comments";
 import { prisma } from "@/lib/prisma";
 import { fetchCommentData, fetchDocData, fetchThreadDetail } from "@/lib/google-drive";
-import { computeSuggestionHash } from "./suggestion-hash";
 import { ExtCommentType } from "@/lib/extension-wire";
 import { CommentStatus, SuggestionType, type Doc } from "@prisma/client";
 
@@ -88,7 +87,7 @@ beforeEach(() => {
   mockComment.deleteMany.mockResolvedValue({ count: 0 });
   mockComment.delete.mockResolvedValue({});
   mockDoc.update.mockResolvedValue({});
-  mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null });
+  mockFetchDocData.mockResolvedValue({ suggestionContent: {}, documentText: null, suggestionThreads: [] });
 });
 
 // Helper: a DB comment record (from Prisma findMany) with sensible defaults
@@ -116,6 +115,12 @@ function dbComment(overrides: Record<string, unknown> = {}) {
     createdAt: new Date(), updatedAt: new Date(),
     ...rest,
   };
+}
+
+// Helper: a findMany mock serving the rows whose type the query asks for (the
+// Drive comment pass asks for COMMENT rows, the suggestion sync for SUGGESTION).
+function byType(rows: Record<string, unknown>[]) {
+  return async (arg: { where?: { type?: string } }) => rows.filter((r) => r.type === arg?.where?.type);
 }
 
 // Helper: a single Drive comment with sensible defaults
@@ -319,61 +324,6 @@ describe("syncComments isInteresting logic", () => {
 
   // --- Suggestion unarchive ---
 
-  it("unarchives for new suggestion on AUTHOR doc", async () => {
-    const doc = makeDoc({ role: "AUTHOR" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "EDIT", insertedText: "new", deletedText: "old" },
-    ], suggestionContent: {}, documentText: null });
-
-    const { shouldUnarchive, suggestionsCreated } = await syncComments(doc, driveAuth);
-    expect(suggestionsCreated).toBe(1);
-    expect(shouldUnarchive).toBe(true);
-  });
-
-  it("creates a Docs-API suggestion as unread", async () => {
-    // The Docs API supplies no reply or authorship data, so the row is one
-    // unread message. Both read counts default to 0, which is exactly that —
-    // the reason the cache stores a *read* count rather than an unread one.
-    const doc = makeDoc({ role: "AUTHOR" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "INSERT", insertedText: "added", deletedText: "" },
-    ], suggestionContent: {}, documentText: null });
-
-    await syncComments(doc, driveAuth);
-
-    const created = mockComment.createMany.mock.calls
-      .flatMap((call) => call[0].data)
-      .find((r: { googleSuggestionId?: string }) => r.googleSuggestionId === "suggest.abc");
-    expect(isThreadRead({ readMessageCount: created.readMessageCount ?? 0, replyCount: 0 })).toBe(false);
-  });
-
-  it("does NOT unarchive for new suggestion on REVIEWER doc", async () => {
-    const doc = makeDoc({ role: "REVIEWER" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "INSERT", insertedText: "added text", deletedText: "" },
-    ], suggestionContent: {}, documentText: null });
-
-    const { shouldUnarchive } = await syncComments(doc, driveAuth);
-    expect(shouldUnarchive).toBe(false);
-  });
-
-  it("does NOT unarchive for existing suggestion", async () => {
-    const doc = makeDoc({ role: "AUTHOR" });
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "DELETE", insertedText: "", deletedText: "removed text" },
-    ], suggestionContent: {}, documentText: null });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: "DELETE", suggestionContentHash: null }]);
-
-    const { shouldUnarchive, suggestionsCreated } = await syncComments(doc, driveAuth);
-    expect(suggestionsCreated).toBe(0);
-    expect(shouldUnarchive).toBe(false);
-  });
 });
 
 // --------------- Comment status assignment ---------------
@@ -947,44 +897,6 @@ describe("syncComments shouldUnarchive doc-level rules", () => {
 // --------------- Suggestion resolution ---------------
 
 describe("syncComments suggestion resolution", () => {
-  it("marks suggestion as resolved when no longer in Docs API", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null }); // suggestion disappeared
-    mockComment.findMany
-      .mockResolvedValueOnce([])                                                            // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: "EDIT", suggestionContentHash: null }]) // existingSuggestions
-      .mockResolvedValueOnce([{                                                             // activeSuggestions
-        commentId: "cr1", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX",
-      }]);
-
-    await syncComments(doc, driveAuth);
-
-    // INBOX suggestions are batch-resolved via updateMany with status → ARCHIVED
-    const updateManyCall = mockComment.updateMany.mock.calls[0][0];
-    expect(updateManyCall.data.resolved).toBe(true);
-    expect(updateManyCall.data.status).toBe("ARCHIVED");
-  });
-
-  it("preserves MUTED status when marking suggestion as resolved", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null });
-    mockComment.findMany
-      .mockResolvedValueOnce([])                                                            // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: "EDIT", suggestionContentHash: null }])
-      .mockResolvedValueOnce([{
-        commentId: "cr1", googleSuggestionId: "suggest.abc", resolved: false, status: "MUTED",
-      }]);
-
-    await syncComments(doc, driveAuth);
-
-    // MUTED suggestions are batch-resolved via updateMany without changing status
-    const updateManyCall = mockComment.updateMany.mock.calls[0][0];
-    expect(updateManyCall.data.resolved).toBe(true);
-    expect(updateManyCall.data.status).toBeUndefined();
-  });
-
   it("skips suggestion sync for non-Docs MIME types", async () => {
     const doc = makeDoc({ mimeType: "application/vnd.google-apps.spreadsheet" });
     mockFetchCommentData.mockResolvedValue({ comments: [] });
@@ -994,76 +906,16 @@ describe("syncComments suggestion resolution", () => {
     expect(mockFetchDocData).not.toHaveBeenCalled();
   });
 
-  // The resolution pass is the only findMany that filters on `resolved: false`;
-  // finding it by shape keeps these tests from breaking whenever another query
-  // is added earlier in the sync.
-  function activeSuggestionsQuery() {
+  // The suggestion-thread sync's row lookup is the only findMany whose OR asks
+  // for every SUGGESTION row; finding it by shape keeps these tests from
+  // breaking whenever another query is added earlier in the sync.
+  function suggestionRowsQuery() {
     const call = mockComment.findMany.mock.calls.find(
-      ([arg]) => arg?.where?.type === "SUGGESTION" && arg?.where?.resolved === false
+      ([arg]) => (arg?.where?.OR ?? []).some((c: { type?: string; googleCommentId?: unknown }) =>
+        c.type === "SUGGESTION" && c.googleCommentId === undefined)
     );
     return call?.[0];
   }
-
-  it("does not resolve suggestions without googleSuggestionId while others are live", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    // One live suggestion — so an unmatched disco-only row might simply be that
-    // suggestion under a hash we failed to match.
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [{ id: "suggest.abc", suggestionType: SuggestionType.EDIT, insertedText: "x", deletedText: "" }],
-      suggestionContent: {}, documentText: "doc",
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([{ commentId: "cr1", googleSuggestionId: "suggest.abc", suggestionType: SuggestionType.EDIT, suggestionContentHash: null }])
-      .mockResolvedValueOnce([]); // activeSuggestions — query filters to googleSuggestionId != null
-
-    await syncComments(doc, driveAuth);
-
-    // With a non-empty live set the Prisma query filters to googleSuggestionId
-    // != null, so rows without one are never candidates for resolution.
-    expect(activeSuggestionsQuery().where.googleSuggestionId).toEqual({ not: null });
-    expect(mockComment.updateMany).not.toHaveBeenCalled();
-  });
-
-  // An empty live set is proof that nothing is open, so disco-only rows (from
-  // the extension or a Gmail notification) can be closed too — otherwise an
-  // accept/reject that happened with nothing watching leaves them stuck open.
-  it("resolves suggestions without googleSuggestionId when the doc has none live", async () => {
-    const doc = makeDoc();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: "doc" });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([])  // existingSuggestions
-      .mockResolvedValueOnce([{   // activeSuggestions — disco-only row
-        commentId: "cr1", googleSuggestionId: null, googleCommentId: "AAAB0xx", resolved: false, status: CommentStatus.INBOX,
-      }]);
-
-    await syncComments(doc, driveAuth);
-
-    // No googleSuggestionId filter — every unresolved suggestion is a candidate.
-    expect(activeSuggestionsQuery().where.googleSuggestionId).toBeUndefined();
-    // Same treatment as an ID-tracked row: resolved, and INBOX → ARCHIVED.
-    const updateManyCall = mockComment.updateMany.mock.calls[0][0];
-    expect(updateManyCall.where.commentId).toEqual({ in: ["cr1"] });
-    expect(updateManyCall.data.resolved).toBe(true);
-    expect(updateManyCall.data.status).toBe(CommentStatus.ARCHIVED);
-  });
-
-  // Hint-driven syncs run right after the user acted in the doc, where a lagging
-  // Docs read can report an empty document that isn't.
-  it("does not close disco-only rows on a hint-driven sync", async () => {
-    const doc = makeDoc();
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: "doc" });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // existingSuggestions (comments are skipped by the hint)
-      .mockResolvedValueOnce([]); // activeSuggestions
-
-    await syncComments(doc, driveAuth, undefined, undefined, { commentType: ExtCommentType.Suggestion });
-
-    expect(activeSuggestionsQuery().where.googleSuggestionId).toEqual({ not: null });
-  });
 
   it("honours a prefetched suggestionsUnavailable flag", async () => {
     const doc = makeDoc();
@@ -1073,7 +925,7 @@ describe("syncComments suggestion resolution", () => {
     // The single-doc refresh route fetches doc data itself and passes the result
     // in. The empty list must not be treated as authoritative without the flag.
     const result = await syncComments(doc, driveAuth, undefined, {
-      comments: [], suggestions: [], suggestionsUnavailable: "denied",
+      comments: [], suggestionsUnavailable: "denied",
     });
 
     expect(result.suggestionsDenied).toBe(true);
@@ -1087,25 +939,37 @@ describe("syncComments suggestion resolution", () => {
     // View-only access: the doc read succeeds but suggestions are withheld, so
     // the empty list says nothing about what is still open.
     mockFetchDocData.mockResolvedValue({
-      suggestions: [], suggestionContent: {}, documentText: "doc", suggestionsUnavailable: "denied",
+      suggestionContent: {}, documentText: "doc", suggestionsUnavailable: "denied",
     });
     mockComment.findMany.mockResolvedValueOnce([]); // batch fetch comments
 
     const result = await syncComments(doc, driveAuth);
 
-    // Phase 3 never runs: no existingSuggestions lookup, nothing resolved.
-    expect(activeSuggestionsQuery()).toBeUndefined();
+    // Phase 3 never runs: no suggestion rows looked up, nothing resolved.
+    expect(suggestionRowsQuery()).toBeUndefined();
     expect(mockComment.updateMany).not.toHaveBeenCalled();
     // Withheld suggestions are not a failed doc — the comment sync succeeded.
     expect(result.suggestionsDenied).toBe(true);
     expect(result.permissionDenied).toBeUndefined();
   });
 
+  it("treats a read without a thread list as failed, resolving nothing", async () => {
+    const doc = makeDoc();
+    mockFetchCommentData.mockResolvedValue({ comments: [] });
+    mockFetchDocData.mockResolvedValue({ suggestionContent: {}, documentText: "doc" });
+
+    const result = await syncComments(doc, driveAuth);
+
+    expect(result.transientError).toBe(true);
+    expect(suggestionRowsQuery()).toBeUndefined();
+    expect(mockComment.updateMany).not.toHaveBeenCalled();
+  });
+
   it("reports a transient error when the Docs read fails", async () => {
     const doc = makeDoc();
     mockFetchCommentData.mockResolvedValue({ comments: [] });
     mockFetchDocData.mockResolvedValue({
-      suggestions: [], suggestionContent: {}, documentText: null, suggestionsUnavailable: "error",
+      suggestionContent: {}, documentText: null, suggestionsUnavailable: "error",
     });
     mockComment.findMany.mockResolvedValueOnce([]); // batch fetch comments
 
@@ -1119,120 +983,7 @@ describe("syncComments suggestion resolution", () => {
 
 // --------------- Deleted comment cleanup ---------------
 
-// --------------- syncDocsSuggestions partner merge ---------------
-//
-// When the Docs API path finds an existing row by googleSuggestionId but that
-// row has no googleCommentId, and there's a unique disco-only row with the
-// same content hash, the two are merged into one.
 
-describe("syncDocsSuggestions partner merge", () => {
-  const driveSuggestion = {
-    id: "suggest.abc",
-    suggestionType: SuggestionType.INSERT,
-    deletedText: "",
-    insertedText: "new text",
-  };
-  const expectedHash = () => computeSuggestionHash("INSERT", "", "new text");
-
-  it("merges a suggestion-only existing row into a unique disco-only partner", async () => {
-    const doc = makeDoc();
-    const hash = expectedHash();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [driveSuggestion],
-      suggestionContent: {},
-      documentText: null,
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])  // batch fetch comments
-      .mockResolvedValueOnce([    // allExisting
-        { commentId: "sug", googleSuggestionId: "suggest.abc", googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-        { commentId: "disco", googleSuggestionId: null, googleCommentId: "AAAB0disco",
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-      ])
-      .mockResolvedValueOnce([    // activeSuggestions — disco row now has the merged googleSuggestionId
-        { commentId: "disco", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX" },
-      ]);
-
-    await syncComments(doc, driveAuth);
-
-    // The suggestion-only row was deleted; googleSuggestionId was salvaged onto the disco row
-    expect(mockComment.delete).toHaveBeenCalledWith({ where: { commentId: "sug" } });
-    expect(mockComment.update).toHaveBeenCalledWith({
-      where: { commentId: "disco" },
-      data: { googleSuggestionId: "suggest.abc" },
-    });
-  });
-
-  it("does NOT partner-merge when the only hash candidate also lacks googleCommentId", async () => {
-    const doc = makeDoc();
-    const hash = expectedHash();
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [driveSuggestion],
-      suggestionContent: {},
-      documentText: null,
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { commentId: "sug", googleSuggestionId: "suggest.abc", googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-        // Candidate has no IDs at all — defensive filter rejects
-        { commentId: "ghost", googleSuggestionId: null, googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-      ])
-      .mockResolvedValueOnce([
-        { commentId: "sug", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX" },
-      ]);
-
-    await syncComments(doc, driveAuth);
-
-    expect(mockComment.delete).not.toHaveBeenCalled();
-  });
-
-  it("keeps maps consistent: a second same-hash suggestion does not clobber the merged partner", async () => {
-    // Two Docs-API suggestions with the same content hash: the first triggers a
-    // partner merge (into `disco`), the second must NOT re-match `disco` via
-    // byContentHash and overwrite its googleSuggestionId. Instead it should
-    // insert a new row (no matching partner left in the map).
-    const doc = makeDoc();
-    const hash = expectedHash();
-    const secondSuggestion = { ...driveSuggestion, id: "suggest.def" };
-    mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({
-      suggestions: [driveSuggestion, secondSuggestion],
-      suggestionContent: {},
-      documentText: null,
-    });
-    mockComment.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { commentId: "sug", googleSuggestionId: "suggest.abc", googleCommentId: null,
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-        { commentId: "disco", googleSuggestionId: null, googleCommentId: "AAAB0disco",
-          suggestionContentHash: hash, suggestionType: "INSERT" },
-      ])
-      .mockResolvedValueOnce([
-        { commentId: "disco", googleSuggestionId: "suggest.abc", resolved: false, status: "INBOX" },
-      ]);
-
-    await syncComments(doc, driveAuth);
-
-    // Only the first merge assigns googleSuggestionId onto disco; the second
-    // suggestion must not update disco again (that would clobber the ID).
-    const updateCalls = mockComment.update.mock.calls.map((c) => c[0]);
-    const updatesOnDisco = updateCalls.filter((a) => a.where?.commentId === "disco");
-    expect(updatesOnDisco).toHaveLength(1);
-    expect(updatesOnDisco[0].data).toEqual({ googleSuggestionId: "suggest.abc" });
-
-    // The second suggestion should have gone into the create batch (new row).
-    expect(mockComment.createMany).toHaveBeenCalled();
-    const created = mockComment.createMany.mock.calls[0][0].data;
-    expect(created.some((c: { googleSuggestionId?: string }) => c.googleSuggestionId === "suggest.def")).toBe(true);
-  });
-});
 
 // --------------- Deleted comment cleanup ---------------
 
@@ -1786,5 +1537,327 @@ describe("syncSingleComment selfEdited", () => {
     // The head comment stays read and their reply is the one unread message.
     expect(data.readSlotCount).toBe(1);
     expect(data.replyCount).toBe(1);
+  });
+});
+
+// --------------- Suggestion threads (Docs API suggestions[]) ---------------
+
+describe("syncComments suggestion threads", () => {
+  // A parsed suggestion thread, built directly (parseSuggestionThread is tested
+  // in google-drive.test.ts). Defaults: open, by someone else, no replies.
+  function thread(overrides: Record<string, unknown> = {}) {
+    const replyCount = (overrides.replyCount as number | undefined) ?? 0;
+    const sync = {
+      ...driveComment({ id: "AAABdisco1", replyCount }),
+      suggestionId: "suggest.s1",
+      summaryType: SuggestionType.INSERT,
+      driveCreatedAt: new Date("2026-03-01T10:00:00Z"),
+      driveModifiedAt: new Date("2026-03-01T10:00:00Z"),
+      ...overrides,
+    };
+    return { sync, thread: { id: sync.suggestionId, author: "A", fromMe: false, content: "", createdTime: "", resolved: sync.resolved, replies: [] }, summaryContent: { insertedText: "x", deletedText: "" } };
+  }
+  function suggestionRow(overrides: Record<string, unknown> = {}) {
+    return dbComment({
+      commentId: "sr1", type: "SUGGESTION", suggestionType: "INSERT",
+      googleCommentId: null, googleSuggestionId: "suggest.s1", suggestionContentHash: null,
+      ...overrides,
+    });
+  }
+  function setup(threads: ReturnType<typeof thread>[], rows: ReturnType<typeof dbComment>[]) {
+    mockFetchCommentData.mockResolvedValue({ comments: [] });
+    mockFetchDocData.mockResolvedValue({
+      suggestionContent: {}, documentText: null,
+      suggestionThreads: threads as never,
+    });
+    mockComment.findMany.mockImplementation(byType(rows));
+  }
+  const createdRows = () => mockComment.createMany.mock.calls[0]?.[0].data ?? [];
+  const updateData = (commentId: string) =>
+    mockComment.update.mock.calls.map((c) => c[0]).find((a) => a.where.commentId === commentId)?.data;
+
+  it("creates a row with both IDs and the thread's real metadata", async () => {
+    setup([thread({ replyCount: 1, replyAuthorMeFlags: [false], replyMentionedMeFlags: [true], mentionedMeUnreplied: true })], []);
+
+    const result = await syncComments(makeDoc({ role: "REVIEWER" }), driveAuth, "me@example.com");
+
+    const [row] = createdRows();
+    expect(row).toMatchObject({
+      googleSuggestionId: "suggest.s1", googleCommentId: "AAABdisco1", type: "SUGGESTION",
+      suggestionType: "INSERT", replyCount: 1, replySlotCount: 1,
+      mentionedMe: true, mentionedMeUnreplied: true, status: CommentStatus.INBOX,
+      driveCreatedAt: new Date("2026-03-01T10:00:00Z"),
+    });
+    expect(row.suggestionContentHash).toBeUndefined();
+    expect(result.shouldUnarchive).toBe(true);
+  });
+
+  it("files a suggestion that closed before the last sync as read, archived history", async () => {
+    setup([thread({
+      resolved: true, replyCount: 1, replyAuthorMeFlags: [false], replyMentionedMeFlags: [true],
+      driveModifiedAt: new Date("2026-03-02T00:00:00Z"),
+    })], []);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    const [row] = createdRows();
+    expect(row.status).toBe(CommentStatus.ARCHIVED);
+    expect(row.readSlotCount).toBe(2);
+    expect(row.resolved).toBe(true);
+    expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("links a body-only row quietly: history is baseline, not news", async () => {
+    // The body-only sync never saw replies, so its zeros aren't an earlier view
+    // of the thread. Two old replies and someone else's accept must not read
+    // as two unread replies and a fresh resolve.
+    setup([thread({
+      resolved: true, replyCount: 2, replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false],
+      lastResolveAction: "accept",
+    })], [suggestionRow({ status: "INBOX" })]);
+
+    const result = await syncComments(makeDoc({ role: "AUTHOR", status: "ARCHIVED" }), driveAuth);
+
+    expect(updateData("sr1")).toMatchObject({
+      googleCommentId: "AAABdisco1", resolved: true, status: CommentStatus.ARCHIVED,
+      replyCount: 2, readSlotCount: 3, readMessageCount: 3,
+    });
+    expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("overwrites a Gmail-inserted row's notification data with the thread's", async () => {
+    // Gmail arrived first: disco ID only, the notification's label and minute-precision time.
+    setup([thread({
+      replyCount: 2, replySlotCount: 2, replyDeleted: [false, false],
+      replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false],
+      driveCreatedAt: new Date("2026-03-01T10:00:12.345Z"),
+      driveModifiedAt: new Date("2026-03-01T11:30:45.678Z"),
+    })], [suggestionRow({
+      googleSuggestionId: null, googleCommentId: "AAABdisco1", suggestionType: "OTHER",
+      driveCreatedAt: new Date("2026-03-01T10:00:00Z"), driveModifiedAt: new Date("2026-03-01T10:00:00Z"),
+      replyCount: 1, replySlotCount: 1,
+    })]);
+
+    await syncComments(makeDoc(), driveAuth);
+
+    expect(updateData("sr1")).toMatchObject({
+      googleSuggestionId: "suggest.s1",
+      suggestionType: "INSERT", // from the thread's summary, not the notification's label
+      driveCreatedAt: new Date("2026-03-01T10:00:12.345Z"),
+      driveModifiedAt: new Date("2026-03-01T11:30:45.678Z"),
+      replyCount: 2,
+      replySlotCount: 2,
+    });
+  });
+
+  it("merges a suggestion-ID row and a disco-ID row for the same suggestion", async () => {
+    setup([thread()], [
+      suggestionRow({ commentId: "sidRow", isStarred: true }),
+      suggestionRow({ commentId: "discoRow", googleSuggestionId: null, googleCommentId: "AAABdisco1" }),
+    ]);
+
+    await syncComments(makeDoc(), driveAuth);
+
+    expect(mockComment.deleteMany).toHaveBeenCalledWith({ where: { commentId: "sidRow" } });
+    const merged = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "discoRow");
+    expect(merged[0].data).toEqual({ googleSuggestionId: "suggest.s1", isStarred: true, status: CommentStatus.INBOX });
+    // The surviving row is then synced like any linked thread, not resolved.
+    expect(mockComment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps a Muted status chosen on the suggestion-ID row when merging", async () => {
+    setup([thread()], [
+      suggestionRow({ commentId: "sidRow", status: "MUTED" }),
+      suggestionRow({ commentId: "discoRow", googleSuggestionId: null, googleCommentId: "AAABdisco1", status: "INBOX" }),
+    ]);
+
+    await syncComments(makeDoc(), driveAuth);
+
+    const merged = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "discoRow");
+    expect(merged[0].data.status).toBe(CommentStatus.MUTED);
+  });
+
+  // A Gmail-inserted row (disco ID only) carries what the notification saw.
+  // Someone else accepted the suggestion, with a reply, before the last sync.
+  const staleAccepted = () => thread({
+    resolved: true, lastResolveAction: "accept", replyCount: 2, replySlotCount: 2, replyDeleted: [false, false],
+    replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false],
+    driveModifiedAt: new Date("2026-03-05T00:00:00Z"),
+  });
+  const gmailRow = (status: string) => suggestionRow({
+    googleSuggestionId: null, googleCommentId: "AAABdisco1", status,
+    replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1,
+  });
+
+  it("links a stale Gmail row quietly: activity from before the last sync isn't news", async () => {
+    setup([staleAccepted()], [gmailRow("ARCHIVED")]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    const data = updateData("sr1");
+    expect(data).toMatchObject({ googleSuggestionId: "suggest.s1", resolved: true, status: CommentStatus.ARCHIVED });
+    expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("treats the accept post on a row already marked resolved as catch-up, not a new reply", async () => {
+    // Older versions paired rows by content hash (both IDs) and resolved them when
+    // the suggestion left the body, without ever seeing the accept post.
+    setup([thread({
+      resolved: true, lastResolveAction: "accept", replyCount: 1, replySlotCount: 1, replyDeleted: [false],
+      replyAuthorMeFlags: [false], replyMentionedMeFlags: [false], replyActionFlags: [true],
+      driveModifiedAt: new Date("2026-05-01T00:00:00Z"),
+    })], [suggestionRow({
+      googleCommentId: "AAABdisco1", resolved: true, status: "ARCHIVED",
+      replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1,
+    })]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    expect(updateData("sr1")).toMatchObject({ status: CommentStatus.ARCHIVED, replySlotCount: 1, readSlotCount: 2 });
+    expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("still treats a discussion reply after the accept on a resolved row as activity", async () => {
+    setup([thread({
+      resolved: true, lastResolveAction: "accept", replyCount: 2, replySlotCount: 2, replyDeleted: [false, false],
+      replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false], replyActionFlags: [true, false],
+      driveModifiedAt: new Date("2026-05-01T00:00:00Z"),
+    })], [suggestionRow({
+      googleCommentId: "AAABdisco1", resolved: true, status: "ARCHIVED",
+      replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1,
+    })]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    expect(updateData("sr1").status).toBe(CommentStatus.INBOX);
+    expect(result.shouldUnarchive).toBe(true);
+  });
+
+  it("diffs a Gmail row normally when the thread has activity since the last sync", async () => {
+    setup([staleAccepted()], [gmailRow("ARCHIVED")]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-03-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    expect(updateData("sr1").status).toBe(CommentStatus.INBOX);
+    expect(result.shouldUnarchive).toBe(true);
+  });
+
+  it("treats a new reply from someone else on a linked row as unread activity", async () => {
+    setup([thread({ replyCount: 1, replyAuthorMeFlags: [false], replyMentionedMeFlags: [false] })], [
+      suggestionRow({ googleCommentId: "AAABdisco1", status: "ARCHIVED", isRead: true }),
+    ]);
+
+    const result = await syncComments(makeDoc({ role: "AUTHOR" }), driveAuth);
+
+    const data = updateData("sr1");
+    expect(data.status).toBe(CommentStatus.INBOX);
+    expect(data.readSlotCount).toBe(1); // head read, the new reply isn't
+    expect(isThreadRead({ readMessageCount: data.readMessageCount, replyCount: 1 })).toBe(false);
+    expect(result.shouldUnarchive).toBe(true);
+  });
+
+  it("archives someone else's suggestion when I accept it", async () => {
+    setup([thread({
+      resolved: true, iResolvedIt: true, isRead: true, lastResolveAction: "accept",
+      replyCount: 1, replyAuthorMeFlags: [true], replyMentionedMeFlags: [false],
+    })], [suggestionRow({ googleCommentId: "AAABdisco1", status: "INBOX" })]);
+
+    const result = await syncComments(makeDoc({ role: "AUTHOR" }), driveAuth);
+
+    expect(updateData("sr1")).toMatchObject({ resolved: true, status: CommentStatus.ARCHIVED });
+    expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("closes rows whose suggestion is gone; disco-only rows only on a full sync", async () => {
+    const rows = [
+      suggestionRow({ commentId: "goneSid", googleSuggestionId: "suggest.gone" }),
+      suggestionRow({ commentId: "goneDisco", googleSuggestionId: null, googleCommentId: "AAABgone" }),
+    ];
+
+    setup([], rows);
+    await syncComments(makeDoc(), driveAuth, undefined, undefined, { commentType: ExtCommentType.Suggestion });
+    expect(mockComment.updateMany.mock.calls.flatMap((c) => c[0].where.commentId.in)).toEqual(["goneSid"]);
+
+    mockComment.updateMany.mockClear();
+    setup([], rows);
+    await syncComments(makeDoc(), driveAuth);
+    expect(mockComment.updateMany.mock.calls.flatMap((c) => c[0].where.commentId.in).sort()).toEqual(["goneDisco", "goneSid"]);
+  });
+});
+
+describe("syncComments suggestion threads — claimed rows and history", () => {
+  function thread() {
+    const sync = {
+      ...driveComment({ id: "AAABdisco1" }),
+      suggestionId: "suggest.s1", summaryType: SuggestionType.INSERT,
+    };
+    return { sync, thread: { id: "suggest.s1", author: "A", fromMe: false, content: "", createdTime: "", resolved: false, replies: [] }, summaryContent: { insertedText: "x", deletedText: "" } };
+  }
+
+  it("doesn't let a second thread take a row an earlier thread claimed", async () => {
+    // Row R was mis-paired: suggestion ID of S2, disco ID of S1's thread.
+    const r = dbComment({ commentId: "R", type: "SUGGESTION", googleSuggestionId: "suggest.s2", googleCommentId: "AAABdisco1", suggestionType: "INSERT" });
+    mockComment.findMany.mockImplementation(byType([r]));
+    mockFetchCommentData.mockResolvedValue({ comments: [] });
+    const t1 = thread();
+    const t2 = { ...thread(), sync: { ...thread().sync, id: "AAABdisco2", suggestionId: "suggest.s2" } };
+    mockFetchDocData.mockResolvedValue({
+      suggestionContent: {}, documentText: null, suggestionThreads: [t1, t2] as never,
+    });
+
+    await syncComments(makeDoc(), driveAuth);
+
+    expect(mockComment.deleteMany).not.toHaveBeenCalledWith({ where: { commentId: "R" } });
+    const updatesOfR = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "R");
+    expect(updatesOfR).toHaveLength(1);
+    expect(updatesOfR[0].data).toMatchObject({ googleSuggestionId: "suggest.s1", googleCommentId: "AAABdisco1" });
+    // T2 gets a row of its own.
+    expect(mockComment.createMany.mock.calls[0][0].data[0]).toMatchObject({ googleSuggestionId: "suggest.s2", googleCommentId: "AAABdisco2" });
+  });
+
+  it("files closed suggestions as history when the doc has no sync time, using when it was added", async () => {
+    mockComment.findMany.mockImplementation(async () => []);
+    mockFetchCommentData.mockResolvedValue({ comments: [] });
+    const closed = { ...thread(), sync: { ...thread().sync, resolved: true, replyCount: 1, replySlotCount: 1, replyDeleted: [false], replyAuthorMeFlags: [false], replyMentionedMeFlags: [true], driveModifiedAt: new Date("2025-01-01") } };
+    mockFetchDocData.mockResolvedValue({
+      suggestionContent: {}, documentText: null, suggestionThreads: [closed] as never,
+    });
+
+    const result = await syncComments(makeDoc({ commentsLastSyncedAt: null, addedAt: new Date("2026-01-01") }), driveAuth);
+
+    expect(mockComment.createMany.mock.calls[0][0].data[0].status).toBe(CommentStatus.ARCHIVED);
+    expect(result.shouldUnarchive).toBe(false);
+  });
+});
+
+
+describe("suggestionHistoryCutoff", () => {
+  const added = new Date("2026-01-01T00:00:00Z");
+  const activity = new Date("2026-03-01T00:00:00Z");
+  const synced = new Date("2026-04-01T00:00:00Z");
+
+  it("is the last sync time when there is one", () => {
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: synced, addedAt: added, lastCommentActivity: activity })).toEqual(synced);
+  });
+
+  it("falls back to the later of added time and last comment activity when the sync time was cleared", () => {
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: null, addedAt: added, lastCommentActivity: activity })).toEqual(activity);
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: null, addedAt: activity, lastCommentActivity: added })).toEqual(activity);
+    expect(suggestionHistoryCutoff({ commentsLastSyncedAt: null, addedAt: added, lastCommentActivity: null })).toEqual(added);
   });
 });

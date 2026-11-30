@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
 import { prisma } from "@/lib/prisma";
-import { getDriveClient, fetchDocData, fetchFileTextViaExport, invalidGrantResponse } from "@/lib/google-drive";
+import { getDriveClient, fetchDocData, fetchFileTextViaExport, invalidGrantResponse, type ThreadMap } from "@/lib/google-drive";
 import { runWithRequestId } from "@/lib/request-context";
 import { GoogleMimeType } from "@/lib/mime-types";
 
@@ -37,8 +37,18 @@ export async function GET(
     const isSlides = doc.mimeType === GoogleMimeType.Slides;
 
     if (isDoc) {
-      const { documentText, suggestionContent } = await fetchDocData(driveAuth, doc.googleDocId);
-      return NextResponse.json({ suggestions: suggestionContent, ...(documentText != null ? { documentText } : {}) });
+      const { documentText, suggestionContent, suggestionThreads } = await fetchDocData(
+        driveAuth, doc.googleDocId, session.user.email ?? undefined,
+      );
+      // Suggestion threads ride along: they come from the same documents.get
+      // call, keyed by suggest.xxx (see docs-suggestion-threads.ts).
+      const threads: ThreadMap = {};
+      for (const t of suggestionThreads ?? []) threads[t.thread.id] = t.thread;
+      return NextResponse.json({
+        suggestions: suggestionContent,
+        ...(suggestionThreads ? { suggestionThreads: threads } : {}),
+        ...(documentText != null ? { documentText } : {}),
+      });
     }
 
     if (isSlides) {

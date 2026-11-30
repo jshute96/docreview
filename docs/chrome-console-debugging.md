@@ -70,7 +70,6 @@ Two sets of code run here:
 - `[bridge-to-extension] docReady received for ...` — doc stream view ready notification
 - `[extension] Detected: {version, baseUrl, ...}` — successful ping on page load
 - `[extension] Not detected` — extension not available (not installed, bridge not injected)
-- `[extension] getSuggestion: AAAB found` — suggestion fetched from doc tab
 
 **What you can do here:** The web app's extension bridge functions aren't
 directly callable from the console (they're module-scoped), but you can test the

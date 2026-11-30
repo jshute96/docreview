@@ -184,6 +184,10 @@ model Comment {
   docId              String         @map("doc_id")
   googleCommentId    String?        @map("google_comment_id")
   googleSuggestionId String?        @map("google_suggestion_id")
+  // DEPRECATED — no longer populated or read. It held a content hash used to
+  // pair suggestion rows across sources before the Docs API provided suggestion
+  // threads with disco IDs (see docs/suggestions.md). Existing values are
+  // stale. Drop this column (and the index below) in a later migration.
   suggestionContentHash String?     @map("suggestion_content_hash")
   type               CommentType    @default(COMMENT)
   suggestionType     SuggestionType? @map("suggestion_type")
@@ -206,7 +210,8 @@ model Comment {
   //
   // The thread's size in slots. Monotonic, so `>` against the stored value
   // detects new replies without the false negative a live count gives when a
-  // delete and a reply land together.
+  // delete and a reply land together. Suggestion rows are the exception: the
+  // Docs API drops deleted replies, so their count can shrink (see read-state.ts).
   replySlotCount     Int            @default(0) @map("reply_slot_count")
   // The read boundary: how many slots the user has read, head comment plus every
   // reply slot including deleted ones. The only authoritative read state here —
@@ -238,6 +243,7 @@ model Comment {
 
   @@unique([docId, googleCommentId])
   @@unique([docId, googleSuggestionId])
+  // DEPRECATED with suggestionContentHash — drop together.
   @@index([docId, suggestionContentHash])
   @@map("comments")
 }

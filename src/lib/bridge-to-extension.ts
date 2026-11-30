@@ -3,7 +3,7 @@
 // The extension's bridge-to-docreview.js content script relays messages between
 // the web page and the extension's background worker via window.postMessage.
 
-import { ExtSuggestionStatus, parseCommentType } from "@/lib/extension-wire";
+import { parseCommentType } from "@/lib/extension-wire";
 import type { CrossTabEvent } from "@/lib/cross-tab";
 import type { ThreadMap } from "@/lib/google-drive";
 
@@ -185,52 +185,11 @@ export function selectCommentInDoc(docId: string, discoId: string): void {
   }, "*");
 }
 
-/** Shape of a suggestion returned by the extension's getSuggestions() DOM scraper. */
-export interface ExtensionSuggestion {
-  id: string;              // disco ID (AAA[A-Z]... or doco.... format)
-  /** Label scraped from the doc — "Replace", "Add", "Delete", or an open-ended
-   *  non-text label like "Format" or "Add link", so not a closed set. */
-  suggestionType: string;
-  status: ExtSuggestionStatus;
-  oldText: string;
-  newText: string;
-  description: string;     // Full description for non-text suggestions (e.g. "Format: Bold")
-  author: string;
-  isMine: boolean;
-  timestamp: string;       // relative timestamp from DOM, e.g. "6:29 PM Feb 21"
-  originalContentDeleted?: boolean; // true when the anchored text has been deleted from the document
-  tabName?: string;          // tab name from stream view header (e.g., "Tab 1")
-  replies: {
-    author: string;
-    isMine: boolean;
-    timestamp: string;
-    text: string;
-    html?: string;
-    action?: "accept" | "reject";
-  }[];
-}
-
 /**
- * Ask the extension to extract a single suggestion by disco ID from an open Google Docs tab.
- * Returns the suggestion or null if not found / extension unavailable.
- */
-export async function getSuggestionFromDoc(docId: string, discoId: string): Promise<ExtensionSuggestion | null> {
-  const result = await sendExtensionMessage<{ success: boolean; suggestion?: ExtensionSuggestion | null; error?: string }>(
-    { type: "getSuggestion", docId, discoId },
-    5000,
-  );
-  if (result.success) {
-    if (result.suggestion) {
-      console.log("[extension] getSuggestion:", discoId, "found"); // eslint-disable-line no-console
-    }
-    return result.suggestion ?? null;
-  }
-  throw new Error(result.error ?? "Extension error");
-}
-
-/**
- * Ask the extension to extract minimal info for a single comment by disco ID.
- * Returns the comment info or null if not found / extension unavailable.
+ * Ask the extension to extract minimal info for a single comment or suggestion
+ * by disco ID. Returns the info or null if not found / extension unavailable.
+ * (Extension builds before suggestions moved to the Docs API only search
+ * comments, so they return null for a suggestion.)
  */
 export async function getCommentFromDoc(docId: string, discoId: string): Promise<ExtensionCommentInfo | null> {
   try {
@@ -249,7 +208,8 @@ export async function getCommentFromDoc(docId: string, discoId: string): Promise
   }
 }
 
-/** Minimal comment info returned by the extension — fields not available from Drive API. */
+/** Minimal thread info returned by the extension for a comment or suggestion —
+ *  the fields Google's APIs don't provide. */
 export interface ExtensionCommentInfo {
   id: string;                     // disco ID (AAA[A-Z]... or doco.... format)
   originalContentDeleted: boolean;
@@ -257,8 +217,8 @@ export interface ExtensionCommentInfo {
 }
 
 /**
- * Ask the extension to extract suggestions (full) and comment info (minimal)
- * from an open Google Docs tab in a single call.
+ * Ask the extension for the DOM-only state of every comment and suggestion in an
+ * open Google Docs tab: `originalContentDeleted` and `tabName`, keyed by disco ID.
  * Returns null if the extension isn't available or no doc tab is open.
  *
  * `missingIdCount` counts items the extension had to drop because their disco ID
@@ -270,31 +230,35 @@ export interface ExtensionCommentInfo {
  * The timeout is longer than the other extension calls: this one runs
  * `loadAllComments()` (up to ~5s on a cold doc) and then may re-scrape a few
  * times. Timing out here would discard a usable partial result entirely.
+ *
+ * Uses the extension's `getCommentsAndSuggestions` message. Older extension
+ * builds return full suggestion objects there; only the info fields are read.
  */
-export async function getCommentsAndSuggestionsFromDoc(docId: string): Promise<{
-  suggestions: ExtensionSuggestion[];
-  comments: ExtensionCommentInfo[];
+export async function getThreadInfoFromDoc(docId: string): Promise<{
+  items: ExtensionCommentInfo[];
   missingIdCount: number;
 } | null> {
   try {
     const result = await sendExtensionMessage<{
       success: boolean;
-      suggestions?: ExtensionSuggestion[];
+      suggestions?: ExtensionCommentInfo[];
       comments?: ExtensionCommentInfo[];
       missingIdCount?: number;
       error?: string;
     }>({ type: "getCommentsAndSuggestions", docId }, 8000);
     if (result.success) {
       const missingIdCount = result.missingIdCount ?? 0;
-      console.log("[extension] getCommentsAndSuggestions:", result.suggestions?.length ?? 0, "suggestions,", result.comments?.length ?? 0, "comments", // eslint-disable-line no-console
+      const toInfo = (x: ExtensionCommentInfo): ExtensionCommentInfo => ({
+        id: x.id,
+        originalContentDeleted: x.originalContentDeleted === true,
+        ...(x.tabName ? { tabName: x.tabName } : {}),
+      });
+      const items = [...(result.comments ?? []), ...(result.suggestions ?? [])].map(toInfo);
+      console.log("[extension] getThreadInfo:", items.length, "items", // eslint-disable-line no-console
         missingIdCount ? `(${missingIdCount} dropped: no disco ID)` : "");
-      return {
-        suggestions: result.suggestions ?? [],
-        comments: result.comments ?? [],
-        missingIdCount,
-      };
+      return { items, missingIdCount };
     }
-    console.log("[extension] getCommentsAndSuggestions: not available —", result.error ?? "unknown"); // eslint-disable-line no-console
+    console.log("[extension] getThreadInfo: not available —", result.error ?? "unknown"); // eslint-disable-line no-console
     return null;
   } catch {
     return null;

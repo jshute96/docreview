@@ -5,6 +5,8 @@ import { fetchDocsByIds, findDeletedOrDeniedDocIds, getDriveClient, listChanges 
 import { bumpLastCommentActivity, syncComments } from "./sync-comments";
 import { buildInaccessibleDocs, scanGmailForDocIds } from "./gmail";
 import { getStatus, updateDriveChangesToken, updateGmailTimestamp } from "./status";
+import { mergeSuggestionsFromGmail } from "./suggestion-merge";
+import { mergeCommentsFromGmail } from "./comment-merge";
 
 vi.mock("./prisma");
 vi.mock("./google-drive");
@@ -18,6 +20,8 @@ vi.mock("./gmail", async (importOriginal) => {
     buildInaccessibleDocs: vi.fn(() => []),
   };
 });
+vi.mock("./suggestion-merge", () => ({ mergeSuggestionsFromGmail: vi.fn() }));
+vi.mock("./comment-merge", () => ({ mergeCommentsFromGmail: vi.fn() }));
 vi.mock("./status", () => ({
   getStatus: vi.fn(),
   updateGmailTimestamp: vi.fn(),
@@ -39,6 +43,8 @@ describe("upsertDocsAndSyncComments", () => {
       suggestionsResolved: 0,
       shouldUnarchive: false,
     });
+    vi.mocked(mergeSuggestionsFromGmail).mockResolvedValue({ inserted: 0, shouldUnarchive: false });
+    vi.mocked(mergeCommentsFromGmail).mockResolvedValue({ inserted: 0, shouldUnarchive: false } as any);
   });
 
   it("sets status to ARCHIVED for a new authored doc during refresh (avoiding noise)", async () => {
@@ -74,6 +80,31 @@ describe("upsertDocsAndSyncComments", () => {
         }),
       })
     );
+  });
+
+  it("merges Gmail suggestions only when the sync couldn't read the doc's suggestion threads", async () => {
+    const driveDocs = [{ googleDocId: "g1", title: "T", driveUrl: "http://g1", mimeType: "doc", role: "REVIEWER", lastModifiedInDrive: new Date(), createdTimeInDrive: new Date() }];
+    vi.mocked(prisma.doc.upsert).mockResolvedValue({ docId: "d1", googleDocId: "g1", status: "ARCHIVED" } as any);
+    vi.mocked(mergeSuggestionsFromGmail).mockResolvedValue({ inserted: 1, shouldUnarchive: true });
+    vi.mocked(mergeCommentsFromGmail).mockResolvedValue({ inserted: 0, shouldUnarchive: false } as any);
+    const gmailEmailMeta = new Map([["g1", [{} as any]]]);
+
+    // Threads were read: a notification for a suggestion not in the DB is a withdrawn one.
+    vi.mocked(syncComments).mockResolvedValue({
+      commentsCreated: 0, commentsUpdated: 0, suggestionsCreated: 0, suggestionsUpdated: 0, suggestionsResolved: 0,
+      shouldUnarchive: false, suggestionThreadsSynced: true,
+    });
+    await upsertDocsAndSyncComments(userId, userEmail, driveDocs as any, { existingDocIds: new Set(["g1"]), gmailEmailMeta, mode: "refresh" });
+    expect(mergeSuggestionsFromGmail).not.toHaveBeenCalled();
+    expect(mergeCommentsFromGmail).toHaveBeenCalled();
+
+    // Threads couldn't be read (no comment access): Gmail is the only source.
+    vi.mocked(syncComments).mockResolvedValue({
+      commentsCreated: 0, commentsUpdated: 0, suggestionsCreated: 0, suggestionsUpdated: 0, suggestionsResolved: 0,
+      shouldUnarchive: false, suggestionsDenied: true,
+    });
+    await upsertDocsAndSyncComments(userId, userEmail, driveDocs as any, { existingDocIds: new Set(["g1"]), gmailEmailMeta, mode: "refresh" });
+    expect(mergeSuggestionsFromGmail).toHaveBeenCalledTimes(1);
   });
 
   it("creates Gmail-discovered docs as ARCHIVED; promotion to INBOX comes from share-note or shouldUnarchive paths", async () => {

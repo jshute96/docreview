@@ -4,11 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { getDriveClient, createDriveService, fetchThreadDetail, fetchDocData, fetchCommentData, invalidGrantResponse, isDriveErrorCode, getDriveErrorCode, commentsAreHidden, COMMENT_VISIBILITY_FIELDS } from "@/lib/google-drive";
 import { OfflineModeError } from "@/lib/offline";
 import type { ThreadMap } from "@/lib/google-drive";
-import { bumpLastCommentActivity, syncSingleComment, unarchiveDocIfNeeded } from "@/lib/sync-comments";
+import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { logError, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
 import { GoogleMimeType } from "@/lib/mime-types";
-import { CommentStatus, CommentType } from "@prisma/client";
+import { CommentType } from "@prisma/client";
 
 export async function GET(
   req: NextRequest,
@@ -50,6 +50,37 @@ export async function GET(
           return NextResponse.json({ modifiedTime: null, forbidden: true });
         }
         throw err;
+      }
+    }
+
+    // A suggestion's thread comes from the Docs API, not Drive comments. Rows
+    // are addressed by suggest.xxx or, for rows only Gmail/the extension have
+    // seen, by disco ID — so look the row up rather than guessing from the ID.
+    if (commentId && doc.mimeType === GoogleMimeType.Doc) {
+      const suggestionRow = await prisma.comment.findFirst({
+        where: {
+          docId,
+          type: CommentType.SUGGESTION,
+          OR: [{ googleSuggestionId: commentId }, { googleCommentId: commentId }],
+        },
+        select: { commentId: true },
+      });
+      if (suggestionRow) {
+        const docData = await fetchDocData(driveAuth, doc.googleDocId, session.user.email ?? undefined);
+        if (docData.suggestionsUnavailable === "error") {
+          // Transient — a 502 lets the row say "couldn't load" and retry, rather
+          // than claiming the user can't see comments.
+          return NextResponse.json({ error: "Failed to fetch suggestion thread from Google Docs" }, { status: 502 });
+        }
+        if (!docData.suggestionThreads) {
+          return NextResponse.json({ threads: {}, forbidden: true });
+        }
+        const match = docData.suggestionThreads.find((t) => t.sync.suggestionId === commentId || t.sync.id === commentId);
+        if (!match) return NextResponse.json({ threads: {} });
+        return NextResponse.json({
+          threads: { [match.thread.id]: match.thread },
+          suggestionContent: { [match.sync.suggestionId]: docData.suggestionContent[match.sync.suggestionId] },
+        });
       }
     }
 
@@ -101,6 +132,8 @@ export async function GET(
       threads,
       viewedByMeTime: fileRes.data.viewedByMeTime ?? null,
       ...(forbidden ? { forbidden: true } : {}),
+      // Lets the client disable Accept/Reject on suggestions ahead of a 403.
+      ...(typeof fileRes.data.capabilities?.canEdit === "boolean" ? { canEdit: fileRes.data.capabilities.canEdit } : {}),
     });
   } catch (err) {
     if (err instanceof OfflineModeError) {
@@ -171,27 +204,22 @@ export async function POST(
       if (doc.mimeType !== GoogleMimeType.Doc) {
         return NextResponse.json({ comment: commentRecord, threads: {} });
       }
-      const docData = await fetchDocData(driveAuth, doc.googleDocId);
-      const liveSuggestions = docData.suggestions;
-      const stillLive = liveSuggestions.some((s) => s.id === commentRecord.googleSuggestionId);
-
-      if (!stillLive && !commentRecord.resolved) {
-        const now = new Date();
-        const updated = await prisma.$transaction(async (tx) => {
-          const result = await tx.comment.update({
-            where: { commentId: commentRecord.commentId },
-            data: {
-              resolved: true,
-              status: commentRecord.status === CommentStatus.MUTED ? commentRecord.status : CommentStatus.ARCHIVED,
-            },
-          });
-          await bumpLastCommentActivity(doc.docId, [now], tx);
-          return result;
-        });
-        return NextResponse.json({ comment: updated, threads: {} });
+      const result = await syncSingleSuggestion(doc, commentId, driveAuth, session.user.email ?? undefined);
+      if (result.unavailable) {
+        // Same contract as a comment 403 below: an error status, not an empty
+        // 200 that would erase the thread the client is showing.
+        return NextResponse.json(
+          { error: "Suggestion threads aren't available on this document." },
+          { status: result.unavailable === "error" ? 502 : 403 }
+        );
       }
-
-      return NextResponse.json({ comment: commentRecord, threads: {} });
+      await unarchiveDocIfNeeded(doc.docId, doc.status, result.shouldUnarchive);
+      const key = result.thread?.id;
+      return NextResponse.json({
+        comment: result.comment ?? commentRecord,
+        threads: result.thread && key ? { [key]: result.thread } : {},
+        ...(result.suggestionContent && key ? { suggestionContent: { [key]: result.suggestionContent } } : {}),
+      });
     }
 
     // Comments: use syncSingleComment for targeted fetch + DB update
