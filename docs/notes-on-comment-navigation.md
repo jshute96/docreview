@@ -88,7 +88,7 @@ When a new comment is posted, the listitem is added to the DOM via a mutation. T
 
 ## Goal
 
-Docreview comments page open in one window, Google Docs in another. Clicking a comment in Docreview scrolls the Google Doc to that comment's location. Currently, Docreview's "Open" links use `?disco=<id>` URLs which reload the page — slow and jarring. Also, `disco=` doesn't work for suggestions (only comments).
+Docreview comments page open in one window, Google Docs in another. Clicking a comment in Docreview scrolls the Google Doc to that comment's location. Currently, Docreview's "Open" links use `?disco=<id>` URLs which reload the page — slow and jarring. (At the time it was believed `disco=` didn't work for suggestions; it does, with the suggestion's disco ID — see docs/suggestions.md.)
 
 ## What we found
 
@@ -287,7 +287,7 @@ There are two unrelated ID systems for the same comment:
 
 | System | Comment example | Suggestion example | Source |
 |--------|-----------------|--------------------|--------|
-| Drive API / Docreview | `AAAB1agdt2A` | `suggest.pdvnqr4z4qm3` | Google Drive API, stored in Docreview DB |
+| Drive API (comments) / Docs API (suggestions) | `AAAB1agdt2A` | `suggest.pdvnqr4z4qm3` | Stored in Docreview DB; suggestions also store their disco ID |
 | Gmail notification disco | `AAAB1agdt2A` | `AAAB1agdt2E` | Gmail notification email URLs |
 | "Get link" disco | `AAAB1agdt2A` | `AAAB1agdt2I` (different!) | Google Docs "Get link to this comment" |
 

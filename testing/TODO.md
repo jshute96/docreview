@@ -148,6 +148,7 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Reject without a reply marks the suggestion resolved with a "Rejected" post
 - [ ] A refused Accept (no edit access) shows the route's message and keeps the reply text
 - [ ] Editing and deleting my reply on a suggestion goes through and re-renders the thread
+- [ ] Deleting my own reply on a suggestion from Docreview, with an unread reply after it, leaves that later reply unread (the read point moves down with the deletion)
 - [ ] A suggestion only a Gmail notification has seen (no suggest.* ID) shows no reply box; its Refresh loads the thread through the Docs API and links the row, after which reply/Accept/Reject appear
 
 ### Suggestions Sync
