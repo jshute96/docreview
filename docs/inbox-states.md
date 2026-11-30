@@ -36,6 +36,9 @@ I am not longer interested in acting like the author.
   2. A suggestion first seen through a Gmail notification (e.g. on a doc where I can't see
      comments) goes to Inbox (notification = interesting activity). Later notifications
      don't change it; the Docs API sync owns the row once it can see the suggestion.
+     When the sync first links such a row and the thread has had no activity since the
+     doc's last sync, it is linked quietly: status and read state stay (an Inbox row whose
+     suggestion has closed moves to Archived) and the doc isn't unarchived.
 
 * For suggestion resolution (accepted/rejected):
   1. If I accepted/rejected it, it goes to Archived — whoever wrote the suggestion,

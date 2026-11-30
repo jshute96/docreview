@@ -93,7 +93,7 @@ Expand a suggestion to see its discussion thread, then:
 
 **Open** jumps to the suggestion in the document. The Mine, Replied, @Mentioned and Unread filters work for suggestions just as for comments, and you can archive, mute and star them too.
 
-A suggestion Docreview has only seen through a Gmail notification so far can be expanded and refreshed, but replying, accepting and rejecting become available once a Refresh links it to the document. On documents where Google won't show you the comment threads, suggestions show their text only.
+A suggestion Docreview has only seen through a Gmail notification so far is linked to the document when you expand it (or refresh it), and then replying, accepting and rejecting become available. On documents where Google won't show you the comment threads, suggestions show their text only.
 
 ## Bulk actions
 
