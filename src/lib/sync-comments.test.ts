@@ -1821,8 +1821,18 @@ describe("syncComments suggestion threads", () => {
       suggestions: body, suggestionContent: {}, documentText: null,
       suggestionThreads: threads as never,
     });
-    mockComment.findMany.mockImplementation(async (arg: { where?: { type?: string } }) =>
-      arg?.where?.type === "SUGGESTION" ? rows : []);
+    // The suggestion-thread query asks for SUGGESTION rows (plus COMMENT rows
+    // with a thread's disco ID); the Drive comment pass asks for COMMENT rows
+    // plus suggestion disco IDs. Serve each the rows it would match.
+    mockComment.findMany.mockImplementation(async (arg: { where?: { OR?: { type?: string; googleCommentId?: unknown }[] } }) => {
+      const or = arg?.where?.OR ?? [];
+      return rows.filter((r) => or.some((clause) => clause.type === r.type && (
+        clause.googleCommentId === undefined ||
+        (typeof clause.googleCommentId === "object" && clause.googleCommentId !== null && "in" in clause.googleCommentId
+          ? (clause.googleCommentId as { in: string[] }).in.includes(r.googleCommentId as string)
+          : r.googleCommentId != null)
+      )));
+    });
   }
   const createdRows = () => mockComment.createMany.mock.calls[0]?.[0].data ?? [];
   const updateData = (commentId: string) =>
@@ -1890,7 +1900,7 @@ describe("syncComments suggestion threads", () => {
 
     expect(mockComment.delete).toHaveBeenCalledWith({ where: { commentId: "sidRow" } });
     const merged = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "discoRow");
-    expect(merged[0].data).toEqual({ googleSuggestionId: "suggest.s1", isStarred: true });
+    expect(merged[0].data).toEqual({ googleSuggestionId: "suggest.s1", isStarred: true, type: "SUGGESTION" });
     // The surviving row is then synced like any linked thread, not resolved.
     expect(mockComment.updateMany).not.toHaveBeenCalled();
   });
@@ -1935,5 +1945,87 @@ describe("syncComments suggestion threads", () => {
     setup([], rows, []);
     await syncComments(makeDoc(), driveAuth);
     expect(mockComment.updateMany.mock.calls.flatMap((c) => c[0].where.commentId.in).sort()).toEqual(["goneDisco", "goneSid"]);
+  });
+});
+
+describe("syncComments suggestion threads — Drive comments for suggestion threads", () => {
+  function thread() {
+    const sync = {
+      ...driveComment({ id: "AAABdisco1" }),
+      suggestionId: "suggest.s1", summaryType: SuggestionType.INSERT,
+    };
+    return { sync, thread: { id: "suggest.s1", author: "A", fromMe: false, content: "", createdTime: "", resolved: false, replies: [] }, summaryContent: { insertedText: "x", deletedText: "" } };
+  }
+
+  it("converts a COMMENT row that is really a suggestion thread, and Drive sync then leaves it alone", async () => {
+    // Drive's comments.list surfaced the suggestion thread as a comment once.
+    const misfiled = dbComment({ commentId: "cm1", googleCommentId: "AAABdisco1", type: "COMMENT" });
+    let rows: Record<string, unknown>[] = [misfiled];
+    mockComment.findMany.mockImplementation(async () => rows);
+    mockFetchCommentData.mockResolvedValue({ comments: [driveComment({ id: "AAABdisco1" })] });
+    mockFetchDocData.mockResolvedValue({
+      suggestions: [], suggestionContent: {}, documentText: null, suggestionThreads: [thread()] as never,
+    });
+
+    await syncComments(makeDoc(), driveAuth);
+
+    const conversion = mockComment.update.mock.calls.map((c) => c[0]).find((a) => a.where.commentId === "cm1");
+    expect(conversion.data).toMatchObject({ type: "SUGGESTION", googleSuggestionId: "suggest.s1" });
+    expect(mockComment.createMany).not.toHaveBeenCalled();
+
+    // Next sync: the row is a suggestion now. Drive still lists the thread as a
+    // comment, but no comment row may be created for it.
+    rows = [{ ...misfiled, type: "SUGGESTION", googleSuggestionId: "suggest.s1" }];
+    mockComment.createMany.mockClear();
+    await syncComments(makeDoc(), driveAuth);
+    expect(mockComment.createMany).not.toHaveBeenCalled();
+    expect(mockComment.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("doesn't let a second thread take a row an earlier thread claimed", async () => {
+    // Row R was mis-paired: suggestion ID of S2, disco ID of S1's thread.
+    const r = dbComment({ commentId: "R", type: "SUGGESTION", googleSuggestionId: "suggest.s2", googleCommentId: "AAABdisco1", suggestionType: "INSERT" });
+    mockComment.findMany.mockImplementation(async () => [r]);
+    mockFetchCommentData.mockResolvedValue({ comments: [] });
+    const t1 = thread();
+    const t2 = { ...thread(), sync: { ...thread().sync, id: "AAABdisco2", suggestionId: "suggest.s2" } };
+    mockFetchDocData.mockResolvedValue({
+      suggestions: [], suggestionContent: {}, documentText: null, suggestionThreads: [t1, t2] as never,
+    });
+
+    await syncComments(makeDoc(), driveAuth);
+
+    expect(mockComment.delete).not.toHaveBeenCalled();
+    const updatesOfR = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "R");
+    expect(updatesOfR).toHaveLength(1);
+    expect(updatesOfR[0].data).toMatchObject({ googleSuggestionId: "suggest.s1", googleCommentId: "AAABdisco1" });
+    // T2 gets a row of its own.
+    expect(mockComment.createMany.mock.calls[0][0].data[0]).toMatchObject({ googleSuggestionId: "suggest.s2", googleCommentId: "AAABdisco2" });
+  });
+
+  it("files closed suggestions as history when the doc has no sync time, using when it was added", async () => {
+    mockComment.findMany.mockImplementation(async () => []);
+    mockFetchCommentData.mockResolvedValue({ comments: [] });
+    const closed = { ...thread(), sync: { ...thread().sync, resolved: true, replyCount: 1, replySlotCount: 1, replyDeleted: [false], replyAuthorMeFlags: [false], replyMentionedMeFlags: [true], driveModifiedAt: new Date("2025-01-01") } };
+    mockFetchDocData.mockResolvedValue({
+      suggestions: [], suggestionContent: {}, documentText: null, suggestionThreads: [closed] as never,
+    });
+
+    const result = await syncComments(makeDoc({ commentsLastSyncedAt: null, addedAt: new Date("2026-01-01") }), driveAuth);
+
+    expect(mockComment.createMany.mock.calls[0][0].data[0].status).toBe(CommentStatus.ARCHIVED);
+    expect(result.shouldUnarchive).toBe(false);
+  });
+});
+
+describe("syncSingleComment on a suggestion's disco ID", () => {
+  it("leaves a suggestion row alone instead of creating or deleting a comment", async () => {
+    mockComment.findFirst.mockResolvedValue(dbComment({ type: "SUGGESTION", googleCommentId: "AAABdisco1" }));
+    vi.mocked(fetchThreadDetail).mockResolvedValue(null);
+
+    const result = await syncSingleComment(makeDoc(), "AAABdisco1", driveAuth);
+
+    expect(result).toMatchObject({ comment: null, created: false, deleted: false });
+    expect(mockComment.delete).not.toHaveBeenCalled();
   });
 });

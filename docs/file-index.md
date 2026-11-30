@@ -204,6 +204,7 @@ Shadcn/ui components:
 | `suggestion-hash.ts` | Content hash for suggestions — SHA-256 of normalized action type + deleted/inserted text, used for cross-source matching (Docs API ↔ Gmail ↔ extension); `gmailActionToSuggestionType` maps Gmail action labels to canonical `SuggestionType`; `extractHashTextsFromGmail` / `extractHashTextsFromExtension` split each source's suggestion shape into the (deletedText, insertedText) pair used by the hash |
 | `comment-merge.ts` | Merges comment data from Gmail notifications into DB for docs with no comment permission — inserts comment records when Drive API can't list comments |
 | `docs-suggestion-threads.ts` | Docs API suggestion threads — parses `SuggestionThread`s into sync records, display threads and summary content; `batchUpdate` writes for suggestion reply/accept/reject and reply edit/delete |
+| `mentions.ts` | @-mention helpers shared by the Drive comment parser, the suggestion-thread parser and the extension merge — `computeMentionedMeUnreplied`, `postMentionsEmail` (exact `mailto:`/`@email` match) |
 | `suggestion-status.ts` | Status and doc-unarchive rules for existing suggestions, shared by the Docs API thread sync and the extension merge |
 | `suggestion-merge.ts` | Merges suggestion data from Gmail notifications into DB — matches by content hash, fills in `googleCommentId` and `replyCount`, or inserts new rows if Gmail arrives first |
 | `disco-id.ts` | Disco ID validation — `isDiscoId()` for the `AAAB…` and `doco.…` comment/suggestion identifiers |

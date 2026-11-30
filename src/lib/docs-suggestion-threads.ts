@@ -22,7 +22,8 @@
 import { docs as createDocs, type docs_v1 } from "@googleapis/docs";
 import { SuggestionType } from "@prisma/client";
 import type { OAuth2Client } from "google-auth-library";
-import { computeMentionedMeUnreplied, type CommentThread, type DriveComment, type SuggestionContent, type ThreadReply } from "@/lib/google-drive";
+import type { CommentThread, DriveComment, SuggestionContent, ThreadReply } from "@/lib/google-drive";
+import { computeMentionedMeUnreplied, postMentionsEmail } from "@/lib/mentions";
 import { gmailActionToSuggestionType } from "@/lib/suggestion-hash";
 import { logInfo } from "@/lib/log";
 import type { SuggestionAction } from "@/lib/suggestion-status";
@@ -68,9 +69,7 @@ const ACTION_OF: Record<string, ThreadReply["action"] | undefined> = {
  *  links in `contentHtml`; the plain `content` has them as `@email`. */
 function postMentions(p: docs_v1.Schema$Post, emailLower: string | undefined): boolean {
   if (!emailLower || p.deleted) return false;
-  const html = (p.contentHtml ?? "").toLowerCase();
-  if (html.includes(`mailto:${emailLower}`)) return true;
-  return (p.content ?? "").toLowerCase().includes(`@${emailLower}`);
+  return postMentionsEmail(p.contentHtml, p.content, emailLower);
 }
 
 function toDate(s: string | null | undefined): Date | null {

@@ -10,8 +10,12 @@ import { withProgressLogging } from "./promise-utils";
 import { formatDate } from "./utils";
 import { GoogleMimeType, SUPPORTED_MIME_TYPES } from "@/lib/mime-types";
 import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
+import { computeMentionedMeUnreplied } from "@/lib/mentions";
 
 export { SUPPORTED_MIME_TYPES };
+// Lives in mentions.ts so the suggestion-thread parser can share it without
+// importing this module; re-exported for existing callers.
+export { computeMentionedMeUnreplied };
 
 /** Detect expired/revoked OAuth refresh token (Google returns 400 invalid_grant) */
 export function isInvalidGrantError(err: unknown): boolean {
@@ -246,39 +250,6 @@ export function deriveCommentFlags(
     ? replies[replies.length - 1].author?.me === true
     : author?.me === true;
   return { isThreadAuthor, isReplyAuthor, iResolvedIt, isRead };
-}
-
-/**
- * Compute mentionedMeUnreplied from per-reply mention and authorship flags.
- * Shared by parseDriveComment (Drive API data) and computeMentionFlags
- * (extension DOM data) — keep them in sync.
- *
- * Logic: find the last reply that @mentions the user. If no reply after that
- * is authored by the user, the mention is "unreplied". If only the top-level
- * comment mentions the user (no reply mentions), unreplied means the user
- * has never replied at all.
- */
-export function computeMentionedMeUnreplied(
-  topLevelMentioned: boolean,
-  replyMentionedFlags: boolean[],
-  replyAuthorMeFlags: boolean[],
-): boolean {
-  const anyReplyMention = replyMentionedFlags.some(Boolean);
-  if (!topLevelMentioned && !anyReplyMention) return false;
-
-  let lastMentionIdx = -1;
-  for (let i = replyMentionedFlags.length - 1; i >= 0; i--) {
-    if (replyMentionedFlags[i]) { lastMentionIdx = i; break; }
-  }
-  if (lastMentionIdx === -1 && topLevelMentioned) {
-    // Only the top-level comment mentions the user
-    return !replyAuthorMeFlags.some(Boolean);
-  }
-  if (lastMentionIdx >= 0) {
-    const hasMyReplyAfter = replyAuthorMeFlags.slice(lastMentionIdx + 1).some(Boolean);
-    return !hasMyReplyAfter;
-  }
-  return false;
 }
 
 // Raw Drive API comment shape — loose type covering the superset of fields

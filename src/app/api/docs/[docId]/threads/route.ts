@@ -67,6 +67,11 @@ export async function GET(
       });
       if (suggestionRow) {
         const docData = await fetchDocData(driveAuth, doc.googleDocId, session.user.email ?? undefined);
+        if (docData.suggestionsUnavailable === "error") {
+          // Transient — a 502 lets the row say "couldn't load" and retry, rather
+          // than claiming the user can't see comments.
+          return NextResponse.json({ error: "Failed to fetch suggestion thread from Google Docs" }, { status: 502 });
+        }
         if (!docData.suggestionThreads) {
           return NextResponse.json({ threads: {}, forbidden: true });
         }

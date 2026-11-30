@@ -210,10 +210,18 @@ export async function syncSingleComment(
     }
   }
 
-  // Look up existing DB record
-  const existing = await prisma.comment.findFirst({
-    where: { docId: doc.docId, googleCommentId, type: CommentType.COMMENT },
+  // Look up existing DB record. Not filtered by type: Drive's comments API
+  // sometimes returns a suggestion thread as a comment, and that disco ID may
+  // already belong to a suggestion row — which the suggestion sync owns. Creating
+  // a comment row for it would violate the (docId, googleCommentId) unique index.
+  const existingAny = await prisma.comment.findFirst({
+    where: { docId: doc.docId, googleCommentId },
   });
+  if (existingAny?.type === CommentType.SUGGESTION) {
+    logInfo(`[Comments] ${doc.googleDocId}: ${googleCommentId} is a suggestion thread — leaving it to suggestion sync`);
+    return { comment: null, created: false, updated: false, deleted: false, shouldUnarchive: false };
+  }
+  const existing = existingAny;
 
   if (drivePermissionDenied) {
     return {
@@ -552,14 +560,29 @@ async function syncDriveComments(
   let updatedCount = 0;
   let shouldUnarchive = false;
 
-  // Batch-fetch all existing comments for this doc to avoid N+1 queries
+  // Batch-fetch all existing comments for this doc to avoid N+1 queries — plus
+  // the disco IDs of suggestion rows. Drive's comments API sometimes returns a
+  // suggestion thread as a comment (see docs/suggestions.md); once the
+  // suggestion sync has claimed that ID, a comment row for it would duplicate
+  // the suggestion and violate the (docId, googleCommentId) unique index.
+  const rows = await prisma.comment.findMany({
+    where: {
+      docId: doc.docId,
+      OR: [
+        { type: CommentType.COMMENT },
+        { type: CommentType.SUGGESTION, googleCommentId: { not: null } },
+      ],
+    },
+  });
+  const suggestionDiscoIds = new Set(
+    rows.filter((r) => r.type === CommentType.SUGGESTION).map((r) => r.googleCommentId),
+  );
   const existingComments = new Map(
-    (await prisma.comment.findMany({
-      where: { docId: doc.docId, type: CommentType.COMMENT },
-    })).map((c) => [c.googleCommentId, c])
+    rows.filter((r) => r.type !== CommentType.SUGGESTION).map((c) => [c.googleCommentId, c])
   );
 
   for (const c of comments) {
+    if (suggestionDiscoIds.has(c.id)) continue;
     const existing = existingComments.get(c.id) ?? null;
 
     if (!existing) {
@@ -924,8 +947,18 @@ async function syncSuggestionThreads(
   bodySuggestions: DriveSuggestion[],
   options: { fullSync: boolean },
 ): Promise<SuggestionSyncResult> {
+  // Also load COMMENT rows holding a thread's disco ID: Drive's comments API
+  // sometimes returns a suggestion thread as a comment, and Drive comment sync
+  // stored it as one. Such a row is converted into the suggestion's row (it is
+  // the same thread, and it carries the user's read state and star).
   const rows = await prisma.comment.findMany({
-    where: { docId: doc.docId, type: CommentType.SUGGESTION },
+    where: {
+      docId: doc.docId,
+      OR: [
+        { type: CommentType.SUGGESTION },
+        { type: CommentType.COMMENT, googleCommentId: { in: threads.map((t) => t.sync.id) } },
+      ],
+    },
   });
   const bySid = new Map(rows.filter((r) => r.googleSuggestionId).map((r) => [r.googleSuggestionId!, r]));
   const byDisco = new Map(rows.filter((r) => r.googleCommentId).map((r) => [r.googleCommentId!, r]));
@@ -941,8 +974,13 @@ async function syncSuggestionThreads(
   const seenSids = new Set<string>();
   const seenDiscos = new Set<string>();
   const handled = new Set<string>(); // commentIds matched or deleted this pass
+  // A row already claimed by an earlier thread in this pass is off limits: if its
+  // IDs were paired wrongly before (an ambiguous hash merge), the lookup maps
+  // still list it under its old IDs, and letting a second thread take it would
+  // merge it away or flip its IDs back on every sync.
+  const unclaimed = (r: Comment | undefined) => (r && !handled.has(r.commentId) ? r : undefined);
   const toCreate: Prisma.CommentCreateManyInput[] = [];
-  let updated = 0;
+  const updatedIds = new Set<string>();
   let resolvedCount = 0;
   let shouldUnarchive = false;
 
@@ -957,8 +995,8 @@ async function syncSuggestionThreads(
       ? computeSuggestionHash(inline.suggestionType, inline.deletedText, inline.insertedText)
       : undefined;
 
-    let sidRow = bySid.get(c.suggestionId);
-    const discoRow = byDisco.get(c.id);
+    let sidRow = unclaimed(bySid.get(c.suggestionId));
+    const discoRow = unclaimed(byDisco.get(c.id));
     if (sidRow && discoRow && sidRow.commentId !== discoRow.commentId) {
       // One row per ID for the same suggestion: merge into the disco-ID row,
       // which came from a live source (Gmail/extension) and carries the user's
@@ -970,14 +1008,13 @@ async function syncSuggestionThreads(
         await tx.comment.delete({ where: { commentId: dropped.commentId } });
         await tx.comment.update({
           where: { commentId: discoRow.commentId },
-          data: { googleSuggestionId: c.suggestionId, isStarred },
+          data: { googleSuggestionId: c.suggestionId, isStarred, type: CommentType.SUGGESTION },
         });
       });
-      Object.assign(discoRow, { googleSuggestionId: c.suggestionId, isStarred });
+      Object.assign(discoRow, { googleSuggestionId: c.suggestionId, isStarred, type: CommentType.SUGGESTION });
       handled.add(dropped.commentId);
       sidRow = discoRow;
-      bySid.set(c.suggestionId, discoRow);
-      updated++;
+      updatedIds.add(discoRow.commentId);
     }
 
     let existing: Comment | null = discoRow ?? sidRow ?? null;
@@ -998,7 +1035,7 @@ async function syncSuggestionThreads(
 
     handled.add(existing.commentId);
     const result = await updateExistingSuggestion(doc, c, existing, suggestionType, contentHash);
-    if (result.updated) updated++;
+    if (result.updated) updatedIds.add(existing.commentId);
     if (result.resolvedNow) resolvedCount++;
     if (result.unarchive) shouldUnarchive = true;
   }
@@ -1015,7 +1052,7 @@ async function syncSuggestionThreads(
   }
 
   const toResolve = rows.filter((r) => {
-    if (handled.has(r.commentId) || r.resolved) return false;
+    if (handled.has(r.commentId) || r.resolved || r.type !== CommentType.SUGGESTION) return false;
     if (r.googleSuggestionId) return !seenSids.has(r.googleSuggestionId);
     if (!options.fullSync) return false;
     return !r.googleCommentId || !seenDiscos.has(r.googleCommentId);
@@ -1024,7 +1061,7 @@ async function syncSuggestionThreads(
 
   return {
     suggestionsCreated: toCreate.length,
-    suggestionsUpdated: updated,
+    suggestionsUpdated: updatedIds.size,
     suggestionsResolved: resolvedCount + toResolve.length,
     shouldUnarchive,
   };
@@ -1041,8 +1078,11 @@ function buildNewSuggestion(
   // A suggestion that closed before our last full sync of this doc isn't news:
   // we only hear of it now because older syncs couldn't see closed suggestions
   // at all. File it as history — archived and read — rather than surfacing it.
-  const lastSync = doc.commentsLastSyncedAt;
-  const isHistory = c.resolved && !!lastSync && !!c.driveModifiedAt && c.driveModifiedAt < lastSync;
+  // The sync time can be null (never synced, or cleared after a transient
+  // failure); then the time the doc was added to Docreview is the cutoff — a
+  // suggestion closed before that was never something to tell the user about.
+  const cutoff = doc.commentsLastSyncedAt ?? doc.addedAt;
+  const isHistory = c.resolved && !!cutoff && !!c.driveModifiedAt && c.driveModifiedAt < cutoff;
   const status = isHistory
     ? CommentStatus.ARCHIVED
     : computeInitialInboxStatus({
@@ -1152,6 +1192,7 @@ async function updateExistingSuggestion(
   const driveModifiedAt = c.driveModifiedAt ?? existing.driveModifiedAt;
 
   const changed =
+    existing.type !== CommentType.SUGGESTION ||
     existing.googleCommentId !== c.id ||
     existing.googleSuggestionId !== c.suggestionId ||
     existing.suggestionType !== suggestionType ||
@@ -1178,6 +1219,7 @@ async function updateExistingSuggestion(
     await tx.comment.update({
       where: { commentId: existing.commentId },
       data: {
+        type: CommentType.SUGGESTION,
         googleCommentId: c.id,
         googleSuggestionId: c.suggestionId,
         suggestionType,

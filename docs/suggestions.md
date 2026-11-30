@@ -81,12 +81,23 @@ For each thread:
 2. **Merge** if both lookups found *different* rows (a body-only row with the suggestion ID and
    a Gmail/extension row with the disco ID): the suggestion-ID row is deleted and its ID moved
    onto the disco-ID row, which came from a live source and carries the user's read state.
-   A star on either survives.
+   A star on either survives. A row claimed by an earlier thread in the same pass is skipped,
+   so a row whose IDs were once paired wrongly can't be merged away or flip back and forth.
+   - **Comment rows that are really suggestions.** Drive's `comments.list` sometimes returns a
+     suggestion thread as a comment (see below), and Drive comment sync stored it as a
+     `COMMENT` row under the suggestion's disco ID. The thread sync loads those too and
+     converts the row into the suggestion's row (it is the same thread, with the user's read
+     state and star). From then on, Drive comment sync skips any comment whose ID belongs to a
+     suggestion row (and `syncSingleComment` leaves such a row alone), since a second row
+     under that disco ID would violate the `(docId, googleCommentId)` unique index.
 3. **Create** a missing row with both IDs, the thread's timestamps, authorship, mentions and
    counts. Status and read state follow the comment rules (`computeInitialInboxStatus`,
    `initialReadSlotCount`), and an Inbox row the user hasn't read unarchives the doc. One
    exception: a suggestion that **closed before the doc's last full sync** is history the old
    sync simply couldn't see; it is filed as read and Archived without unarchiving anything.
+   When the doc has no sync time (never synced, or cleared after a transient failure), the
+   time it was added to Docreview is the cutoff instead — so on a newly added doc, suggestions
+   closed before it was added are history too.
 4. **Update** an existing row. Activity is new *live* reply slots or a change in resolved
    state (not timestamps — the extension and Gmail write minute-precision times, so comparing
    them would flap). Status uses `computeSuggestionStatusUpdate` and doc unarchive

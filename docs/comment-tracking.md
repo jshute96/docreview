@@ -681,8 +681,9 @@ in inbox when first synced. See [Phase 3.5 — Smart Unarchive](./refresh.md#pha
 - **Docs API thread path**: the comment rules (`computeInitialInboxStatus`) — `@-mention →
   INBOX`, `resolved → ARCHIVED`, `doc author or participant → INBOX`, otherwise `ARCHIVED` —
   with read state seeded from authorship, like a new comment. Exception: a suggestion that
-  closed *before* the doc's last full sync is history we only see now because older syncs
-  couldn't see closed suggestions; it is filed as read and `ARCHIVED`, with no unarchive.
+  closed *before* the doc's last full sync (or, with no sync time, before the doc was added)
+  is history we only see now because older syncs couldn't see closed suggestions; it is filed
+  as read and `ARCHIVED`, with no unarchive.
 - **Docs API body-only fallback** (threads unavailable): `status: "INBOX"` when
   `doc.role === "AUTHOR"`; otherwise `"ARCHIVED"`. No participation/mention data.
 - **Extension path**: applies comment-like rules — `@-mention → INBOX`, `resolved → ARCHIVED`,
