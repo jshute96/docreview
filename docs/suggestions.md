@@ -48,7 +48,7 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
 - **display content** parsed from `summaryText`, used when the body has no text for the
   suggestion (accepted and rejected ones) — open suggestions keep the body-derived content.
 
-**Observed behavior** (checked against a real doc with `scripts/probe-suggestion-threads.ts`):
+**Observed behavior** (checked against real docs with a one-off probe script, since removed):
 
 - `headPost.postId` is the disco ID — `?disco=<postId>` scrolls to the suggestion.
 - Closed suggestions stay in the list (accepted/rejected months earlier were still there), and
