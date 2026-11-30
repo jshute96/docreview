@@ -29,16 +29,16 @@ describe("parseExtensionTimestamp", () => {
   });
 
   it("rolls back to previous year if parsed date is in the future", () => {
-    // Pin "now" so the month is reliably in the future. Computing it from the
-    // real clock (now + 2 months) wraps into next January in Nov/Dec, which
-    // lands in the past for the current year and doesn't roll back.
+    // Pin the clock so "Aug 15" is always later in the current year.  Picking
+    // a month relative to the real date fails in Nov/Dec, when +2 months wraps
+    // into January, which is already past.
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date(2026, 2, 10)); // Mar 10, 2026
-      const result = parseExtensionTimestamp("1:00 PM Jun 15");
+      vi.setSystemTime(new Date(2026, 5, 1)); // Jun 1, 2026
+      const result = parseExtensionTimestamp("1:00 PM Aug 15");
       expect(result).toBeInstanceOf(Date);
       expect(result!.getFullYear()).toBe(2025);
-      expect(result!.getMonth()).toBe(5); // June
+      expect(result!.getMonth()).toBe(7); // August
     } finally {
       vi.useRealTimers();
     }
