@@ -277,8 +277,13 @@ export async function findSuggestionReplyIndex(
 ): Promise<number | null> {
   const docs = createDocs({ version: "v1", auth });
   const t0 = Date.now();
+  // COMMENTS_VIEW_MODE_INCLUDED is only accepted together with an explicit
+  // SUGGESTIONS_INLINE and tab content (the Docs API answers 400 otherwise);
+  // the field mask still limits the response to the reply IDs.
   const res = await docs.documents.get({
     documentId: googleDocId,
+    includeTabsContent: true,
+    suggestionsViewMode: "SUGGESTIONS_INLINE",
     commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
     fields: "suggestions(suggestionId,replies(postId))",
   });
