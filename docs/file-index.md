@@ -227,6 +227,7 @@ Shadcn/ui components:
 | `env-config.ts` | Client-accessible environment config — `CHROME_EXTENSION_URL` with env var override |
 | `tab-targets.ts` | Named window targets for tab reuse — `commentsTarget()`, `docTarget()`, `openCommentsPage()`, `openDocPage()` |
 | `offline.ts` | Offline mode constants — `OFFLINE_MODE` flag, `OfflineModeError`, fallback user |
+| `write-errors.ts` | `writeErrorResponse()` and `PostWriteError`: shared error responses for routes that write to a doc and re-read it, with per-route messages |
 | `tones.ts` | Shared color tones for badges, tri-state filter buttons and toggles (`toneBadgeClass`, `toneTriStateColors`, `toneToggleClass`); `labelToggleStyle()` for label toggles; the selected-ring shadow and default label color |
 | `role-colors.ts` | Tailwind class maps for role (Author/Reviewer) and status (Inbox/Archived) badges and toggles |
 | `load-options.ts` | `parseLoadOptions()` — shared validation for scan/load request body (daysBack, ownership, includeSharedDrives, source) |

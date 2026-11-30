@@ -23,13 +23,12 @@ import {
   deleteReply,
   withViewedTimePinned,
   invalidGrantResponse,
-  isDriveErrorCode,
 } from "@/lib/google-drive";
-import { OfflineModeError } from "@/lib/offline";
+import { PostWriteError, writeErrorResponse } from "@/lib/write-errors";
 import { syncSingleComment, syncSingleSuggestion, bumpLastCommentActivity, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { deleteSuggestionReply, editSuggestionReply, findSuggestionReplyIndex, postContentTooLong } from "@/lib/docs-suggestion-threads";
 import { countsAfterReplyRemoved } from "@/lib/read-state";
-import { logError, logInfo, logWarning } from "@/lib/log";
+import { logInfo, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
 import { CommentType, type Doc } from "@prisma/client";
 
@@ -76,7 +75,7 @@ async function resolveTarget(req: NextRequest, docId: string) {
     if (!replyId) {
       return {
         error: NextResponse.json(
-          { error: "A suggestion itself can't be edited or deleted from Docreview — only replies to it" },
+          { error: "Only replies to a suggestion can be edited or deleted from Docreview, not the suggestion itself" },
           { status: 400 }
         ),
       };
@@ -103,16 +102,8 @@ async function resolveTarget(req: NextRequest, docId: string) {
   };
 }
 
-/** Thrown when the Drive write succeeded but reading the result back didn't, so
- *  the failure is never reported as though the change hadn't been made. */
-class PostWriteError extends Error {
-  constructor(readonly cause: unknown) {
-    super("post-write sync failed");
-  }
-}
-
-/** Maps Drive write failures to useful statuses instead of a blanket 502. */
-function writeErrorResponse(
+/** Maps write failures to useful statuses instead of a blanket 502. */
+function errorResponseForEditOrDelete(
   err: unknown,
   action: "edit" | "delete",
   entity: "comment" | "reply",
@@ -120,49 +111,19 @@ function writeErrorResponse(
   commentId: string,
   isSuggestion = false,
 ) {
-  if (err instanceof PostWriteError) {
-    // The document already changed — saying "failed" would invite the user to
-    // repeat a write that landed.
-    logError(`[API] ${action} of ${entity} ${commentId} succeeded but re-sync failed (doc ${docId}):`, err.cause);
-    return NextResponse.json(
-      { error: `Your ${action} was saved, but Docreview couldn't re-read the thread. Refresh to see it.` },
-      { status: 502 }
-    );
-  }
-  if (err instanceof OfflineModeError) {
-    return NextResponse.json(
-      { error: "Offline mode — comments can't be edited or deleted." },
-      { status: 503 }
-    );
-  }
-  const reauth = invalidGrantResponse(err);
-  if (reauth) return reauth;
-  if (isDriveErrorCode(err, 403)) {
-    // The UI only offers these on your own entries, so Drive disagreeing is
-    // worth seeing in the logs.
-    logWarning(`[API] Drive refused ${action} of ${entity} ${commentId} on doc ${docId} — not the author`);
-    return NextResponse.json(
-      { error: `You can only edit or delete your own ${entity === "reply" ? "replies" : "comments"}.` },
-      { status: 403 }
-    );
-  }
-  if (isDriveErrorCode(err, 404)) {
-    return NextResponse.json(
-      { error: `This ${entity} no longer exists in the document.` },
-      { status: 404 }
-    );
-  }
-  if (isSuggestion && isDriveErrorCode(err, 400)) {
+  return writeErrorResponse(err, {
+    offline: "Offline mode is on, so comments can't be edited or deleted.",
+    // The document already changed, so saying "failed" would invite the user
+    // to repeat a write that landed.
+    landed: `Your ${action} was saved, but Docreview couldn't re-read the thread. Refresh to see it.`,
+    // The UI only offers these on your own entries.
+    forbidden: `You can only edit or delete your own ${entity === "reply" ? "replies" : "comments"}.`,
+    notFound: `This ${entity} no longer exists in the document.`,
     // The Docs API answers 400, not 403, when the post isn't yours (or has an
     // action attached, like an accept).
-    logWarning(`[API] Docs refused ${action} of suggestion reply ${commentId} on doc ${docId} (code 400)`);
-    return NextResponse.json(
-      { error: "You can only edit or delete your own replies." },
-      { status: 403 }
-    );
-  }
-  logError(`[API] Failed to ${action} ${entity} ${commentId} for doc ${docId}:`, err);
-  return NextResponse.json({ error: `Failed to ${action} ${entity}` }, { status: 502 });
+    ...(isSuggestion ? { badRequest: { status: 403, message: "You can only edit or delete your own replies." } } : {}),
+    failed: `Failed to ${action} ${entity}`,
+  }, { label: `${action} of ${isSuggestion ? "suggestion " : ""}${entity} ${commentId}`, docId });
 }
 
 /** Re-reads a thread after a successful write, tagging any failure so it isn't
@@ -268,7 +229,7 @@ export async function PATCH(
         );
         return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
       } catch (err) {
-        return writeErrorResponse(err, "edit", "reply", docId, commentId, true);
+        return errorResponseForEditOrDelete(err, "edit", "reply", docId, commentId, true);
       }
     }
 
@@ -299,7 +260,7 @@ export async function PATCH(
         threads: result.thread ? { [result.thread.id]: result.thread } : {},
       });
     } catch (err) {
-      return writeErrorResponse(err, "edit", replyId ? "reply" : "comment", docId, commentId);
+      return errorResponseForEditOrDelete(err, "edit", replyId ? "reply" : "comment", docId, commentId);
     }
   });
 }
@@ -325,7 +286,7 @@ export async function DELETE(
         if (replyIndex !== null) await shiftCountsForDeletedReply(record.commentId, replyIndex);
         return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
       } catch (err) {
-        return writeErrorResponse(err, "delete", "reply", docId, commentId, true);
+        return errorResponseForEditOrDelete(err, "delete", "reply", docId, commentId, true);
       }
     }
 
@@ -361,7 +322,7 @@ export async function DELETE(
       logInfo(`[Comments] ${doc.googleDocId}: deleted comment thread ${commentId}`);
       return NextResponse.json({ deleted: true });
     } catch (err) {
-      return writeErrorResponse(err, "delete", replyId ? "reply" : "comment", docId, commentId);
+      return errorResponseForEditOrDelete(err, "delete", replyId ? "reply" : "comment", docId, commentId);
     }
   });
 }

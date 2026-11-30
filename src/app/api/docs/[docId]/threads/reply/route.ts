@@ -1,28 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
 import { prisma } from "@/lib/prisma";
-import {
-  getDriveClient,
-  replyToComment,
-  withViewedTimePinned,
-  invalidGrantResponse,
-  isDriveErrorCode,
-} from "@/lib/google-drive";
-import { OfflineModeError } from "@/lib/offline";
+import { getDriveClient, replyToComment, withViewedTimePinned } from "@/lib/google-drive";
+import { PostWriteError, writeErrorResponse } from "@/lib/write-errors";
 import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { postContentTooLong, writeSuggestion } from "@/lib/docs-suggestion-threads";
 import type { SuggestionAction } from "@/lib/suggestion-status";
 import { CommentType, type Comment, type Doc } from "@prisma/client";
-import { logError, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
-
-/** Thrown when the reply landed but reading it back didn't, so the failure is
- *  never reported as though the reply hadn't been posted. */
-class PostWriteError extends Error {
-  constructor(readonly cause: unknown) {
-    super("post-write sync failed");
-  }
-}
 
 export async function POST(
   req: NextRequest,
@@ -109,44 +94,15 @@ export async function POST(
       threads: syncResult.thread ? { [syncResult.thread.id]: syncResult.thread } : {},
     });
   } catch (err) {
-    if (err instanceof OfflineModeError) {
-      return NextResponse.json(
-        { error: "Offline mode — replies can't be posted." },
-        { status: 503 }
-      );
-    }
-    const reauth = invalidGrantResponse(err);
-    if (reauth) return reauth;
-    if (err instanceof PostWriteError || writeLanded) {
-      // The reply is already in the document — saying "failed" would invite the
-      // user to post it again. Same contract as the edit route.
-      logError(`[API] reply/resolve of ${commentId} succeeded but re-reading it failed (doc ${docId}):`, err instanceof PostWriteError ? err.cause : err);
-      return NextResponse.json(
-        { error: "Your reply was posted, but Docreview couldn't re-read the thread. Refresh to see it." },
-        { status: 502 }
-      );
-    }
-    // Match the edit/delete route: Drive's own refusals get real statuses and
-    // messages instead of a blanket 502 (see threads/edit/route.ts).
-    if (isDriveErrorCode(err, 403)) {
-      logWarning(`[API] Drive refused reply/resolve of comment ${commentId} on doc ${docId} (code 403)`);
-      return NextResponse.json(
-        { error: "You don't have permission to comment on this document." },
-        { status: 403 }
-      );
-    }
-    if (isDriveErrorCode(err, 404)) {
-      logWarning(`[API] Comment ${commentId} no longer exists on doc ${docId} (code 404)`);
-      return NextResponse.json(
-        { error: "This comment no longer exists in the document." },
-        { status: 404 }
-      );
-    }
-    logError(`[API] Failed to reply/resolve comment ${commentId} for doc ${docId}:`, err);
-    return NextResponse.json(
-      { error: "Failed to reply/resolve comment" },
-      { status: 502 }
-    );
+    // The reply may already be in the document, so a failure after it lands is
+    // reported as "posted, but couldn't re-read" rather than inviting a repost.
+    return writeErrorResponse(err, {
+      offline: "Offline mode is on, so replies can't be posted.",
+      landed: "Your reply was posted, but Docreview couldn't re-read the thread. Refresh to see it.",
+      forbidden: "You don't have permission to comment on this document.",
+      notFound: "This comment no longer exists in the document.",
+      failed: "Failed to reply/resolve comment",
+    }, { label: `reply/resolve of comment ${commentId}`, docId, writeLanded });
   }
   });
 }
@@ -207,40 +163,21 @@ async function replyToSuggestionRoute(
       ...(result.suggestionContent ? { suggestionContent: { [suggestionId]: result.suggestionContent } } : {}),
     });
   } catch (err) {
-    if (err instanceof OfflineModeError) {
-      return NextResponse.json({ error: "Offline mode — suggestions can't be changed." }, { status: 503 });
-    }
-    const reauth = invalidGrantResponse(err);
-    if (reauth) return reauth;
-    if (err instanceof PostWriteError || writeLanded) {
-      logError(`[API] ${action ?? "reply"} on suggestion ${label} succeeded but re-reading it failed (doc ${doc.docId}):`, err instanceof PostWriteError ? err.cause : err);
-      return NextResponse.json(
-        { error: "Your change was saved, but Docreview couldn't re-read the suggestion. Refresh to see it." },
-        { status: 502 }
-      );
-    }
-    if (isDriveErrorCode(err, 403)) {
-      logWarning(`[API] Docs refused ${action ?? "reply"} on suggestion ${label} (doc ${doc.docId}, code 403)`);
-      const message = action === "accept"
+    return writeErrorResponse(err, {
+      offline: "Offline mode is on, so suggestions can't be changed.",
+      landed: "Your change was saved, but Docreview couldn't re-read the suggestion. Refresh to see it.",
+      forbidden: action === "accept"
         ? "You need edit access to accept suggestions on this document."
         : action === "reject"
           ? "Only editors or the suggestion's author can reject it."
-          : "You don't have permission to comment on this document.";
-      return NextResponse.json({ error: message }, { status: 403 });
-    }
-    if (isDriveErrorCode(err, 404)) {
-      logWarning(`[API] Suggestion ${label} or its doc is gone (doc ${doc.docId}, code 404)`);
-      return NextResponse.json({ error: "This suggestion no longer exists in the document." }, { status: 404 });
-    }
-    if (isDriveErrorCode(err, 400)) {
+          : "You don't have permission to comment on this document.",
+      notFound: "This suggestion no longer exists in the document.",
       // e.g. accepting a suggestion that was already accepted or rejected.
-      logWarning(`[API] Docs rejected ${action ?? "reply"} on suggestion ${label} (doc ${doc.docId}, code 400)`);
-      return NextResponse.json(
-        { error: "Google Docs refused the change — the suggestion may already be closed. Refresh to see its current state." },
-        { status: 409 }
-      );
-    }
-    logError(`[API] Failed ${action ?? "reply"} on suggestion ${label} for doc ${doc.docId}:`, err);
-    return NextResponse.json({ error: "Failed to update suggestion" }, { status: 502 });
+      badRequest: {
+        status: 409,
+        message: "Google Docs refused the change. The suggestion may already be closed. Refresh to see its current state.",
+      },
+      failed: "Failed to update suggestion",
+    }, { label: `${action ?? "reply"} on suggestion ${label}`, docId: doc.docId, writeLanded });
   }
 }
