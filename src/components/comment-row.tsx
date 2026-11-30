@@ -154,7 +154,8 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
   const showMessageTotal = messageTotal > 1 || unreadCount > 0;
 
   // The thread/suggestion API identifier — googleCommentId for comments, googleSuggestionId
-  // for suggestions. Extension-sourced suggestions only have googleCommentId (disco ID).
+  // for suggestions. Suggestions known only from a Gmail notification have only
+  // googleCommentId (disco ID).
   const threadId = (isSuggestion ? (comment.googleSuggestionId ?? comment.googleCommentId) : comment.googleCommentId) ?? "";
   const hasDiscoLink = !!comment.googleCommentId;
   const openLabel = hasDiscoLink ? "Open" : "Open doc";

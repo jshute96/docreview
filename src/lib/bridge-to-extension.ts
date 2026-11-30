@@ -185,7 +185,6 @@ export function selectCommentInDoc(docId: string, discoId: string): void {
   }, "*");
 }
 
-/** Shape of a suggestion returned by the extension's getSuggestions() DOM scraper. */
 /**
  * Ask the extension to extract minimal info for a single comment or suggestion
  * by disco ID. Returns the info or null if not found / extension unavailable.

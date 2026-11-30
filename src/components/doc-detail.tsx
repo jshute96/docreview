@@ -63,8 +63,8 @@ const PARTIAL_SCRAPE_MAX_RETRIES = 3;
 const PARTIAL_SCRAPE_RETRY_MS = 2000;
 
 // Key for looking up thread/content/suggestion data — suggestions use googleSuggestionId,
-// comments use googleCommentId. Extension-sourced suggestions only have googleCommentId
-// (disco ID) so we fall back to that.
+// comments use googleCommentId. Suggestions known only from a Gmail notification have
+// only googleCommentId (disco ID), so we fall back to that.
 function commentKey(c: Comment): string {
   if (c.type === CommentType.SUGGESTION) return c.googleSuggestionId ?? c.googleCommentId ?? "";
   return c.googleCommentId ?? "";

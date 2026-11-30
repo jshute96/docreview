@@ -7,7 +7,7 @@ vi.mock("@/auth", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     doc: { findUnique: vi.fn() },
-    comment: { findFirst: vi.fn(), delete: vi.fn(), update: vi.fn() },
+    comment: { findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
       fn({ comment: { delete: vi.fn() } })
     ),
@@ -35,7 +35,7 @@ vi.mock("@/lib/sync-comments", () => ({
 }));
 vi.mock("@/lib/docs-suggestion-threads", async () => {
   const actual = await vi.importActual<typeof import("@/lib/docs-suggestion-threads")>("@/lib/docs-suggestion-threads");
-  return { ...actual, editSuggestionReply: vi.fn(), deleteSuggestionReply: vi.fn() };
+  return { ...actual, editSuggestionReply: vi.fn(), deleteSuggestionReply: vi.fn(), findSuggestionReplyIndex: vi.fn() };
 });
 
 import { PATCH, DELETE } from "./route";
@@ -43,12 +43,13 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { editComment, editReply, deleteComment, deleteReply } from "@/lib/google-drive";
 import { syncSingleComment, syncSingleSuggestion } from "@/lib/sync-comments";
-import { editSuggestionReply, deleteSuggestionReply } from "@/lib/docs-suggestion-threads";
+import { editSuggestionReply, deleteSuggestionReply, findSuggestionReplyIndex } from "@/lib/docs-suggestion-threads";
 
 const mockAuth = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 const mockDoc = prisma.doc as unknown as { findUnique: ReturnType<typeof vi.fn> };
 const mockComment = prisma.comment as unknown as {
   findFirst: ReturnType<typeof vi.fn>;
+  findUnique: ReturnType<typeof vi.fn>;
   delete: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 };
@@ -254,6 +255,29 @@ describe("suggestion replies", () => {
     const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r1" }), makeParams("d1"));
     expect(res.status).toBe(200);
     expect(deleteSuggestionReply).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", "doco.r1");
+  });
+
+  it("moves the stored read boundary down past a deleted reply that was read", async () => {
+    // Replies other1, me2, other3 with other3 unread; me2 is deleted.
+    vi.mocked(findSuggestionReplyIndex).mockResolvedValue(1);
+    mockComment.findUnique.mockResolvedValue({ ...SUGGESTION, readSlotCount: 3, replySlotCount: 3, replyCount: 3 });
+    const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r2" }), makeParams("d1"));
+    expect(res.status).toBe(200);
+    expect(mockComment.update).toHaveBeenCalledWith({
+      where: { commentId: "s1" },
+      data: { readSlotCount: 2, replySlotCount: 2, replyCount: 2 },
+    });
+    // The counts move before the re-sync reads them.
+    expect(mockComment.update.mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(syncSingleSuggestion).mock.invocationCallOrder[0]);
+  });
+
+  it("still deletes when the reply positions can't be read", async () => {
+    vi.mocked(findSuggestionReplyIndex).mockRejectedValue(driveError(500));
+    const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r1" }), makeParams("d1"));
+    expect(res.status).toBe(200);
+    expect(deleteSuggestionReply).toHaveBeenCalled();
+    expect(mockComment.update).not.toHaveBeenCalled();
   });
 
   it("maps the Docs API's 400 for someone else's reply to 403", async () => {

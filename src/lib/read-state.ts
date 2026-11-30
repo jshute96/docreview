@@ -22,9 +22,13 @@
  * single number converts between the two spaces — see `renderReadCount` and
  * `slotBoundaryFor`. Nothing above this module needs to do index arithmetic.
  *
- * Sources with no tombstone concept — extension-scraped suggestions, threads
+ * Sources with no tombstone concept — Docs API suggestion threads, threads
  * synthesized from Gmail notifications — have no deleted slots at all, so the
  * two spaces coincide and every helper here degenerates to the identity.
+ * Suggestion threads also *drop* a deleted reply, so their slot count can
+ * shrink and later replies move down. A delete made from Docreview shifts the
+ * stored counts to match (`countsAfterReplyRemoved`); one made in the doc
+ * can't be seen, and may credit the next unread reply as read.
  *
  * There is no Google-side read signal. This is purely Docreview-managed state,
  * advanced by the user's own activity in the thread (sync) or the Mark
@@ -103,10 +107,31 @@ export function unreadMessageCount(c: { readMessageCount: number; replyCount: nu
   return Math.max(0, totalMessageCount(c.replyCount) - c.readMessageCount);
 }
 
-/** Slot flags for a source that has no tombstones — Gmail-synthesized
- *  threads, where slot space and render space coincide. Lets those paths use the same helpers as Drive sync. */
+/** Slot flags for a source that has no tombstones, such as Gmail-synthesized
+ *  threads, where slot space and render space coincide. Lets those paths use
+ *  the same helpers as Drive sync. */
 export function noTombstones(replyCount: number): boolean[] {
   return new Array(replyCount).fill(false);
+}
+
+/**
+ * Stored counts after reply `replyIndex` was removed from a thread whose source
+ * drops deleted replies instead of keeping a tombstone (suggestion threads).
+ * Later replies move down one position, so the counts move with them: the read
+ * boundary drops by one when the removed reply was below it. Returns null when
+ * the stored counts never included that reply, so nothing shifts.
+ */
+export function countsAfterReplyRemoved(
+  stored: { readSlotCount: number; replySlotCount: number; replyCount: number },
+  replyIndex: number,
+): { readSlotCount: number; replySlotCount: number; replyCount: number } | null {
+  if (replyIndex < 0 || replyIndex >= stored.replySlotCount) return null;
+  const slot = replyIndex + 1; // slot 0 is the head
+  return {
+    readSlotCount: slot < stored.readSlotCount ? stored.readSlotCount - 1 : stored.readSlotCount,
+    replySlotCount: stored.replySlotCount - 1,
+    replyCount: Math.max(0, stored.replyCount - 1),
+  };
 }
 
 /** Whether every live message in the thread has been read. Compare with `>=`:

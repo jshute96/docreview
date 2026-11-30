@@ -38,6 +38,22 @@ export function isDriveErrorCode(err: unknown, code: number): boolean {
 }
 
 /**
+ * Whether a Google API error is a rate-limit or quota refusal. Google sends
+ * some of these as 403 (reasons `rateLimitExceeded`, `userRateLimitExceeded`,
+ * `quotaExceeded`), so a 403 alone doesn't mean access was denied.
+ */
+export function isRateLimitError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as {
+    errors?: Array<{ reason?: string }>;
+    response?: { data?: { error?: { status?: string; errors?: Array<{ reason?: string }> } } };
+  };
+  const reasons = [...(e.errors ?? []), ...(e.response?.data?.error?.errors ?? [])].map((x) => x?.reason ?? "");
+  if (reasons.some((r) => /ratelimit|quota/i.test(r))) return true;
+  return e.response?.data?.error?.status === "RESOURCE_EXHAUSTED";
+}
+
+/**
  * Extract the numeric HTTP error code from a Google API error, checking
  * `err.code` first and falling back to `err.status`. Returns undefined when
  * neither field parses as a number.
@@ -703,7 +719,7 @@ export async function fetchDocData(
       throw err;
     }
     const message = (err as { message?: string }).message ?? "";
-    if (isDriveErrorCode(err, 403)) {
+    if (isDriveErrorCode(err, 403) && !isRateLimitError(err)) {
       // The user can read the doc but not its comments — and in Google Docs,
       // seeing suggestions goes with seeing comments, so there is nothing to
       // sync. The document text is still worth having: retry without any
@@ -722,8 +738,12 @@ export async function fetchDocData(
         );
       } catch (innerErr) {
         if (isInvalidGrantError(innerErr)) throw innerErr;
+        // Only another refusal settles it. Anything else (a 500, a network
+        // error, a rate limit) may clear, so the caller should retry later.
+        const innerRefused =
+          (isDriveErrorCode(innerErr, 403) && !isRateLimitError(innerErr)) || isDriveErrorCode(innerErr, 404);
         logWarning(`[Docs] documents.get ${googleDocId} failed even without suggestions (${Date.now() - t0}ms): ${(innerErr as { message?: string }).message ?? innerErr}`);
-        return { documentText: null, suggestionContent: {}, suggestions: [], suggestionsUnavailable: "denied" };
+        return { documentText: null, suggestionContent: {}, suggestions: [], suggestionsUnavailable: innerRefused ? "denied" : "error" };
       }
     } else {
       // A 404 (deleted, or access revoked — Drive returns 404 for both) won't

@@ -27,7 +27,8 @@ import {
 } from "@/lib/google-drive";
 import { OfflineModeError } from "@/lib/offline";
 import { syncSingleComment, syncSingleSuggestion, bumpLastCommentActivity, unarchiveDocIfNeeded } from "@/lib/sync-comments";
-import { deleteSuggestionReply, editSuggestionReply, postContentTooLong } from "@/lib/docs-suggestion-threads";
+import { deleteSuggestionReply, editSuggestionReply, findSuggestionReplyIndex, postContentTooLong } from "@/lib/docs-suggestion-threads";
+import { countsAfterReplyRemoved } from "@/lib/read-state";
 import { logError, logInfo, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
 import { CommentType, type Doc } from "@prisma/client";
@@ -206,6 +207,40 @@ async function resyncSuggestionAfterWrite(
   };
 }
 
+/**
+ * Finds the reply's position before it is deleted. A failed lookup doesn't
+ * block the delete: the stored read boundary just isn't shifted, as when the
+ * reply is deleted in the doc itself.
+ */
+async function replyIndexBeforeDelete(
+  driveAuth: Awaited<ReturnType<typeof getDriveClient>>,
+  googleDocId: string,
+  suggestionId: string,
+  postId: string,
+): Promise<number | null> {
+  try {
+    return await findSuggestionReplyIndex(driveAuth, googleDocId, suggestionId, postId);
+  } catch (err) {
+    const reauth = invalidGrantResponse(err);
+    if (reauth) throw err;
+    logWarning(`[API] couldn't read reply positions for suggestion ${suggestionId} on ${googleDocId}: ${(err as { message?: string }).message ?? err}`);
+    return null;
+  }
+}
+
+/**
+ * Moves the stored reply and read counts down past a deleted suggestion reply.
+ * Suggestion threads drop deleted replies, so without this the re-sync would
+ * see the later replies in lower positions and treat the next unread one as
+ * read.
+ */
+async function shiftCountsForDeletedReply(commentId: string, replyIndex: number) {
+  const row = await prisma.comment.findUnique({ where: { commentId } });
+  if (!row) return;
+  const next = countsAfterReplyRemoved(row, replyIndex);
+  if (next) await prisma.comment.update({ where: { commentId }, data: next });
+}
+
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ docId: string }> }
@@ -283,9 +318,11 @@ export async function DELETE(
       try {
         const driveAuth = await getDriveClient(userId);
         const suggestionId = record.googleSuggestionId!;
+        const replyIndex = await replyIndexBeforeDelete(driveAuth, doc.googleDocId, suggestionId, replyId!);
         await withViewedTimePinned(driveAuth, doc.googleDocId, `delete suggestion reply=${replyId}`, () =>
           deleteSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!)
         );
+        if (replyIndex !== null) await shiftCountsForDeletedReply(record.commentId, replyIndex);
         return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
       } catch (err) {
         return writeErrorResponse(err, "delete", "reply", docId, commentId, true);

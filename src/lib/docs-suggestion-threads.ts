@@ -10,8 +10,9 @@
 //     Gmail notifications and the extension use, and what `?disco=` links take.
 //   - `status` says whether the suggestion is open, accepted or rejected, so
 //     closure no longer has to be inferred from absence in the document body.
-//   - posts carry real timestamps, authorship (`author.me`), content/HTML
-//     (@-mentions are `mailto:` links) and a `deleted` flag.
+//   - posts carry real timestamps, authorship (`author.me`) and content/HTML
+//     (@-mentions are `mailto:` links). The reference lists a `deleted` flag,
+//     but a deleted reply is dropped from the list rather than returned with it.
 //
 // The write side goes through `documents.batchUpdate`: acceptSuggestion,
 // rejectSuggestion, addCommentReply, updateCommentPost and deleteCommentReply.
@@ -108,8 +109,10 @@ export function parseSuggestionSummary(summary: string | null | undefined): { ty
  * everything keys on (suggestionId and the head post's disco ID).
  *
  * Reply semantics match comments: every post after the head is a reply slot,
- * including the accept/reject post (it is the suggestion's "resolve"), and a
- * deleted post keeps its slot as a tombstone so read positions never move.
+ * including the accept/reject post (it is the suggestion's "resolve"). Unlike
+ * Drive comments, a deleted reply is dropped rather than kept as a tombstone,
+ * so later replies move down (see `countsAfterReplyRemoved` in read-state.ts).
+ * The `deleted` flag is still honored in case the API starts returning it.
  */
 export function parseSuggestionThread(
   t: docs_v1.Schema$SuggestionThread,
@@ -258,6 +261,31 @@ export function editSuggestionReply(auth: Auth, googleDocId: string, suggestionI
     [{ updateCommentPost: { suggestionId, postId, content } }],
     `updateCommentPost suggestion=${suggestionId} post=${postId}`,
   );
+}
+
+/**
+ * Position of reply `postId` among a suggestion's replies, or null if it isn't
+ * there. Read before deleting a reply: the Docs API drops a deleted reply
+ * rather than keeping a tombstone, so later replies move down and the stored
+ * read boundary has to move with them (see `countsAfterReplyRemoved`).
+ */
+export async function findSuggestionReplyIndex(
+  auth: Auth,
+  googleDocId: string,
+  suggestionId: string,
+  postId: string,
+): Promise<number | null> {
+  const docs = createDocs({ version: "v1", auth });
+  const t0 = Date.now();
+  const res = await docs.documents.get({
+    documentId: googleDocId,
+    commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
+    fields: "suggestions(suggestionId,replies(postId))",
+  });
+  logInfo(`[Docs] documents.get reply positions ${googleDocId} (${Date.now() - t0}ms)`);
+  const thread = res.data.suggestions?.find((t) => t.suggestionId === suggestionId);
+  const index = thread?.replies?.findIndex((r) => r.postId === postId) ?? -1;
+  return index >= 0 ? index : null;
 }
 
 /** Delete one of the user's own replies. */

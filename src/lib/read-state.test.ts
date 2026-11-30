@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  countsAfterReplyRemoved,
   initialReadSlotCount,
   isThreadRead,
   liveThreadReplies,
@@ -255,5 +256,24 @@ describe("nextReadSlotCount", () => {
       hasActivity: true, iActedLast: false,
     });
     expect(renderReadCount(slots("x..."), result)).toBe(2);
+  });
+});
+
+describe("countsAfterReplyRemoved", () => {
+  // Head + replies other1, me2, other3; other3 unread (boundary 3).
+  const stored = { readSlotCount: 3, replySlotCount: 3, replyCount: 3 };
+
+  it("moves the read boundary down when the removed reply was read", () => {
+    // Removing me2 (index 1) leaves head, other1, other3: other3 stays unread.
+    expect(countsAfterReplyRemoved(stored, 1)).toEqual({ readSlotCount: 2, replySlotCount: 2, replyCount: 2 });
+  });
+
+  it("leaves the read boundary alone when the removed reply was unread", () => {
+    expect(countsAfterReplyRemoved(stored, 2)).toEqual({ readSlotCount: 3, replySlotCount: 2, replyCount: 2 });
+  });
+
+  it("changes nothing for a reply the stored counts never included", () => {
+    expect(countsAfterReplyRemoved(stored, 3)).toBeNull();
+    expect(countsAfterReplyRemoved(stored, -1)).toBeNull();
   });
 });

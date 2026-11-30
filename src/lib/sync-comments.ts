@@ -1011,7 +1011,11 @@ async function syncSuggestionThreads(
       r.driveModifiedAt instanceof Date ? r.driveModifiedAt : null,
     ]);
     await prisma.$transaction(async (tx) => {
-      await tx.comment.createMany({ data: toCreate });
+      // Every reply, accept, reject or edit re-syncs the doc's whole suggestion
+      // list, so a sync started elsewhere (a refresh, another tab) can insert
+      // the same new suggestion first. Its row is as good as ours: skip it
+      // rather than fail on the unique index.
+      await tx.comment.createMany({ data: toCreate, skipDuplicates: true });
       await bumpLastCommentActivity(doc.docId, newTs, tx);
     });
   }
@@ -1113,8 +1117,10 @@ async function updateExistingSuggestion(
     status = resolvedNow && existing.status === CommentStatus.INBOX ? CommentStatus.ARCHIVED : existing.status;
     readSlotCount = totalSlotCount(c.replySlotCount);
   } else {
-    // Slot space, as for comments: monotonic, so a delete and a reply landing
-    // together can't hide the reply. Only live new slots are activity. Reply
+    // Slot space, as for comments, but without tombstones: the Docs API drops a
+    // deleted reply, so a delete made in the doc and a reply landing together
+    // can hide the reply. (A delete made from Docreview shifts the stored
+    // counts first; see the threads/edit route.) Only live new slots are activity. Reply
     // edits aren't — nothing in the thread's state says one happened apart
     // from timestamps, and treating those as activity would make every sync
     // that follows an extension or Gmail write look like news.

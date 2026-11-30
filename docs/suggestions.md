@@ -341,7 +341,10 @@ Two cases still go wrong:
 
 - **A deletion below the boundary slides it.** Deleting a reply the user had already read
   shifts every later message down one, so the boundary covers one message too many and the
-  first unread reply is silently credited as read.
+  first unread reply is silently credited as read. This applies only to deletions made in
+  the doc. When the user deletes their reply from Docreview, the `threads/edit` route reads
+  the reply's position first (`findSuggestionReplyIndex`). After the delete, it moves the
+  stored counts down to match (`countsAfterReplyRemoved`) before the re-sync.
 - **A deletion can cancel out a new reply.** If a reply is deleted and another posted
   between two syncs, the count is unchanged and the new reply isn't flagged as unread.
 

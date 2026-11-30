@@ -259,7 +259,10 @@ For suggestions, only *replies* can be edited or deleted, through the Docs
 API's `updateCommentPost` / `deleteCommentReply`; omitting `replyId` (the
 suggestion itself) is a 400, and a row without its `suggest.xxx` ID is a 409.
 The Docs API answers 400 rather than 403 for a post that isn't yours, so that
-maps to the same 403 ownership message. Both re-sync with
+maps to the same 403 ownership message. Deleting a suggestion reply first reads
+the reply's position, because the Docs API drops a deleted reply and later replies
+move down. After the delete, the route moves the stored read boundary to match.
+If that read fails, the delete still goes ahead without the adjustment. Both re-sync with
 `syncSingleSuggestion` and return `{ comment, threads, suggestionContent? }`
 (see `docs/suggestions.md`).
 

@@ -484,6 +484,41 @@ describe("fetchDocData suggestion readability", () => {
     expect(result.suggestionThreads).toBeUndefined();
   });
 
+  it("reports 'error' when the text-only retry fails for a reason that may clear", async () => {
+    documentsGet
+      .mockReset()
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
+      .mockRejectedValueOnce(driveError(500, "Backend error"));
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(result.documentText).toBeNull();
+    expect(result.suggestionsUnavailable).toBe("error");
+  });
+
+  it("reports 'denied' when the text-only retry is refused too", async () => {
+    documentsGet
+      .mockReset()
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"));
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(result.suggestionsUnavailable).toBe("denied");
+  });
+
+  it("reports 'error' for a rate-limit 403 without retrying text only", async () => {
+    const err = Object.assign(driveError(403, "User rate limit exceeded"), {
+      errors: [{ reason: "userRateLimitExceeded" }],
+    });
+    documentsGet.mockReset().mockRejectedValue(err);
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(documentsGet).toHaveBeenCalledTimes(1);
+    expect(result.suggestionsUnavailable).toBe("error");
+  });
+
   it("reports 'denied' when the document itself is inaccessible", async () => {
     documentsGet.mockReset().mockRejectedValue(driveError(404, "File not found"));
 
