@@ -24,6 +24,7 @@ import { isDiscoId } from "@/lib/disco-id";
 import { initialReadSlotCount, isThreadRead, nextReadSlotCount, noTombstones } from "@/lib/read-state";
 import { CommentStatus, CommentType, DocRole, Prisma, type Comment, type Doc } from "@prisma/client";
 import { ExtSuggestionStatus, parseExtSuggestionStatus } from "@/lib/extension-wire";
+import { computeSuggestionStatusUpdate, suggestionShouldUnarchive, type SuggestionAction, type SuggestionThreadState } from "@/lib/suggestion-status";
 
 /** Shape of a single extension suggestion as received from the API request body. */
 export interface ExtensionSuggestionInput {
@@ -137,115 +138,6 @@ function effectiveReadSlotCountForUpdate(
     hasActivity: newReplyCount > existing.replyCount || existing.resolved !== isResolved,
     iActedLast: isRead,
   });
-}
-
-/**
- * Doc-level unarchive rules for an existing suggestion update. Parallels the
- * three rules in sync-comments.ts (`updateExistingComment`), all gated on
- * `!isRead` so my own activity doesn't resurface an archived doc.
- *
- * Note: callers on the `existingById` path pass the *preserved* `effectiveIsRead`
- * (honoring a manual "mark unread" toggle), while the comment-sync parallel gates
- * on the freshly computed `c.isRead`. Deliberate divergence — a user-triggered
- * unread on a suggestion should be allowed to resurface the doc on the next sync,
- * which matches the intent of the manual toggle.
- */
-function suggestionShouldUnarchive(opts: {
-  previousStatus: CommentStatus;
-  targetStatus: CommentStatus;
-  hasNewReplies: boolean;
-  wasResolved: boolean;
-  isResolved: boolean;
-  iResolvedIt: boolean;
-  isRead: boolean;
-}): boolean {
-  if (opts.isRead) return false;
-
-  // 1. Status transitions from non-INBOX to INBOX
-  if (opts.previousStatus !== CommentStatus.INBOX && opts.targetStatus === CommentStatus.INBOX) return true;
-
-  // If this sync is archiving the suggestion (e.g., silent-accept on my own
-  // suggestion routes it INBOX → ARCHIVED), don't resurface the doc — there's
-  // nothing interesting there for the user to look at. Rules 2 and 3 only
-  // apply when the suggestion ends up in INBOX.
-  if (opts.targetStatus !== CommentStatus.INBOX) return false;
-
-  // 2. Existing INBOX with new replies (unless I resolved/accepted/rejected it myself)
-  if (opts.previousStatus === CommentStatus.INBOX && opts.hasNewReplies && !(opts.isResolved && opts.iResolvedIt)) return true;
-
-  // 3. INBOX suggestion is resolved by someone else — mirrors the comment rule
-  // at sync-comments.ts. Like it, this fires on the resolve *transition* only:
-  // a standing resolved-by-not-me state would re-fire on every sync and make
-  // the doc impossible to archive.
-  //
-  // Accept vs reject is NOT differentiated here — both are "resolved by
-  // not-me". The distinction has already been made upstream in
-  // computeSuggestionStatusUpdate: a silent accept of my own suggestion
-  // routes targetStatus to ARCHIVED (and is blocked by the gate above), while
-  // a rejection, or an accept with discussion, leaves targetStatus on INBOX
-  // and reaches this rule as "worth surfacing for follow-up".
-  if (opts.previousStatus === CommentStatus.INBOX && !opts.wasResolved && opts.isResolved && !opts.iResolvedIt) return true;
-
-  return false;
-}
-
-/**
- * Compute updated status for an existing suggestion based on new activity,
- * following the same rules as comments (see docs/inbox-states.md).
- * Returns undefined when status should not change.
- *
- * Keep in sync with computeCommentStatus() in sync-comments.ts — the rules
- * here parallel the comment update logic but are adapted for extension data
- * (no assignedToMe, MUTED fast-path is inline).
- */
-function computeSuggestionStatusUpdate(
-  doc: Doc,
-  existing: Pick<Comment, "status" | "replyCount">,
-  commentData: { resolved: boolean; isThreadAuthor: boolean; isReplyAuthor: boolean; mentionedMe: boolean; replyCount: number },
-  mention: { replyMentionFlags: boolean[]; replyAuthorMeFlags: boolean[] },
-  iResolvedIt: boolean,
-  lastResolveReply: ExtensionSuggestionInput["replies"][number] | undefined,
-): typeof CommentStatus.INBOX | typeof CommentStatus.ARCHIVED | undefined {
-  const hasNewReplies = commentData.replyCount > existing.replyCount;
-  const newReplyMentionsMe = hasNewReplies &&
-    mention.replyMentionFlags.slice(existing.replyCount).some(Boolean);
-
-  // New reply @-mentions me → INBOX (overrides MUTED)
-  if (newReplyMentionsMe) return CommentStatus.INBOX;
-
-  // MUTED without new mention → preserve (don't check further).
-  // Must be before resolve rules so muted suggestions stay muted even on
-  // accept/reject (consistent with comment behavior where the MUTED fast-path
-  // fires before computeCommentStatus).
-  if (existing.status === CommentStatus.MUTED) return undefined;
-
-  // I accepted/rejected someone else's suggestion → ARCHIVED (parallels iResolvedIt)
-  if (commentData.resolved && iResolvedIt && !commentData.isThreadAuthor) return CommentStatus.ARCHIVED;
-
-  // My suggestion was accepted with no discussion replies → ARCHIVED (silent accept,
-  // nothing interesting to see). Rejections or threads with replies stay — may need
-  // follow-up. Applies regardless of who accepted it.
-  if (commentData.resolved && commentData.isThreadAuthor && lastResolveReply?.action === "accept") {
-    // Archive if the only reply is the accept action itself (no discussion)
-    if (commentData.replyCount <= 1) return CommentStatus.ARCHIVED;
-  }
-
-  // Check for new activity
-  if (!hasNewReplies) return undefined;
-
-  // With new activity, apply relevance rules
-  if (commentData.mentionedMe) return CommentStatus.INBOX;
-  if (doc.role === DocRole.AUTHOR) return CommentStatus.INBOX;
-  if (commentData.isThreadAuthor) {
-    // Only INBOX if someone else replied (not just my own self-replies)
-    const newReplies = mention.replyAuthorMeFlags.slice(existing.replyCount);
-    if (newReplies.some((me) => !me)) return CommentStatus.INBOX;
-  } else if (commentData.isReplyAuthor) {
-    // I participated on someone else's suggestion — any activity → INBOX
-    return CommentStatus.INBOX;
-  }
-
-  return undefined;
 }
 
 /**
@@ -399,6 +291,19 @@ export async function mergeExtensionSuggestions(
     // (uses last accept/reject reply, not any, in case of reopen+re-resolve)
     const lastResolveReply = [...s.replies].reverse().find(r => r.action === "accept" || r.action === "reject");
     const iResolvedIt = isResolved && lastResolveReply?.isMine === true;
+    // The extension never sees deleted replies, so live counts stand in for
+    // slot counts (and the stored `replyCount` is the comparison point).
+    const threadState: SuggestionThreadState = {
+      resolved: isResolved,
+      isThreadAuthor: commentData.isThreadAuthor,
+      isReplyAuthor: commentData.isReplyAuthor,
+      mentionedMe: commentData.mentionedMe,
+      liveReplyCount: s.replies.length,
+      replyMentionedMeFlags: mention.replyMentionFlags,
+      replyAuthorMeFlags: mention.replyAuthorMeFlags,
+      iResolvedIt,
+      lastResolveAction: lastResolveReply?.action as SuggestionAction | undefined,
+    };
 
     logInfo(`[Suggestions:Ext] ${googleDocId}: processing ${s.id} ${actionType} old=${s.oldText.length}chars new=${s.newText.length}chars status=${s.status} hash=${contentHash.substring(0, 12)}…`);
 
@@ -406,6 +311,17 @@ export async function mergeExtensionSuggestions(
     const existingById = await prisma.comment.findFirst({
       where: { docId, googleCommentId: s.id },
     });
+    // A row already linked to both IDs is owned by the Docs API suggestion-thread
+    // sync, which reads the same thread with exact timestamps, tombstones and
+    // post IDs. Writing the scraped copy over it would flap the timestamps (the
+    // DOM only has minute-precision relative times) and could disagree with it
+    // on counts, so the extension leaves those rows alone. It still links and
+    // enriches rows the Docs API hasn't linked yet (see docs/suggestions.md).
+    // Decided before the partner merge below, so a row that merge links in this
+    // pass still gets its one update from the payload.
+    if (existingById?.googleSuggestionId) {
+      continue;
+    }
     if (existingById && !existingById.googleSuggestionId) {
       // Found by disco ID, but missing suggestion ID. Check if there's a
       // suggestion-only record with the same hash that we should merge with.
@@ -439,7 +355,7 @@ export async function mergeExtensionSuggestions(
 
     if (existingById) {
       if (commentData.resolved && !existingById.resolved) resolved++;
-      const newStatus = computeSuggestionStatusUpdate(doc, existingById, commentData, mention, iResolvedIt, lastResolveReply);
+      const newStatus = computeSuggestionStatusUpdate(doc, existingById, existingById.replyCount, threadState);
       const effectiveReadSlotCount = effectiveReadSlotCountForUpdate(
         existingById, isRead, isResolved, s.replies.length,
       );
@@ -482,7 +398,7 @@ export async function mergeExtensionSuggestions(
         // (adding the disco ID). The Docs API had no participation data, so the
         // initial status may be wrong (e.g., ARCHIVED for a suggestion I created
         // on a REVIEWER doc). Re-evaluate with the now-available data.
-        let newStatus = computeSuggestionStatusUpdate(doc, existing, commentData, mention, iResolvedIt, lastResolveReply);
+        let newStatus = computeSuggestionStatusUpdate(doc, existing, existing.replyCount, threadState);
         if (!newStatus && existing.status === CommentStatus.ARCHIVED) {
           const shouldBe = computeInitialInboxStatus({
             mentionedOrAssigned: commentData.mentionedMe,

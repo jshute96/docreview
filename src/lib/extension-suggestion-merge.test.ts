@@ -917,3 +917,25 @@ describe("mergeExtensionSuggestions", () => {
     });
   });
 });
+
+describe("mergeExtensionSuggestions on rows the Docs API owns", () => {
+  it("leaves a row linked to both IDs alone, even when the scrape differs", async () => {
+    mockComment.findFirst.mockResolvedValue({
+      commentId: "linked",
+      googleCommentId: "AAAB1disco",
+      googleSuggestionId: "suggest.xyz",
+      status: CommentStatus.INBOX,
+      replyCount: 0, replySlotCount: 0,
+      resolved: false,
+    });
+
+    const res = await mergeExtensionSuggestions("d1", "gdoc1", [makeSuggestion({
+      status: "accepted",
+      replies: [{ author: "A", isMine: false, timestamp: "4:00 PM Mar 20", text: "", action: "accept" }],
+    })], "me@example.com", makeDoc());
+
+    expect(mockComment.update).not.toHaveBeenCalled();
+    expect(mockComment.create).not.toHaveBeenCalled();
+    expect(res.updated).toBe(0);
+  });
+});

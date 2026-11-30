@@ -4,9 +4,11 @@ import { logError, logWarning, logInfo } from "@/lib/log";
 import { ExtCommentType } from "@/lib/extension-wire";
 import { GoogleMimeType } from "@/lib/mime-types";
 import { computeSuggestionHash } from "@/lib/suggestion-hash";
-import { initialReadSlotCount, nextReadSlotCount, renderReadCount } from "@/lib/read-state";
+import { initialReadSlotCount, nextReadSlotCount, renderReadCount, totalSlotCount } from "@/lib/read-state";
+import { computeSuggestionStatusUpdate, suggestionShouldUnarchive } from "@/lib/suggestion-status";
 import { CommentStatus, CommentType, DocRole, DocStatus, type Doc, type Comment, type Prisma } from "@prisma/client";
-import type { DriveComment, DriveSuggestion, SuggestionsUnavailable, CommentThread, ThreadDetailResult } from "@/lib/google-drive";
+import type { DriveComment, DriveSuggestion, SuggestionsUnavailable, CommentThread, SuggestionContent, ThreadDetailResult } from "@/lib/google-drive";
+import type { SuggestionThreadData, SuggestionThreadSync } from "@/lib/docs-suggestion-threads";
 
 // Extract Prisma's interactive-transaction client type from $transaction's callback signature.
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -118,6 +120,9 @@ export interface SyncPrefetchedData {
    *  doc has none. Must be passed along with `suggestions` — without it an
    *  unreadable doc looks like one whose suggestions were all closed. */
   suggestionsUnavailable?: SuggestionsUnavailable;
+  /** Suggestion threads from the same documents.get call, when it could read
+   *  them. Absent means "fall back to body-only suggestion sync". */
+  suggestionThreads?: SuggestionThreadData[];
 }
 
 /**
@@ -258,6 +263,73 @@ export async function syncSingleComment(
   };
 }
 
+// --- Single-suggestion sync ---
+
+/** Result of re-syncing one suggestion from the Docs API. */
+export interface SingleSuggestionResult {
+  /** The suggestion's DB row after the sync (null if there is none). */
+  comment: Comment | null;
+  /** Display thread, keyed by suggestionId. Absent if the thread is gone. */
+  thread?: CommentThread;
+  /** Old/new text for display — from the body when open, the summary when closed. */
+  suggestionContent?: SuggestionContent;
+  shouldUnarchive: boolean;
+  /** Set when the Docs API read didn't yield suggestion threads, so nothing
+   *  was synced: "denied"/"error" as in SuggestionsUnavailable, or "noThreads"
+   *  when the body read but the threads were refused. */
+  unavailable?: SuggestionsUnavailable | "noThreads";
+}
+
+/**
+ * Re-syncs one suggestion after the user acted on it (reply, edit, accept,
+ * reject) or asked to refresh it. `key` is the row's suggest.xxx ID or its
+ * disco ID.
+ *
+ * There is no per-suggestion read in the Docs API, so this reads the whole
+ * document once and runs the ordinary thread sync over every suggestion in it
+ * — the same cost as reading one, and it keeps the other rows current too. It
+ * runs as a partial sync (like a hint-driven one): rows with only a disco ID
+ * aren't closed and the doc's sync time isn't stamped.
+ *
+ * The Docs API has shown no read-after-write lag for these writes (a re-read
+ * straight after a reply/accept/reject included it), so unlike
+ * syncSingleComment there is no freshness retry.
+ */
+export async function syncSingleSuggestion(
+  doc: Doc,
+  key: string,
+  driveAuth: Awaited<ReturnType<typeof getDriveClient>>,
+  userEmail?: string,
+): Promise<SingleSuggestionResult> {
+  const findRow = () => prisma.comment.findFirst({
+    where: {
+      docId: doc.docId,
+      type: CommentType.SUGGESTION,
+      OR: [{ googleSuggestionId: key }, { googleCommentId: key }],
+    },
+  });
+  const data = await fetchDocData(driveAuth, doc.googleDocId, userEmail);
+  if (data.suggestionsUnavailable || !data.suggestionThreads) {
+    return {
+      comment: await findRow(),
+      shouldUnarchive: false,
+      unavailable: data.suggestionsUnavailable ?? "noThreads",
+    };
+  }
+  const result = await syncSuggestionThreads(doc, data.suggestionThreads, data.suggestions, { fullSync: false });
+  const match = data.suggestionThreads.find((t) => t.sync.suggestionId === key || t.sync.id === key);
+  const comment = await findRow();
+  logInfo(`[Suggestions:Docs] ${doc.googleDocId}: single-suggestion sync ${key} (${match ? (match.sync.resolved ? "closed" : "open") : "not found"})`);
+  return {
+    comment,
+    ...(match ? {
+      thread: match.thread,
+      suggestionContent: data.suggestionContent[match.sync.suggestionId],
+    } : {}),
+    shouldUnarchive: result.shouldUnarchive,
+  };
+}
+
 // --- Full sync entry point ---
 
 export async function syncComments(
@@ -311,17 +383,20 @@ export async function syncComments(
   }
 
   let docsSuggestions: DriveSuggestion[];
+  let suggestionThreads: SuggestionThreadData[] | undefined;
   let suggestionFetchFailed = false;
   let suggestionPermissionDenied = false;
   if (skipSuggestions) {
     docsSuggestions = [];
   } else if (prefetched?.suggestions || prefetched?.suggestionsUnavailable) {
     docsSuggestions = prefetched.suggestions ?? [];
+    suggestionThreads = prefetched.suggestionThreads;
     suggestionFetchFailed = prefetched.suggestionsUnavailable === "error";
     suggestionPermissionDenied = prefetched.suggestionsUnavailable === "denied";
   } else {
-    const result = await fetchDocsSuggestions(doc, driveAuth);
+    const result = await fetchDocsSuggestions(doc, driveAuth, userEmail);
     docsSuggestions = result.suggestions;
+    suggestionThreads = result.threads;
     suggestionFetchFailed = result.failed;
     suggestionPermissionDenied = result.denied;
   }
@@ -365,13 +440,17 @@ export async function syncComments(
   // that isn't (the same read-after-write lag `syncSingleComment` retries
   // around). They're partial by design and don't even stamp the sync time, so
   // leave the ID-less rows for the next full sync to close.
-  const suggestionResult = await syncDocsSuggestions(doc, docsSuggestions, { closeIdlessRows: !hints });
+  // Thread data is the primary source; the body-only sync is the fallback for
+  // a doc whose suggestion threads the Docs API wouldn't return.
+  const suggestionResult = suggestionThreads
+    ? await syncSuggestionThreads(doc, suggestionThreads, docsSuggestions, { fullSync: !hints })
+    : await syncDocsSuggestions(doc, docsSuggestions, { closeIdlessRows: !hints });
 
   // Only stamp commentsLastSyncedAt for full syncs (no hints) — hint-based
   // syncs are partial and the periodic full sync should still reconcile.
   if (!hints) await stampSyncTime(doc.docId, syncStartedAt);
 
-  logInfo(`[Comments] ${doc.googleDocId}: ${comments.length} comments from Drive (${commentResult.commentsCreated} new, ${commentResult.commentsUpdated} updated, ${commentResult.commentsDeleted} deleted); ${docsSuggestions.length} suggestions (${suggestionResult.suggestionsCreated} new, ${suggestionResult.suggestionsUpdated} updated, ${suggestionResult.suggestionsResolved} resolved)${commentResult.shouldUnarchive || suggestionResult.shouldUnarchive ? " → unarchive" : ""}${hints ? ` (hint: ${hints.commentType})` : ""}`);
+  logInfo(`[Comments] ${doc.googleDocId}: ${comments.length} comments from Drive (${commentResult.commentsCreated} new, ${commentResult.commentsUpdated} updated, ${commentResult.commentsDeleted} deleted); ${suggestionThreads ? `${suggestionThreads.length} suggestion threads` : `${docsSuggestions.length} suggestions (body only)`} (${suggestionResult.suggestionsCreated} new, ${suggestionResult.suggestionsUpdated} updated, ${suggestionResult.suggestionsResolved} resolved)${commentResult.shouldUnarchive || suggestionResult.shouldUnarchive ? " → unarchive" : ""}${hints ? ` (hint: ${hints.commentType})` : ""}`);
 
   return {
     commentsCreated: commentResult.commentsCreated,
@@ -421,16 +500,18 @@ async function fetchDriveComments(
 async function fetchDocsSuggestions(
   doc: Doc,
   driveAuth: Awaited<ReturnType<typeof getDriveClient>>,
-): Promise<{ suggestions: DriveSuggestion[]; failed: boolean; denied: boolean }> {
+  userEmail?: string,
+): Promise<{ suggestions: DriveSuggestion[]; threads?: SuggestionThreadData[]; failed: boolean; denied: boolean }> {
   if (doc.mimeType !== GoogleMimeType.Doc) {
     return { suggestions: [], failed: false, denied: false };
   }
   try {
-    const result = await fetchDocData(driveAuth, doc.googleDocId);
+    const result = await fetchDocData(driveAuth, doc.googleDocId, userEmail);
     // fetchDocData swallows its own errors (except invalid_grant), so an empty
     // list needs the accompanying flag to be read correctly (see SuggestionsUnavailable).
     return {
       suggestions: result.suggestions,
+      threads: result.suggestionThreads,
       failed: result.suggestionsUnavailable === "error",
       denied: result.suggestionsUnavailable === "denied",
     };
@@ -818,7 +899,338 @@ interface SuggestionSyncResult {
 }
 
 /**
- * Upserts suggestions from the Docs API and resolves absent ones.
+ * Syncs suggestions from the Docs API's suggestion threads — the normal path.
+ *
+ * `threads` is every suggestion in the doc, open and closed, each carrying both
+ * IDs (suggest.xxx and the disco ID), status, timestamps, authorship and reply
+ * data. Rows are matched by either ID, so rows first created by Gmail or the
+ * extension (disco ID only) and rows from the body-only sync (suggest.xxx only)
+ * both link up — and when one of each exists for the same suggestion, they are
+ * merged. `bodySuggestions` (from the same call) supplies the text diff and
+ * type for open suggestions; closed ones have no text left in the body.
+ *
+ * Status, read tracking and doc unarchive use the shared suggestion rules
+ * (suggestion-status.ts), the same ones the extension merge applies.
+ *
+ * `threads` must come from a successful read: rows absent from it are closed.
+ * With full-thread data, absence means the suggestion no longer exists at all
+ * (its author withdrew it). Rows carrying only a disco ID are closed only on a
+ * full sync — hint-driven syncs run right after the user acted in the doc,
+ * where a lagging read could omit a just-created suggestion.
+ */
+async function syncSuggestionThreads(
+  doc: Doc,
+  threads: SuggestionThreadData[],
+  bodySuggestions: DriveSuggestion[],
+  options: { fullSync: boolean },
+): Promise<SuggestionSyncResult> {
+  const rows = await prisma.comment.findMany({
+    where: { docId: doc.docId, type: CommentType.SUGGESTION },
+  });
+  const bySid = new Map(rows.filter((r) => r.googleSuggestionId).map((r) => [r.googleSuggestionId!, r]));
+  const byDisco = new Map(rows.filter((r) => r.googleCommentId).map((r) => [r.googleCommentId!, r]));
+  // Rows with neither ID can only be found by content hash (a Gmail-first row
+  // whose notification link had no usable disco ID).
+  const hashOnly = new Map<string, Comment[]>();
+  for (const r of rows) {
+    if (r.googleSuggestionId || r.googleCommentId || !r.suggestionContentHash) continue;
+    hashOnly.set(r.suggestionContentHash, [...(hashOnly.get(r.suggestionContentHash) ?? []), r]);
+  }
+  const body = new Map(bodySuggestions.map((s) => [s.id, s]));
+
+  const seenSids = new Set<string>();
+  const seenDiscos = new Set<string>();
+  const handled = new Set<string>(); // commentIds matched or deleted this pass
+  const toCreate: Prisma.CommentCreateManyInput[] = [];
+  let updated = 0;
+  let resolvedCount = 0;
+  let shouldUnarchive = false;
+
+  for (const { sync: c } of threads) {
+    seenSids.add(c.suggestionId);
+    seenDiscos.add(c.id);
+    const inline = body.get(c.suggestionId);
+    // The body's classification sees formatting-as-delete+insert; the summary
+    // label is all a closed suggestion has.
+    const suggestionType = inline?.suggestionType ?? c.summaryType;
+    const contentHash = inline
+      ? computeSuggestionHash(inline.suggestionType, inline.deletedText, inline.insertedText)
+      : undefined;
+
+    let sidRow = bySid.get(c.suggestionId);
+    const discoRow = byDisco.get(c.id);
+    if (sidRow && discoRow && sidRow.commentId !== discoRow.commentId) {
+      // One row per ID for the same suggestion: merge into the disco-ID row,
+      // which came from a live source (Gmail/extension) and carries the user's
+      // read state. Keep a star from either.
+      const dropped = sidRow;
+      logInfo(`[Suggestions:Docs] ${doc.googleDocId}: merging ${dropped.commentId} (${c.suggestionId}) into ${discoRow.commentId} (${c.id})`);
+      const isStarred = discoRow.isStarred || dropped.isStarred;
+      await prisma.$transaction(async (tx) => {
+        await tx.comment.delete({ where: { commentId: dropped.commentId } });
+        await tx.comment.update({
+          where: { commentId: discoRow.commentId },
+          data: { googleSuggestionId: c.suggestionId, isStarred },
+        });
+      });
+      Object.assign(discoRow, { googleSuggestionId: c.suggestionId, isStarred });
+      handled.add(dropped.commentId);
+      sidRow = discoRow;
+      bySid.set(c.suggestionId, discoRow);
+      updated++;
+    }
+
+    let existing: Comment | null = discoRow ?? sidRow ?? null;
+    if (!existing && contentHash) {
+      const candidates = hashOnly.get(contentHash);
+      if (candidates?.length === 1) {
+        existing = candidates[0];
+        hashOnly.delete(contentHash);
+      }
+    }
+
+    if (!existing) {
+      const { record, unarchive } = buildNewSuggestion(doc, c, suggestionType, contentHash);
+      toCreate.push(record);
+      if (unarchive) shouldUnarchive = true;
+      continue;
+    }
+
+    handled.add(existing.commentId);
+    const result = await updateExistingSuggestion(doc, c, existing, suggestionType, contentHash);
+    if (result.updated) updated++;
+    if (result.resolvedNow) resolvedCount++;
+    if (result.unarchive) shouldUnarchive = true;
+  }
+
+  if (toCreate.length > 0) {
+    const newTs = toCreate.flatMap((r) => [
+      r.driveCreatedAt instanceof Date ? r.driveCreatedAt : null,
+      r.driveModifiedAt instanceof Date ? r.driveModifiedAt : null,
+    ]);
+    await prisma.$transaction(async (tx) => {
+      await tx.comment.createMany({ data: toCreate });
+      await bumpLastCommentActivity(doc.docId, newTs, tx);
+    });
+  }
+
+  const toResolve = rows.filter((r) => {
+    if (handled.has(r.commentId) || r.resolved) return false;
+    if (r.googleSuggestionId) return !seenSids.has(r.googleSuggestionId);
+    if (!options.fullSync) return false;
+    return !r.googleCommentId || !seenDiscos.has(r.googleCommentId);
+  });
+  await resolveSuggestionRows(doc, toResolve);
+
+  return {
+    suggestionsCreated: toCreate.length,
+    suggestionsUpdated: updated,
+    suggestionsResolved: resolvedCount + toResolve.length,
+    shouldUnarchive,
+  };
+}
+
+/** New suggestion row from thread data. Mirrors buildNewComment. */
+function buildNewSuggestion(
+  doc: Doc,
+  c: SuggestionThreadSync,
+  suggestionType: SuggestionThreadSync["summaryType"],
+  contentHash: string | undefined,
+): { record: Prisma.CommentCreateManyInput; unarchive: boolean } {
+  const mentionedInThread = c.replyMentionedMeFlags.some(Boolean);
+  // A suggestion that closed before our last full sync of this doc isn't news:
+  // we only hear of it now because older syncs couldn't see closed suggestions
+  // at all. File it as history — archived and read — rather than surfacing it.
+  const lastSync = doc.commentsLastSyncedAt;
+  const isHistory = c.resolved && !!lastSync && !!c.driveModifiedAt && c.driveModifiedAt < lastSync;
+  const status = isHistory
+    ? CommentStatus.ARCHIVED
+    : computeInitialInboxStatus({
+        mentionedOrAssigned: mentionedInThread,
+        resolved: c.resolved,
+        isDocAuthor: doc.role === DocRole.AUTHOR,
+        isThreadAuthor: c.isThreadAuthor,
+        isReplyAuthor: c.isReplyAuthor,
+      });
+  const readSlotCount = isHistory
+    ? totalSlotCount(c.replySlotCount)
+    : initialReadSlotCount(c.isThreadAuthor, c.replyAuthorMeFlags);
+  const createdAt = c.driveCreatedAt ?? doc.lastModifiedInDrive ?? new Date();
+  const record: Prisma.CommentCreateManyInput = {
+    docId: doc.docId,
+    googleSuggestionId: c.suggestionId,
+    googleCommentId: c.id,
+    type: CommentType.SUGGESTION,
+    suggestionType,
+    suggestionContentHash: contentHash ?? null,
+    resolved: c.resolved,
+    isThreadAuthor: c.isThreadAuthor,
+    isReplyAuthor: c.isReplyAuthor,
+    readSlotCount,
+    readMessageCount: renderReadCount(c.replyDeleted, readSlotCount),
+    mentionedMe: mentionedInThread,
+    mentionedMeUnreplied: c.mentionedMeUnreplied,
+    status,
+    driveCreatedAt: createdAt,
+    driveModifiedAt: c.driveModifiedAt ?? createdAt,
+    replyCount: c.replyCount,
+    replySlotCount: c.replySlotCount,
+  };
+  return { record, unarchive: !isHistory && status === CommentStatus.INBOX && !c.isRead };
+}
+
+/**
+ * Updates an existing suggestion row from thread data.
+ *
+ * A row with no disco ID has never been linked to a thread: it came from the
+ * body-only sync, which knew nothing about replies or authorship. Its stored
+ * counts are zeros rather than an earlier view of the thread, so diffing
+ * against them would report the whole history as new — every old reply unread,
+ * every closed suggestion "resolved by someone else". The first link is
+ * therefore a quiet baseline: metadata is filled in, the thread is marked read,
+ * and status only changes the way the body-only sync would have changed it
+ * (an Inbox row that has closed moves to Archived). From then on, changes are
+ * diffed like any other thread.
+ */
+async function updateExistingSuggestion(
+  doc: Doc,
+  c: SuggestionThreadSync,
+  existing: Comment,
+  suggestionType: SuggestionThreadSync["summaryType"],
+  contentHash: string | undefined,
+): Promise<{ updated: boolean; resolvedNow: boolean; unarchive: boolean }> {
+  const baseline = !existing.googleCommentId;
+  const mentionedInThread = c.replyMentionedMeFlags.some(Boolean);
+  const resolvedNow = c.resolved && !existing.resolved;
+
+  let status: CommentStatus;
+  let readSlotCount: number;
+  let unarchive = false;
+  if (baseline) {
+    status = resolvedNow && existing.status === CommentStatus.INBOX ? CommentStatus.ARCHIVED : existing.status;
+    readSlotCount = totalSlotCount(c.replySlotCount);
+  } else {
+    // Slot space, as for comments: monotonic, so a delete and a reply landing
+    // together can't hide the reply. Only live new slots are activity. Reply
+    // edits aren't — nothing in the thread's state says one happened apart
+    // from timestamps, and treating those as activity would make every sync
+    // that follows an extension or Gmail write look like news.
+    const newSlots = c.replyDeleted.slice(existing.replySlotCount);
+    const hasNewLiveReplies = newSlots.some((deleted) => !deleted);
+    const hasActivity = hasNewLiveReplies || existing.resolved !== c.resolved;
+    status = computeSuggestionStatusUpdate(doc, existing, existing.replySlotCount, {
+      resolved: c.resolved,
+      isThreadAuthor: c.isThreadAuthor,
+      isReplyAuthor: c.isReplyAuthor,
+      mentionedMe: mentionedInThread,
+      liveReplyCount: c.replyCount,
+      replyMentionedMeFlags: c.replyMentionedMeFlags,
+      replyAuthorMeFlags: c.replyAuthorMeFlags,
+      replyDeleted: c.replyDeleted,
+      iResolvedIt: c.iResolvedIt,
+      lastResolveAction: c.lastResolveAction,
+    }) ?? existing.status;
+    readSlotCount = nextReadSlotCount({
+      storedCount: existing.readSlotCount,
+      oldReplySlotCount: existing.replySlotCount,
+      replyDeleted: c.replyDeleted,
+      hasActivity,
+      iActedLast: c.isRead,
+    });
+    unarchive = suggestionShouldUnarchive({
+      previousStatus: existing.status,
+      targetStatus: status,
+      hasNewReplies: hasNewLiveReplies,
+      wasResolved: existing.resolved,
+      isResolved: c.resolved,
+      iResolvedIt: c.iResolvedIt,
+      isRead: c.isRead,
+    });
+  }
+  const readMessageCount = renderReadCount(c.replyDeleted, readSlotCount);
+  const driveCreatedAt = c.driveCreatedAt ?? existing.driveCreatedAt;
+  const driveModifiedAt = c.driveModifiedAt ?? existing.driveModifiedAt;
+
+  const changed =
+    existing.googleCommentId !== c.id ||
+    existing.googleSuggestionId !== c.suggestionId ||
+    existing.suggestionType !== suggestionType ||
+    (contentHash !== undefined && existing.suggestionContentHash !== contentHash) ||
+    existing.resolved !== c.resolved ||
+    existing.isThreadAuthor !== c.isThreadAuthor ||
+    existing.isReplyAuthor !== c.isReplyAuthor ||
+    existing.mentionedMe !== mentionedInThread ||
+    existing.mentionedMeUnreplied !== c.mentionedMeUnreplied ||
+    existing.assignedToMe ||
+    existing.status !== status ||
+    existing.replyCount !== c.replyCount ||
+    existing.replySlotCount !== c.replySlotCount ||
+    existing.readSlotCount !== readSlotCount ||
+    existing.readMessageCount !== readMessageCount ||
+    !datesEqual(existing.driveCreatedAt, driveCreatedAt) ||
+    !datesEqual(existing.driveModifiedAt, driveModifiedAt);
+  if (!changed) return { updated: false, resolvedNow, unarchive };
+
+  if (baseline) {
+    logInfo(`[Suggestions:Docs] ${doc.googleDocId}: linked ${existing.commentId} to thread ${c.suggestionId} / ${c.id}`);
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.comment.update({
+      where: { commentId: existing.commentId },
+      data: {
+        googleCommentId: c.id,
+        googleSuggestionId: c.suggestionId,
+        suggestionType,
+        ...(contentHash !== undefined ? { suggestionContentHash: contentHash } : {}),
+        resolved: c.resolved,
+        isThreadAuthor: c.isThreadAuthor,
+        isReplyAuthor: c.isReplyAuthor,
+        mentionedMe: mentionedInThread,
+        mentionedMeUnreplied: c.mentionedMeUnreplied,
+        assignedToMe: false,
+        status,
+        replyCount: c.replyCount,
+        replySlotCount: c.replySlotCount,
+        readSlotCount,
+        readMessageCount,
+        driveCreatedAt,
+        driveModifiedAt,
+      },
+    });
+    await bumpLastCommentActivity(doc.docId, [driveCreatedAt, driveModifiedAt], tx);
+  });
+  return { updated: true, resolvedNow, unarchive };
+}
+
+/**
+ * Marks suggestion rows resolved because the suggestion is gone from the doc.
+ * Inbox rows move to Archived; any other status (e.g. Muted) is kept.
+ */
+async function resolveSuggestionRows(doc: Doc, toResolve: Comment[]): Promise<void> {
+  if (toResolve.length === 0) return;
+  const resolveInbox = toResolve.filter((s) => s.status === CommentStatus.INBOX).map((s) => s.commentId);
+  const resolveOther = toResolve.filter((s) => s.status !== CommentStatus.INBOX).map((s) => s.commentId);
+  await prisma.$transaction(async (tx) => {
+    if (resolveInbox.length > 0) {
+      await tx.comment.updateMany({
+        where: { commentId: { in: resolveInbox } },
+        data: { resolved: true, status: CommentStatus.ARCHIVED },
+      });
+    }
+    if (resolveOther.length > 0) {
+      await tx.comment.updateMany({
+        where: { commentId: { in: resolveOther } },
+        data: { resolved: true },
+      });
+    }
+    await bumpLastCommentActivity(doc.docId, [new Date()], tx);
+  });
+}
+
+/**
+ * Body-only fallback: upserts suggestions found inline in the document body
+ * and resolves absent ones. Used only when the Docs API wouldn't return the
+ * suggestion threads (see syncSuggestionThreads for the normal path).
  *
  * Lookup order:
  *   1. By googleSuggestionId (primary — matches Drive-created rows)
@@ -1004,27 +1416,8 @@ async function syncDocsSuggestions(
     });
   }
 
-  if (toResolve.length > 0) {
-    // Batch-resolve all absent suggestions + bump in one transaction.
-    // INBOX suggestions move to ARCHIVED; MUTED stays MUTED.
-    const resolveInbox = toResolve.filter(s => s.status === CommentStatus.INBOX).map(s => s.commentId);
-    const resolveOther = toResolve.filter(s => s.status !== CommentStatus.INBOX).map(s => s.commentId);
-    await prisma.$transaction(async (tx) => {
-      if (resolveInbox.length > 0) {
-        await tx.comment.updateMany({
-          where: { commentId: { in: resolveInbox } },
-          data: { resolved: true, status: CommentStatus.ARCHIVED },
-        });
-      }
-      if (resolveOther.length > 0) {
-        await tx.comment.updateMany({
-          where: { commentId: { in: resolveOther } },
-          data: { resolved: true },
-        });
-      }
-      await bumpLastCommentActivity(doc.docId, [new Date()], tx);
-    });
-  }
+  // Batch-resolve all absent suggestions + bump in one transaction.
+  await resolveSuggestionRows(doc, toResolve);
   const resolved = toResolve.length;
 
   return {

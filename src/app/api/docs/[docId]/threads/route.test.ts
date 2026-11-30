@@ -20,6 +20,7 @@ vi.mock("@/lib/prisma", () => {
 vi.mock("@/lib/sync-comments", () => ({
   bumpLastCommentActivity: vi.fn(),
   syncSingleComment: vi.fn(),
+  syncSingleSuggestion: vi.fn(),
   unarchiveDocIfNeeded: vi.fn(),
 }));
 vi.mock("@/lib/google-drive", async () => {
@@ -52,7 +53,7 @@ import {
   fetchDocData,
   fetchCommentData,
 } from "@/lib/google-drive";
-import { syncSingleComment, unarchiveDocIfNeeded } from "@/lib/sync-comments";
+import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import * as googleDriveMod from "@/lib/google-drive";
 
 const mockAuth = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
@@ -66,6 +67,7 @@ const mockFetchThreadDetail = vi.mocked(fetchThreadDetail);
 const mockFetchDocData = vi.mocked(fetchDocData);
 const mockFetchCommentData = vi.mocked(fetchCommentData);
 const mockSyncSingleComment = vi.mocked(syncSingleComment);
+const mockSyncSingleSuggestion = vi.mocked(syncSingleSuggestion);
 const mockUnarchiveDocIfNeeded = vi.mocked(unarchiveDocIfNeeded);
 // Access the mock comments.get via the helper we attached to the mock module
 const mockCommentsGet = (googleDriveMod as unknown as { _commentsGet: ReturnType<typeof vi.fn> })
@@ -431,8 +433,8 @@ describe("POST /api/docs/[docId]/threads", () => {
     expect(data.comment.status).toBe("MUTED");
   });
 
-  it("marks suggestion as resolved when no longer live", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "u1" } });
+  it("re-syncs a suggestion through the Docs API and returns its thread", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "u1", email: "me@example.com" } });
     mockDoc.findUnique.mockResolvedValue(docRecord);
     const commentRecord = {
       commentId: "cr1", docId: "d1", googleSuggestionId: "suggest.abc",
@@ -440,10 +442,13 @@ describe("POST /api/docs/[docId]/threads", () => {
     };
     mockComment.findFirst.mockResolvedValue(commentRecord);
     mockGetDriveClient.mockResolvedValue({} as Awaited<ReturnType<typeof getDriveClient>>);
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null }); // suggestion no longer live
-
-    const updatedComment = { ...commentRecord, resolved: true, status: "ARCHIVED" };
-    mockComment.update.mockResolvedValue(updatedComment);
+    const thread = { id: "suggest.abc", author: "A", fromMe: false, content: "Add: “x”", createdTime: "", resolved: true, replies: [] };
+    mockSyncSingleSuggestion.mockResolvedValue({
+      comment: { ...commentRecord, resolved: true, status: "ARCHIVED" } as never,
+      thread,
+      suggestionContent: { insertedText: "x", deletedText: "" },
+      shouldUnarchive: true,
+    });
 
     const req = new NextRequest(
       "http://localhost/api/docs/d1/threads?commentId=suggest.abc",
@@ -451,54 +456,29 @@ describe("POST /api/docs/[docId]/threads", () => {
     );
     const res = await POST(req, makeParams("d1"));
     const data = await res.json();
+    expect(mockSyncSingleSuggestion).toHaveBeenCalledWith(docRecord, "suggest.abc", expect.anything(), "me@example.com");
     expect(data.comment.resolved).toBe(true);
-    expect(data.comment.status).toBe("ARCHIVED");
+    expect(data.threads["suggest.abc"]).toEqual(thread);
+    expect(data.suggestionContent["suggest.abc"].insertedText).toBe("x");
+    expect(mockUnarchiveDocIfNeeded).toHaveBeenCalledWith("d1", undefined, true);
   });
 
-  it("returns suggestion unchanged when still live", async () => {
+  it("answers 403 (not an empty 200) when suggestion threads are unavailable", async () => {
     mockAuth.mockResolvedValue({ user: { id: "u1" } });
     mockDoc.findUnique.mockResolvedValue(docRecord);
-    const commentRecord = {
+    mockComment.findFirst.mockResolvedValue({
       commentId: "cr1", docId: "d1", googleSuggestionId: "suggest.abc",
       type: "SUGGESTION", status: "INBOX", resolved: false,
-    };
-    mockComment.findFirst.mockResolvedValue(commentRecord);
+    });
     mockGetDriveClient.mockResolvedValue({} as Awaited<ReturnType<typeof getDriveClient>>);
-    mockFetchDocData.mockResolvedValue({ suggestions: [
-      { id: "suggest.abc", suggestionType: "EDIT", insertedText: "new", deletedText: "old" },
-    ], suggestionContent: {}, documentText: null });
+    mockSyncSingleSuggestion.mockResolvedValue({ comment: null, shouldUnarchive: false, unavailable: "noThreads" });
 
     const req = new NextRequest(
       "http://localhost/api/docs/d1/threads?commentId=suggest.abc",
       { method: "POST" }
     );
     const res = await POST(req, makeParams("d1"));
-    const data = await res.json();
-    expect(data.comment.resolved).toBe(false);
-    expect(mockComment.update).not.toHaveBeenCalled();
-  });
-
-  it("preserves MUTED status for resolved suggestion", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "u1" } });
-    mockDoc.findUnique.mockResolvedValue(docRecord);
-    const commentRecord = {
-      commentId: "cr1", docId: "d1", googleSuggestionId: "suggest.abc",
-      type: "SUGGESTION", status: "MUTED", resolved: false,
-    };
-    mockComment.findFirst.mockResolvedValue(commentRecord);
-    mockGetDriveClient.mockResolvedValue({} as Awaited<ReturnType<typeof getDriveClient>>);
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null }); // no longer live
-
-    mockComment.update.mockResolvedValue({ ...commentRecord, resolved: true, status: "MUTED" });
-
-    const req = new NextRequest(
-      "http://localhost/api/docs/d1/threads?commentId=suggest.abc",
-      { method: "POST" }
-    );
-    await POST(req, makeParams("d1"));
-
-    const updateCall = mockComment.update.mock.calls[0][0];
-    expect(updateCall.data.status).toBe("MUTED");
+    expect(res.status).toBe(403);
   });
 
   it("skips suggestion check for non-Docs MIME type", async () => {

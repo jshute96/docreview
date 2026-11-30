@@ -29,14 +29,21 @@ vi.mock("@/lib/google-drive", async () => {
 });
 vi.mock("@/lib/sync-comments", () => ({
   syncSingleComment: vi.fn(),
+  syncSingleSuggestion: vi.fn(),
   bumpLastCommentActivity: vi.fn(),
+  unarchiveDocIfNeeded: vi.fn(),
 }));
+vi.mock("@/lib/docs-suggestion-threads", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/docs-suggestion-threads")>("@/lib/docs-suggestion-threads");
+  return { ...actual, editSuggestionReply: vi.fn(), deleteSuggestionReply: vi.fn() };
+});
 
 import { PATCH, DELETE } from "./route";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { editComment, editReply, deleteComment, deleteReply } from "@/lib/google-drive";
-import { syncSingleComment } from "@/lib/sync-comments";
+import { syncSingleComment, syncSingleSuggestion } from "@/lib/sync-comments";
+import { editSuggestionReply, deleteSuggestionReply } from "@/lib/docs-suggestion-threads";
 
 const mockAuth = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 const mockDoc = prisma.doc as unknown as { findUnique: ReturnType<typeof vi.fn> };
@@ -94,7 +101,7 @@ describe("PATCH /api/docs/[docId]/threads/edit", () => {
     expect(res.status).toBe(404);
   });
 
-  it("rejects suggestions — the Docs API can't edit them", async () => {
+  it("rejects editing a suggestion itself — only its replies are editable", async () => {
     mockComment.findFirst.mockResolvedValue({ ...COMMENT_RECORD, type: "SUGGESTION" });
     const res = await PATCH(makeReq("PATCH", { commentId: "sug1", content: "hi" }), makeParams("d1"));
     expect(res.status).toBe(400);
@@ -210,7 +217,7 @@ describe("DELETE /api/docs/[docId]/threads/edit", () => {
     expect(data.threads).toHaveProperty("disco1");
   });
 
-  it("rejects suggestions", async () => {
+  it("rejects deleting a suggestion itself", async () => {
     mockComment.findFirst.mockResolvedValue({ ...COMMENT_RECORD, type: "SUGGESTION" });
     const res = await DELETE(makeReq("DELETE", { commentId: "sug1" }), makeParams("d1"));
     expect(res.status).toBe(400);
@@ -221,5 +228,51 @@ describe("DELETE /api/docs/[docId]/threads/edit", () => {
     vi.mocked(deleteComment).mockRejectedValue(driveError(404));
     const res = await DELETE(makeReq("DELETE", { commentId: "disco1" }), makeParams("d1"));
     expect(res.status).toBe(404);
+  });
+});
+
+describe("suggestion replies", () => {
+  const SUGGESTION = { commentId: "s1", docId: "d1", googleCommentId: "AAABdisco", googleSuggestionId: "suggest.x", type: "SUGGESTION" };
+  beforeEach(() => {
+    mockComment.findFirst.mockResolvedValue(SUGGESTION);
+    vi.mocked(syncSingleSuggestion).mockResolvedValue({
+      comment: { commentId: "s1" },
+      thread: { id: "suggest.x", replies: [] },
+      shouldUnarchive: false,
+    } as unknown as Awaited<ReturnType<typeof syncSingleSuggestion>>);
+  });
+
+  it("edits a reply through the Docs API and returns the re-synced thread", async () => {
+    const res = await PATCH(makeReq("PATCH", { commentId: "suggest.x", replyId: "doco.r1", content: "new" }), makeParams("d1"));
+    expect(res.status).toBe(200);
+    expect(editSuggestionReply).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", "doco.r1", "new");
+    expect(editReply).not.toHaveBeenCalled();
+    expect((await res.json()).threads).toHaveProperty("suggest.x");
+  });
+
+  it("deletes a reply through the Docs API", async () => {
+    const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r1" }), makeParams("d1"));
+    expect(res.status).toBe(200);
+    expect(deleteSuggestionReply).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", "doco.r1");
+  });
+
+  it("maps the Docs API's 400 for someone else's reply to 403", async () => {
+    vi.mocked(editSuggestionReply).mockRejectedValue(driveError(400));
+    const res = await PATCH(makeReq("PATCH", { commentId: "suggest.x", replyId: "doco.r1", content: "new" }), makeParams("d1"));
+    expect(res.status).toBe(403);
+  });
+
+  it("asks for a refresh when the row has no suggestion ID yet", async () => {
+    mockComment.findFirst.mockResolvedValue({ ...SUGGESTION, googleSuggestionId: null });
+    const res = await PATCH(makeReq("PATCH", { commentId: "AAABdisco", replyId: "doco.r1", content: "new" }), makeParams("d1"));
+    expect(res.status).toBe(409);
+    expect(editSuggestionReply).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed re-read after the write as saved-but-unread", async () => {
+    vi.mocked(syncSingleSuggestion).mockResolvedValue({ comment: null, shouldUnarchive: false, unavailable: "error" });
+    const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r1" }), makeParams("d1"));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toMatch(/was saved/);
   });
 });

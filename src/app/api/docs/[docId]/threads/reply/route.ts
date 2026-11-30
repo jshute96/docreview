@@ -9,7 +9,10 @@ import {
   isDriveErrorCode,
 } from "@/lib/google-drive";
 import { OfflineModeError } from "@/lib/offline";
-import { syncSingleComment } from "@/lib/sync-comments";
+import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
+import { postContentTooLong, writeSuggestion } from "@/lib/docs-suggestion-threads";
+import type { SuggestionAction } from "@/lib/suggestion-status";
+import { CommentType, type Comment, type Doc } from "@prisma/client";
 import { logError, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
 
@@ -39,10 +42,12 @@ export async function POST(
   }
 
   const body = await req.json();
-  const { commentId, content, resolve } = body as {
+  const { commentId, content, resolve, suggestionAction } = body as {
     commentId: string;
     content?: string;
     resolve?: boolean;
+    /** Suggestions only: accept or reject it (after posting `content`, if any). */
+    suggestionAction?: SuggestionAction;
   };
 
   if (!commentId) {
@@ -61,6 +66,13 @@ export async function POST(
   });
   if (!commentRecord) {
     return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+  }
+
+  if (commentRecord.type === CommentType.SUGGESTION) {
+    return replyToSuggestionRoute(doc, commentRecord, session.user.email ?? undefined, userId, content, suggestionAction, resolve);
+  }
+  if (suggestionAction) {
+    return NextResponse.json({ error: "Only suggestions can be accepted or rejected" }, { status: 400 });
   }
 
   // Set once the reply/resolve itself lands. Everything after that point —
@@ -137,4 +149,98 @@ export async function POST(
     );
   }
   });
+}
+
+/**
+ * Reply to a suggestion and/or accept or reject it, through the Docs API's
+ * batchUpdate, then re-sync it. Same write-landed contract as the comment path:
+ * once the write succeeds, a failure re-reading it is reported as "saved, but
+ * couldn't re-read", never as a failure to save.
+ */
+async function replyToSuggestionRoute(
+  doc: Doc,
+  record: Comment,
+  userEmail: string | undefined,
+  userId: string,
+  content: string | undefined,
+  action: SuggestionAction | undefined,
+  resolve: boolean | undefined,
+): Promise<NextResponse> {
+  const suggestionId = record.googleSuggestionId;
+  const label = suggestionId ?? record.googleCommentId ?? record.commentId;
+  if (resolve) {
+    return NextResponse.json({ error: "Suggestions are accepted or rejected, not resolved" }, { status: 400 });
+  }
+  if (action !== undefined && action !== "accept" && action !== "reject") {
+    return NextResponse.json({ error: "suggestionAction must be accept or reject" }, { status: 400 });
+  }
+  if (!suggestionId) {
+    // Only Gmail or the extension has seen this one; the Docs API writes need
+    // the suggest.xxx ID, which the next refresh links in.
+    return NextResponse.json(
+      { error: "This suggestion isn't linked to the document yet. Refresh and try again." },
+      { status: 409 }
+    );
+  }
+  const trimmed = content?.trim() || "";
+  if (!trimmed && !action) {
+    return NextResponse.json({ error: "content or suggestionAction required" }, { status: 400 });
+  }
+  if (postContentTooLong(trimmed)) {
+    return NextResponse.json({ error: "Reply is too long for Google Docs (2048 bytes max)" }, { status: 400 });
+  }
+
+  let writeLanded = false;
+  try {
+    const driveAuth = await getDriveClient(userId);
+    await withViewedTimePinned(driveAuth, doc.googleDocId, `${action ?? "reply"} suggestion=${suggestionId}`, async () => {
+      await writeSuggestion(driveAuth, doc.googleDocId, suggestionId, { reply: trimmed || undefined, action });
+      writeLanded = true;
+    });
+
+    const result = await syncSingleSuggestion(doc, suggestionId, driveAuth, userEmail);
+    if (result.unavailable) throw new PostWriteError(new Error(`suggestion threads unavailable (${result.unavailable})`));
+    await unarchiveDocIfNeeded(doc.docId, doc.status, result.shouldUnarchive);
+    return NextResponse.json({
+      comment: result.comment ?? record,
+      threads: result.thread ? { [result.thread.id]: result.thread } : {},
+      ...(result.suggestionContent ? { suggestionContent: { [suggestionId]: result.suggestionContent } } : {}),
+    });
+  } catch (err) {
+    if (err instanceof OfflineModeError) {
+      return NextResponse.json({ error: "Offline mode — suggestions can't be changed." }, { status: 503 });
+    }
+    const reauth = invalidGrantResponse(err);
+    if (reauth) return reauth;
+    if (err instanceof PostWriteError || writeLanded) {
+      logError(`[API] ${action ?? "reply"} on suggestion ${label} succeeded but re-reading it failed (doc ${doc.docId}):`, err instanceof PostWriteError ? err.cause : err);
+      return NextResponse.json(
+        { error: "Your change was saved, but Docreview couldn't re-read the suggestion. Refresh to see it." },
+        { status: 502 }
+      );
+    }
+    if (isDriveErrorCode(err, 403)) {
+      logWarning(`[API] Docs refused ${action ?? "reply"} on suggestion ${label} (doc ${doc.docId}, code 403)`);
+      const message = action === "accept"
+        ? "You need edit access to accept suggestions on this document."
+        : action === "reject"
+          ? "Only editors or the suggestion's author can reject it."
+          : "You don't have permission to comment on this document.";
+      return NextResponse.json({ error: message }, { status: 403 });
+    }
+    if (isDriveErrorCode(err, 404)) {
+      logWarning(`[API] Suggestion ${label} or its doc is gone (doc ${doc.docId}, code 404)`);
+      return NextResponse.json({ error: "This suggestion no longer exists in the document." }, { status: 404 });
+    }
+    if (isDriveErrorCode(err, 400)) {
+      // e.g. accepting a suggestion that was already accepted or rejected.
+      logWarning(`[API] Docs rejected ${action ?? "reply"} on suggestion ${label} (doc ${doc.docId}, code 400)`);
+      return NextResponse.json(
+        { error: "Google Docs refused the change — the suggestion may already be closed. Refresh to see its current state." },
+        { status: 409 }
+      );
+    }
+    logError(`[API] Failed ${action ?? "reply"} on suggestion ${label} for doc ${doc.docId}:`, err);
+    return NextResponse.json({ error: "Failed to update suggestion" }, { status: 502 });
+  }
 }

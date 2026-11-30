@@ -6,8 +6,11 @@
  *
  * Drive only permits these on entries authored by the signed-in user; anything
  * else returns 403, which is surfaced as a 403 here rather than a generic 502.
- * Suggestions are rejected — the Docs API has no edit/delete for them (see
- * docs/suggestions.md).
+ *
+ * Suggestions go through the Docs API instead (updateCommentPost /
+ * deleteCommentReply), and only for *replies*: a suggestion's head post is the
+ * suggestion itself and can't be edited, and withdrawing a whole suggestion
+ * isn't offered (see docs/suggestions.md).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
@@ -23,10 +26,11 @@ import {
   isDriveErrorCode,
 } from "@/lib/google-drive";
 import { OfflineModeError } from "@/lib/offline";
-import { syncSingleComment, bumpLastCommentActivity } from "@/lib/sync-comments";
+import { syncSingleComment, syncSingleSuggestion, bumpLastCommentActivity, unarchiveDocIfNeeded } from "@/lib/sync-comments";
+import { deleteSuggestionReply, editSuggestionReply, postContentTooLong } from "@/lib/docs-suggestion-threads";
 import { logError, logInfo, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
-import { CommentType } from "@prisma/client";
+import { CommentType, type Doc } from "@prisma/client";
 
 interface EditBody {
   commentId?: string;
@@ -68,12 +72,22 @@ async function resolveTarget(req: NextRequest, docId: string) {
     return { error: NextResponse.json({ error: "Comment not found" }, { status: 404 }) };
   }
   if (record.type === CommentType.SUGGESTION) {
-    return {
-      error: NextResponse.json(
-        { error: "Suggestions can't be edited or deleted from Docreview" },
-        { status: 400 }
-      ),
-    };
+    if (!replyId) {
+      return {
+        error: NextResponse.json(
+          { error: "A suggestion itself can't be edited or deleted from Docreview — only replies to it" },
+          { status: 400 }
+        ),
+      };
+    }
+    if (!record.googleSuggestionId) {
+      return {
+        error: NextResponse.json(
+          { error: "This suggestion isn't linked to the document yet. Refresh and try again." },
+          { status: 409 }
+        ),
+      };
+    }
   }
 
   return {
@@ -102,7 +116,8 @@ function writeErrorResponse(
   action: "edit" | "delete",
   entity: "comment" | "reply",
   docId: string,
-  commentId: string
+  commentId: string,
+  isSuggestion = false,
 ) {
   if (err instanceof PostWriteError) {
     // The document already changed — saying "failed" would invite the user to
@@ -136,6 +151,15 @@ function writeErrorResponse(
       { status: 404 }
     );
   }
+  if (isSuggestion && isDriveErrorCode(err, 400)) {
+    // The Docs API answers 400, not 403, when the post isn't yours (or has an
+    // action attached, like an accept).
+    logWarning(`[API] Docs refused ${action} of suggestion reply ${commentId} on doc ${docId} (code 400)`);
+    return NextResponse.json(
+      { error: "You can only edit or delete your own replies." },
+      { status: 403 }
+    );
+  }
   logError(`[API] Failed to ${action} ${entity} ${commentId} for doc ${docId}:`, err);
   return NextResponse.json({ error: `Failed to ${action} ${entity}` }, { status: 502 });
 }
@@ -157,6 +181,31 @@ async function resyncAfterWrite(
   }
 }
 
+/** Re-syncs a suggestion after a reply edit/delete, in the response shape the
+ *  client expects. A failure here is a PostWriteError: the write landed. */
+async function resyncSuggestionAfterWrite(
+  doc: Doc,
+  suggestionId: string,
+  driveAuth: Awaited<ReturnType<typeof getDriveClient>>,
+  userEmail: string | undefined,
+) {
+  let result;
+  try {
+    result = await syncSingleSuggestion(doc, suggestionId, driveAuth, userEmail);
+  } catch (err) {
+    throw new PostWriteError(err);
+  }
+  if (result.unavailable || !result.comment) {
+    throw new PostWriteError(new Error(`suggestion re-read failed (${result.unavailable ?? "row missing"})`));
+  }
+  await unarchiveDocIfNeeded(doc.docId, doc.status, result.shouldUnarchive);
+  return {
+    comment: result.comment,
+    threads: result.thread ? { [result.thread.id]: result.thread } : {},
+    ...(result.suggestionContent ? { suggestionContent: { [suggestionId]: result.suggestionContent } } : {}),
+  };
+}
+
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ docId: string }> }
@@ -165,11 +214,27 @@ export async function PATCH(
     const { docId } = await params;
     const target = await resolveTarget(req, docId);
     if (target.error) return target.error;
-    const { doc, userId, userEmail, commentId, replyId, body } = target;
+    const { doc, userId, userEmail, record, commentId, replyId, body } = target;
 
     const content = body.content?.trim();
     if (!content) {
       return NextResponse.json({ error: "content required" }, { status: 400 });
+    }
+
+    if (record.type === CommentType.SUGGESTION) {
+      if (postContentTooLong(content)) {
+        return NextResponse.json({ error: "Reply is too long for Google Docs (2048 bytes max)" }, { status: 400 });
+      }
+      try {
+        const driveAuth = await getDriveClient(userId);
+        const suggestionId = record.googleSuggestionId!;
+        await withViewedTimePinned(driveAuth, doc.googleDocId, `edit suggestion reply=${replyId}`, () =>
+          editSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!, content)
+        );
+        return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
+      } catch (err) {
+        return writeErrorResponse(err, "edit", "reply", docId, commentId, true);
+      }
     }
 
     try {
@@ -213,6 +278,19 @@ export async function DELETE(
     const target = await resolveTarget(req, docId);
     if (target.error) return target.error;
     const { doc, userId, userEmail, record, commentId, replyId } = target;
+
+    if (record.type === CommentType.SUGGESTION) {
+      try {
+        const driveAuth = await getDriveClient(userId);
+        const suggestionId = record.googleSuggestionId!;
+        await withViewedTimePinned(driveAuth, doc.googleDocId, `delete suggestion reply=${replyId}`, () =>
+          deleteSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!)
+        );
+        return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
+      } catch (err) {
+        return writeErrorResponse(err, "delete", "reply", docId, commentId, true);
+      }
+    }
 
     try {
       const driveAuth = await getDriveClient(userId);

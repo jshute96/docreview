@@ -464,11 +464,12 @@ describe("fetchDocData suggestion readability", () => {
   });
 
   it("reports 'denied' when suggestions are withheld but the text reads", async () => {
+    const denied = driveError(403, "The caller does not have permission to access the document suggestions");
     documentsGet
       .mockReset()
-      .mockRejectedValueOnce(
-        driveError(403, "The caller does not have permission to access the document suggestions")
-      )
+      // with threads, then without threads — both refused — then text only
+      .mockRejectedValueOnce(denied)
+      .mockRejectedValueOnce(denied)
       .mockResolvedValueOnce(plainDocResponse());
 
     const result = await fetchDocData(auth, "doc1");
@@ -502,5 +503,73 @@ describe("fetchDocData suggestion readability", () => {
     documentsGet.mockReset().mockRejectedValue(err);
 
     await expect(fetchDocData(auth, "doc1")).rejects.toBe(err);
+  });
+});
+
+describe("fetchDocData suggestion threads", () => {
+  const auth = {} as Parameters<typeof fetchDocData>[0];
+
+  function docWithThreads() {
+    return {
+      data: {
+        tabs: [{ documentTab: { body: { content: [
+          { paragraph: { elements: [
+            { textRun: { content: "x", suggestedInsertionIds: ["suggest.open"] } },
+          ] } },
+        ] } } }],
+        suggestions: [
+          {
+            suggestionId: "suggest.open", status: "OPEN", summaryText: "Add: “x”",
+            headPost: { postId: "AAABhead1", author: { displayName: "A", me: true }, createTime: "2026-03-01T10:00:00Z", updateTime: "2026-03-01T11:00:00Z" },
+            replies: [
+              { postId: "doco.r1", author: { displayName: "B" }, content: "@me@example.com look", contentHtml: '@<a href="mailto:me@example.com">me@example.com</a> look', createTime: "2026-03-01T11:00:00Z" },
+            ],
+          },
+          {
+            suggestionId: "suggest.closed", status: "ACCEPTED", summaryText: "Replace: “a” with “b”",
+            headPost: { postId: "AAABhead2", author: { displayName: "B" }, createTime: "2026-02-01T10:00:00Z" },
+            replies: [{ postId: "doco.r2", author: { displayName: "A", me: true }, suggestionAction: "ACCEPT", createTime: "2026-02-02T10:00:00Z" }],
+          },
+        ],
+      },
+    };
+  }
+
+  it("requests the threads and parses them alongside the body", async () => {
+    documentsGet.mockReset().mockResolvedValue(docWithThreads());
+
+    const result = await fetchDocData(auth, "doc1", "Me@Example.com");
+
+    const call = documentsGet.mock.calls[0][0];
+    expect(call.commentsViewMode).toBe("COMMENTS_VIEW_MODE_INCLUDED");
+    expect(call.fields).toContain("suggestions(");
+    expect(result.suggestionThreads).toHaveLength(2);
+    const [open, closed] = result.suggestionThreads!;
+    expect(open.sync).toMatchObject({
+      id: "AAABhead1", suggestionId: "suggest.open", resolved: false,
+      isThreadAuthor: true, replyCount: 1, mentionedMeUnreplied: true,
+    });
+    expect(open.sync.replyMentionedMeFlags).toEqual([true]);
+    expect(open.sync.driveModifiedAt?.toISOString()).toBe("2026-03-01T11:00:00.000Z");
+    expect(closed.sync).toMatchObject({ resolved: true, iResolvedIt: true, lastResolveAction: "accept" });
+    expect(closed.thread.replies[0].action).toBe("accept");
+    // Closed suggestions have no text in the body; the summary fills in.
+    expect(result.suggestionContent["suggest.closed"]).toEqual({ deletedText: "a", insertedText: "b" });
+    expect(result.suggestionContent["suggest.open"].insertedText).toBe("x");
+  });
+
+  it("falls back to the body-only read when the threads are refused", async () => {
+    documentsGet
+      .mockReset()
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
+      .mockResolvedValueOnce(plainDocResponse());
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(documentsGet).toHaveBeenCalledTimes(2);
+    expect(documentsGet.mock.calls[1][0].commentsViewMode).toBeUndefined();
+    expect(result.suggestionThreads).toBeUndefined();
+    expect(result.suggestionsUnavailable).toBeUndefined();
+    expect(result.documentText).toContain("Hello");
   });
 });

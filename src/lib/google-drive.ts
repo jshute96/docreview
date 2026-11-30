@@ -9,6 +9,7 @@ import { logError, logWarning, logInfo } from "@/lib/log";
 import { withProgressLogging } from "./promise-utils";
 import { formatDate } from "./utils";
 import { GoogleMimeType, SUPPORTED_MIME_TYPES } from "@/lib/mime-types";
+import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
 
 export { SUPPORTED_MIME_TYPES };
 
@@ -618,6 +619,12 @@ export interface DocDataResult {
    *  the doc has none. Absent means the empty list is authoritative — callers
    *  may conclude every suggestion they know about has been closed. */
   suggestionsUnavailable?: SuggestionsUnavailable;
+  /** Every suggestion thread in the doc, open and closed, from the Docs API's
+   *  `suggestions[]` (see docs-suggestion-threads.ts). Undefined when the
+   *  threads couldn't be read — the Docs API refused `commentsViewMode` (403)
+   *  and the call was retried without it — so callers fall back to the
+   *  body-only `suggestions` list. An empty array is authoritative. */
+  suggestionThreads?: SuggestionThreadData[];
 }
 
 /**
@@ -670,7 +677,9 @@ function describeTextStyleChange(change: docs_v1.Schema$SuggestedTextStyle): str
  */
 export async function fetchDocData(
   auth: Awaited<ReturnType<typeof getDriveClient>>,
-  googleDocId: string
+  googleDocId: string,
+  /** Needed to detect @-mentions of the user in suggestion thread replies. */
+  userEmail?: string,
 ): Promise<DocDataResult> {
   const docs = createDocs({ version: "v1", auth });
   const t0 = Date.now();
@@ -695,14 +704,46 @@ export async function fetchDocData(
     }
     return parts.join(",");
   }
+  // tabProperties(title) names the tab each suggestion lives in.
   const tabsFields =
-    `tabs(documentTab(body(content(${contentFields(textRunFields, 2)}))))`;
+    `tabs(tabProperties(title),documentTab(body(content(${contentFields(textRunFields, 2)}))))`;
   const tabsFieldsNoSuggestions =
     `tabs(documentTab(body(content(${contentFields(textRunFieldsNoSuggestions, 2)}))))`;
 
   let res;
   let suggestionsUnavailable: SuggestionsUnavailable | undefined;
+  // First try with the suggestion threads (commentsViewMode=INCLUDED). The Docs
+  // API answers 403 when the user can't view comments; that's no reason to lose
+  // the body, so a 403 falls through to the request this function made before
+  // threads existed, which has its own handling for "can't see suggestions
+  // either". Anything else is handled by that same path's error handling.
+  let threadsRequested = false;
   try {
+    res = await withProgressLogging(
+      docs.documents.get({
+        documentId: googleDocId,
+        includeTabsContent: true,
+        suggestionsViewMode: "SUGGESTIONS_INLINE",
+        commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
+        fields: `${tabsFields},${SUGGESTION_THREAD_FIELDS}`,
+      }),
+      `[Docs] documents.get ${googleDocId} (with threads)`
+    );
+    threadsRequested = true;
+  } catch (err) {
+    if (isInvalidGrantError(err)) {
+      logWarning(`[Docs] documents.get ${googleDocId} failed: invalid_grant (${Date.now() - t0}ms)`);
+      throw err;
+    }
+    if (isDriveErrorCode(err, 403)) {
+      logWarning(`[Docs] Suggestion threads unavailable for ${googleDocId} (code 403), retrying without them.`);
+    } else {
+      // Not a refusal: let the legacy request below retry it once and apply
+      // its own transient/permanent classification to whatever happens.
+      logWarning(`[Docs] documents.get ${googleDocId} (with threads) failed (${Date.now() - t0}ms), retrying without threads: ${(err as { message?: string }).message ?? err}`);
+    }
+  }
+  if (!res) try {
     res = await withProgressLogging(
       docs.documents.get({
         documentId: googleDocId,
@@ -778,16 +819,22 @@ export async function fetchDocData(
 
   // Collect all structural elements from all tabs (including nested child tabs).
   // With includeTabsContent: true, document.body is empty — content is in tabs[].
-  const allContent: docs_v1.Schema$StructuralElement[] = [];
+  // Each element remembers its tab's title so suggestions can be labelled with
+  // the tab they're in (shown in the thread panel).
+  const allContent: { el: docs_v1.Schema$StructuralElement; tabTitle?: string }[] = [];
   function collectTabContent(tabs: docs_v1.Schema$Tab[] | undefined): void {
     for (const tab of tabs ?? []) {
+      const tabTitle = tab.tabProperties?.title ?? undefined;
       for (const el of tab.documentTab?.body?.content ?? []) {
-        allContent.push(el);
+        allContent.push({ el, tabTitle });
       }
       if (tab.childTabs) collectTabContent(tab.childTabs);
     }
   }
   collectTabContent(res.data.tabs);
+  // Only worth labelling when there's more than one tab.
+  const multiTab = (res.data.tabs?.length ?? 0) > 1;
+  const suggestionTab: Record<string, string> = {};
 
   const textParts: string[] = [];
   // Track insertion/deletion IDs via sets (for type classification) and accumulate
@@ -805,7 +852,7 @@ export async function fetchDocData(
 
   // Recursively traverse structural elements — paragraphs contain text runs,
   // tables and tableOfContents contain nested structural elements.
-  function traverseElements(elements: docs_v1.Schema$StructuralElement[]): void {
+  function traverseElements(elements: docs_v1.Schema$StructuralElement[], tabTitle: string | undefined): void {
     for (const el of elements) {
       if (el.paragraph) {
         for (const pe of el.paragraph.elements ?? []) {
@@ -813,6 +860,11 @@ export async function fetchDocData(
           if (!run?.content) continue;
           textParts.push(run.content);
           const text = run.content;
+          if (multiTab && tabTitle) {
+            for (const id of [...(run.suggestedInsertionIds ?? []), ...(run.suggestedDeletionIds ?? []), ...Object.keys(run.suggestedTextStyleChanges ?? {})]) {
+              suggestionTab[id] ??= tabTitle;
+            }
+          }
 
           for (const id of run.suggestedInsertionIds ?? []) {
             insertionIds.add(id);
@@ -836,15 +888,15 @@ export async function fetchDocData(
       } else if (el.table) {
         for (const row of el.table.tableRows ?? []) {
           for (const cell of row.tableCells ?? []) {
-            traverseElements(cell.content ?? []);
+            traverseElements(cell.content ?? [], tabTitle);
           }
         }
       } else if (el.tableOfContents) {
-        traverseElements(el.tableOfContents.content ?? []);
+        traverseElements(el.tableOfContents.content ?? [], tabTitle);
       }
     }
   }
-  traverseElements(allContent);
+  for (const { el, tabTitle } of allContent) traverseElements([el], tabTitle);
 
   // Trim trailing newlines from anchor text (same as insertions/deletions)
   for (const id in styleAnchorText) styleAnchorText[id] = styleAnchorText[id].replace(/\n$/, "");
@@ -907,8 +959,26 @@ export async function fetchDocData(
     allIds.add(id);
   }
 
-  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars, ${allIds.size} suggestions) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
-  return { documentText, suggestionContent, suggestions, ...(suggestionsUnavailable ? { suggestionsUnavailable } : {}) };
+  // Suggestion threads (open and closed). Closed suggestions have no text left
+  // in the body, so their display content comes from Google's summary.
+  let suggestionThreads: SuggestionThreadData[] | undefined;
+  if (threadsRequested) {
+    const emailLower = userEmail?.toLowerCase();
+    suggestionThreads = [];
+    for (const raw of res.data.suggestions ?? []) {
+      const parsed = parseSuggestionThread(raw, emailLower, raw.suggestionId ? suggestionTab[raw.suggestionId] : undefined);
+      if (!parsed) continue;
+      suggestionThreads.push(parsed);
+      suggestionContent[parsed.sync.suggestionId] ??= parsed.summaryContent;
+    }
+  }
+
+  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars, ${allIds.size} inline suggestions${suggestionThreads ? `, ${suggestionThreads.length} threads` : ", no threads"}) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
+  return {
+    documentText, suggestionContent, suggestions,
+    ...(suggestionsUnavailable ? { suggestionsUnavailable } : {}),
+    ...(suggestionThreads ? { suggestionThreads } : {}),
+  };
 }
 
 // A single reply within a comment thread (not the initial comment).

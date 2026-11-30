@@ -117,7 +117,7 @@ export async function POST(
           return null;
         }),
         (mimeType === GoogleMimeType.Doc
-          ? fetchDocData(driveAuth, doc.googleDocId).catch((err) => {
+          ? fetchDocData(driveAuth, doc.googleDocId, userEmail).catch((err) => {
               // An expired token was already logged by fetchDocData (the raw
               // gaxios error would include the refresh token).
               if (!isInvalidGrantError(err)) logWarning("[Refresh] fetchDocData failed:", err);
@@ -151,6 +151,7 @@ export async function POST(
           ...(docDataResult
             ? {
                 suggestions: docDataResult.suggestions,
+                ...(docDataResult.suggestionThreads ? { suggestionThreads: docDataResult.suggestionThreads } : {}),
                 ...(docDataResult.suggestionsUnavailable
                   ? { suggestionsUnavailable: docDataResult.suggestionsUnavailable }
                   : {}),
@@ -172,6 +173,12 @@ export async function POST(
       if (commentResult?.threads) {
         threadMap = {};
         for (const t of commentResult.threads) threadMap[t.id] = t;
+      }
+      // Suggestion threads are keyed by suggest.xxx, so they never collide
+      // with comment (disco) keys.
+      if (docDataResult?.suggestionThreads) {
+        threadMap ??= {};
+        for (const t of docDataResult.suggestionThreads) threadMap[t.thread.id] = t.thread;
       }
       if (docDataResult) {
         uiContent = { suggestions: docDataResult.suggestionContent, documentText: docDataResult.documentText };
