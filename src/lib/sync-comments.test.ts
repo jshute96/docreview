@@ -1635,6 +1635,31 @@ describe("syncComments suggestion threads", () => {
     expect(result.shouldUnarchive).toBe(false);
   });
 
+  it("overwrites a Gmail-inserted row's notification data with the thread's", async () => {
+    // Gmail arrived first: disco ID only, the notification's label and minute-precision time.
+    setup([thread({
+      replyCount: 2, replySlotCount: 2, replyDeleted: [false, false],
+      replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false],
+      driveCreatedAt: new Date("2026-03-01T10:00:12.345Z"),
+      driveModifiedAt: new Date("2026-03-01T11:30:45.678Z"),
+    })], [suggestionRow({
+      googleSuggestionId: null, googleCommentId: "AAABdisco1", suggestionType: "OTHER",
+      driveCreatedAt: new Date("2026-03-01T10:00:00Z"), driveModifiedAt: new Date("2026-03-01T10:00:00Z"),
+      replyCount: 1, replySlotCount: 1,
+    })]);
+
+    await syncComments(makeDoc(), driveAuth);
+
+    expect(updateData("sr1")).toMatchObject({
+      googleSuggestionId: "suggest.s1",
+      suggestionType: "INSERT", // from the doc body, not the notification's label
+      driveCreatedAt: new Date("2026-03-01T10:00:12.345Z"),
+      driveModifiedAt: new Date("2026-03-01T11:30:45.678Z"),
+      replyCount: 2,
+      replySlotCount: 2,
+    });
+  });
+
   it("merges a suggestion-ID row and a disco-ID row for the same suggestion", async () => {
     setup([thread()], [
       suggestionRow({ commentId: "sidRow", isStarred: true }),
