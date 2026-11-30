@@ -93,8 +93,21 @@ Google API: Drive.
 POST. Full refresh of one doc — fetches metadata, comments, suggestions, and
 document text in parallel. Returns everything the client needs to update both
 the comment list and expanded thread panels without additional fetches.
+`threads` includes the Docs API suggestion threads (keyed by `suggest.xxx`)
+alongside the Drive comment threads (keyed by disco ID).
 
 Google API: Drive, Docs.
+
+### `/api/docs/[docId]/content` — Document text and suggestion content
+
+GET. One `documents.get` (see `fetchDocData`) returning
+`{ suggestions, suggestionThreads?, documentText? }`: `suggestions` is display
+content (old/new text, description) keyed by `suggest.xxx`, and
+`suggestionThreads` the Docs API suggestion threads as `Record<suggest.xxx,
+CommentThread>` — absent when the Docs API wouldn't return threads for this
+user. Slides return text only (via Drive export).
+
+Google API: Docs (Drive for Slides).
 
 ### `/api/docs/[docId]/viewed-time` — Update viewed time
 
@@ -138,12 +151,16 @@ No Google API (Prisma only).
 
 | Method | Purpose | Google API? |
 |--------|---------|-------------|
-| GET | Fetch threads from Drive | Yes (Drive) |
+| GET | Fetch threads from Drive (or one suggestion thread from Docs) | Yes (Drive or Docs) |
 | POST | Refresh single thread with DB sync (`?commentId=X`) | Yes (Drive or Docs) |
 
 GET modes:
-- No params: fetches all threads + `viewedByMeTime` (page load, cross-tab)
-- `?commentId=X`: fetches one thread
+- No params: fetches all comment threads + `viewedByMeTime` (page load, cross-tab).
+  Suggestion threads aren't included — they come from `/content` and `/refresh`.
+- `?commentId=X`: fetches one thread. When X is a suggestion row's `suggest.xxx` or
+  disco ID, the thread comes from the Docs API (one `documents.get`) and the response
+  also carries its `suggestionContent`; `forbidden: true` when the Docs API won't
+  return suggestion threads.
 - `?commentId=X&checkOnly=true`: returns just `modifiedTime` (staleness check)
 
 All responses return threads as `Record<id, CommentThread>`.
@@ -190,11 +207,29 @@ Returns `{ comment, threads }`, or a 403 if comment access was revoked — an em
 comment means it was deleted and removes the DB row; a 403 leaves the row alone
 (it says nothing about whether the comment still exists).
 
+For a suggestion, POST runs `syncSingleSuggestion` (one `documents.get`, then the
+ordinary suggestion-thread sync over every suggestion in the doc) and returns
+`{ comment, threads, suggestionContent? }`; a 403 (502 for a transient failure)
+when the Docs API won't return suggestion threads, for the same reason as above.
+
 ### `/api/docs/[docId]/threads/reply` — Reply to thread
 
-POST `{ commentId, content?, resolve? }`. Posts a reply, optionally resolving
-or reopening the thread. Pins `viewedByMeTime` before and after to prevent
-Drive from auto-marking the doc as viewed.
+POST `{ commentId, content?, resolve?, suggestionAction? }`. Posts a reply,
+optionally resolving or reopening the thread. Pins `viewedByMeTime` before and
+after to prevent Drive from auto-marking the doc as viewed.
+
+**Suggestions** go through the Docs API's `batchUpdate` instead: `content`
+becomes an `addCommentReply`, and `suggestionAction: "accept" | "reject"` an
+`acceptSuggestion` / `rejectSuggestion` — both in one `batchUpdate`, reply first,
+so "reply and accept" lands as a unit. `resolve` is a 400 for a suggestion, and
+`suggestionAction` a 400 for a comment. The row must have its `suggest.xxx` ID
+(409 asking for a refresh otherwise). Content over the Docs API's 2048-byte post
+limit is a 400. Errors: 403 with an action-specific message (accept needs edit
+access; reject needs edit access or authorship); 404 when the suggestion is gone;
+a Docs 400 (e.g. the suggestion was already accepted or rejected) becomes a 409.
+The same write-landed contract applies. Returns
+`{ comment, threads, suggestionContent? }` after `syncSingleSuggestion`, and
+auto-unarchives the parent doc when that sync says so.
 
 As with the edit route, a Drive 403 returns a 403 ("You don't have permission to
 comment on this document.") and a 404 a 404, rather than a generic 502. Once the
@@ -203,7 +238,7 @@ the thread) is reported as a failure — those return a 502 saying the reply was
 posted but couldn't be re-read, so the user doesn't post it twice. Offline mode
 returns 503. The client shows the route's message, falling back to a generic one.
 
-Google API: Drive.
+Google API: Drive (Docs for suggestions).
 
 ### `/api/docs/[docId]/threads/edit` — Edit or delete a comment
 
@@ -220,10 +255,15 @@ Editing and deleting a reply re-sync the thread and return `{ comment, threads }
 Deleting the whole thread deletes the `Comment` record and returns
 `{ deleted: true }`.
 
-Suggestions are rejected with a 400 — the Docs API has no edit or delete for
-them (see `docs/suggestions.md`).
+For suggestions, only *replies* can be edited or deleted, through the Docs
+API's `updateCommentPost` / `deleteCommentReply`; omitting `replyId` (the
+suggestion itself) is a 400, and a row without its `suggest.xxx` ID is a 409.
+The Docs API answers 400 rather than 403 for a post that isn't yours, so that
+maps to the same 403 ownership message. Both re-sync with
+`syncSingleSuggestion` and return `{ comment, threads, suggestionContent? }`
+(see `docs/suggestions.md`).
 
-Google API: Drive.
+Google API: Drive (Docs for suggestions).
 
 ### `/api/docs/[docId]/extension-suggestions` — Extension suggestion merge
 
@@ -257,8 +297,9 @@ Google API: Drive, Docs.
 | `PATCH /comments` | doc-detail bulk actions | No | Bulk-updates status/isRead for multiple comments in DB |
 | `PATCH /comments/[id]` | comment-row (archive, star, read) | No | Updates one comment in DB — cheapest path for local-only changes |
 | `GET /threads` | doc-detail page load, cross-tab handler | Yes (Drive) | Fetches all threads as Record + `viewedByMeTime` |
-| `GET /threads?commentId=X` | comment-row expand, cross-tab (targeted) | Yes (Drive) | Fetches one thread as Record |
-| `POST /threads?commentId=X` | comment-row Refresh button | Yes (Drive) | Syncs single thread to DB, returns updated comment + thread |
+| `GET /threads?commentId=X` | comment-row expand, cross-tab (targeted) | Yes (Drive; Docs for suggestions) | Fetches one thread as Record |
+| `POST /threads?commentId=X` | comment-row Refresh button | Yes (Drive; Docs for suggestions) | Syncs single thread to DB, returns updated comment + thread |
+| `GET /content` | doc-detail page load, suggestion cross-tab events | Yes (Docs) | Suggestion display content + suggestion threads + doc text |
 | `GET /threads?checkOnly=true` | comment-row background check | Yes (Drive) | Lightweight — just checks `modifiedTime` |
 
 ## Labels

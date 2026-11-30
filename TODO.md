@@ -11,7 +11,6 @@ P1:
   * requesting your review
 * Rewrite help text content.  It's AI generated excepted the Getting Started page.
 * cache comments in the local DB
-* cache suggestion thread contents from gmail in the local DB
 
 Easy:
 * scroll bars for lots of docs
@@ -31,7 +30,6 @@ Easy:
   * show pending permission requests somehow
 
 * chrome extension
-  * accept or reject suggestions by sending clicks to buttons in docs (there's no API for this)
   * maybe: inline/popup docreview status - labels, etc.
   * cosmetic: icon placement in title is glitchy while the page is loading and things move around
   * cosmetic: in drive, omit docreview links for files of unsupported types
@@ -57,11 +55,12 @@ Easy:
 
 ## gaps
 * no way to get suggestions cheaply or incrementally
-  * we have to read doc contents and extract all the inlined suggestions
+  * every sync reads the whole doc: body (for the text diff) plus all suggestion threads
 * we can't get comments incrementally.  we always scan all of them.
-* for suggestions, there's minimal API support.
-  * we can't see the replies, author, accept/reject state, etc.
-  * we can't accept or remove via API
+* suggestions: the Docs API now has threads, replies, authors, status, accept/reject (see docs/suggestions.md). Remaining:
+  * the suggestion itself (head post) can't be edited; withdrawing one (deleteSuggestion) isn't offered
+  * not yet verified: deleted replies as `deleted` placeholders, suggestions in headers/footers/footnotes, commenter/viewer behavior
+  * the extension is still the only source for "original content deleted" on suggestions
 * for comments, the API can't tell us if they're attached to deleted text
   * the extension detects this from the doc's "Original content deleted" marker,
     but there's no way to know from the API alone
@@ -73,6 +72,7 @@ Easy:
 * *the quoted text we display for comments is always a snapshot from creation time*
 * other locales / languages - some parsing code for emails, times and dates, etc, won't work right
 * we match suggestions across drive/gmail/extension by hash on old/new text, but text is empty for format and spacing changes, so they'll have collisions
+  * now only a fallback: the Docs API thread sync gives every suggestion its disco ID, so Gmail and the extension join by ID
 
 ## consider later
 * we fetch all comments with full reply text when opening the comments page
@@ -81,7 +81,6 @@ Easy:
 * add a screen for labeling new docs that appeared during a refresh?
 * check and refine rules for detecting hasNewActivity on comment threads - reply count, change timestamp, etc.
 * embedded pgvector index for semantic search on docs, titles, comments
-* gmail notificaitons include a reply-to for adding replies to a suggestion by email. we could use that to allow adding replies (but not accept/reject).
 * tabbed docs - capture and show which tab comments are on, allow filter by tab, etc. (Available via extension only, not in drive API)
 * fix prisma-obscure so it's aware of tables, not just column names, and doesn't get confused
 * for non-Gmail users - fetch email notifications from other email, maybe by IMAP
@@ -90,15 +89,17 @@ Easy:
 * rename a label
 * help for URLs: where to reference /add?doc=ID, etc.
 * when the extension checks for redirect links, it briefly opens a tab to try loading the page.  There are alternative ways, but complicated and with caveats.
-* assembling suggestion text from docs content is complex with multi-fragment overlapping suggestions, and causes some bugs or caveats, including matching to gmail by content hash.
+* assembling suggestion text from docs content is complex with multi-fragment overlapping suggestions, and causes some bugs or caveats. Matching to gmail no longer depends on it (disco IDs); consider using the thread `summaryText` for display.
+* the Docs API's `comments[]` / `commentAnchors` (same documents.get call) could replace Drive comments.list and give current anchor ranges / orphan detection for comments
 
 ## wishlish for google APIs
-* suggestions don't work in APIs at all
-  * should be able to fetch them like comments, see replies, etc.
-  * should be able to reject and accept
-  * should use same AAAB... IDs as comments, not suggest... that gets embedded in docs
-  * should be able to link to a suggestion location with ?disco=ID links
-  * should see formatting suggestions somehow, but they aren't visible anywhere
+* suggestions — mostly done as of the Docs API suggestion threads (documents.get commentsViewMode, batchUpdate accept/reject/reply)
+  * ~~should be able to fetch them like comments, see replies, etc.~~ done
+  * ~~should be able to reject and accept~~ done
+  * ~~should use same AAAB... IDs as comments~~ done: headPost.postId is the disco ID
+  * ~~should be able to link to a suggestion location with ?disco=ID links~~ done
+  * ~~should see formatting suggestions somehow~~ done: summaryText ("Format: bold, font")
+  * should be able to read changes incrementally, or one suggestion at a time
 * comments
   * should be able to get current doc text (it only gives the original text)
   * should give current anchor location or unanchored state (it only has original location)

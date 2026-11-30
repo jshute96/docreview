@@ -15,31 +15,117 @@ Docreview tracks both. This document covers how suggestions work and how they ar
 
 ---
 
-## Why Drive API Is Not Used for Suggestions
+## Suggestion Threads (Docs API)
 
-`comments.list` (Drive API) exposes some suggestions as comment threads, but it is
-unreliable: in testing, a document with 4 pending suggestions (confirmed by Docs API)
-returned only 1 via `comments.list`. The others were invisible. The exact rule is
-undocumented.
+Since late 2026 the Docs API exposes suggestions the way Drive exposes comments.
+`documents.get` with `commentsViewMode=COMMENTS_VIEW_MODE_INCLUDED` (which requires
+`suggestionsViewMode=SUGGESTIONS_INLINE` and tab content, both of which we already send)
+returns a doc-wide `suggestions[]` list of `SuggestionThread`s:
 
-Additionally, the `anchor` field that Drive uses to mark suggestion threads comes in two
-formats:
+| Field | Meaning |
+|-------|---------|
+| `suggestionId` | `suggest.xxx` — the same ID inline in the body's `suggestedInsertionIds` etc. |
+| `status` | `OPEN`, `ACCEPTED` or `REJECTED` |
+| `summaryText` / `summaryHtml` | Google's summary: `Add: “x”`, `Delete: “x”`, `Replace: “a” with “b”`, `Format: bold, font`, ... |
+| `headPost` | The suggestion itself. `postId` is the **disco ID** (`AAAB…`/`doco.…`); no `content` |
+| `replies[]` | Posts after the head, including the accept/reject post (`suggestionAction: ACCEPT/REJECT`) |
 
-- **JSON format**: `{"r":"head","a":[{"ct":"sgst","si":"suggest.xxxxx"}]}`
-- **Plain string**: `kix.ms71xr5lj8t`
+Each `Post` has `postId`, `author { displayName, me, user }`, `content`, `contentHtml`,
+`createTime`, `updateTime`, `deleted` and `suggestionAction`. The same response also carries
+`comments[]` (Drive comment threads in the same shape) and per-tab `commentAnchors`; Docreview
+doesn't use those yet.
 
-The plain `kix.xxx` format cannot be used to identify suggestions because regular comments
-in older Google Docs use the same anchor style. The JSON format is unambiguous but only
-appears in newer docs, and Drive still doesn't surface all suggestions that way.
+`fetchDocData` requests `suggestions(...)` alongside the body fields and parses each thread
+with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
 
-Because of these reliability problems, **Docreview does not use Drive API to detect or
-store suggestions**. All suggestion data comes from the Docs API.
+- a **sync record** shaped like a `DriveComment` (`id` = disco ID), so suggestion sync can
+  reuse the comment helpers for read tracking: resolved, `isThreadAuthor`, `isReplyAuthor`,
+  `iResolvedIt`, `isRead`, `mentionedMeUnreplied`, timestamps, live/slot reply counts and the
+  slot-indexed per-reply flags;
+- a **display thread** (`CommentThread`, `id` = `suggest.xxx`) for the panel, with reply post
+  IDs so replies can be edited and deleted, `action: "accept" | "reject"` on the closing post,
+  and the suggestion's tab name when the doc has several tabs;
+- **display content** parsed from `summaryText`, used when the body has no text for the
+  suggestion (accepted and rejected ones) — open suggestions keep the body-derived content.
 
----
+**Observed behavior** (checked against a real doc with `scripts/probe-suggestion-threads.ts`):
 
-## Sync Approach (Docs API)
+- `headPost.postId` is the disco ID — `?disco=<postId>` scrolls to the suggestion.
+- Closed suggestions stay in the list (accepted/rejected months earlier were still there), and
+  the closing post records who accepted/rejected and when.
+- Every inline `suggest.*` ID had a thread with the same `suggestionId`, one-to-one.
+- Posts created recently get `doco.…` IDs; older ones `AAAB…`; both appear in one thread.
+- The head post's `updateTime` moves with each new post in the thread, so it is effectively
+  "last activity". Docreview takes the max over all post times anyway.
+- `author.me` is `true` for the signed-in user and **absent** (not `false`) for others.
+- @-mentions are `mailto:` links in `contentHtml` (and `@email` in `content`).
+- `addCommentReply` / `acceptSuggestion` / `rejectSuggestion` show up in an immediate re-read.
 
-Every Refresh calls `fetchDocData`, which calls `documents.get` with
+**Not yet verified:** that deleted replies come back as `deleted: true` placeholders (the
+reference says so; the parser handles them like Drive tombstones), that suggestions in
+headers/footers/footnotes are in the list, and how a commenter (vs editor) or viewer is
+treated. A 403 on the threaded request falls back to the body-only sync below.
+
+## Sync Approach
+
+`syncComments` uses `syncSuggestionThreads` whenever `fetchDocData` returned threads, and the
+body-only `syncDocsSuggestions` only as a fallback.
+
+### Thread sync (normal path)
+
+For each thread:
+
+1. **Match** the row by `googleSuggestionId`, then by `googleCommentId` (disco ID), then — for
+   the rare row with neither ID (a Gmail notification whose link had no usable disco ID) — by a
+   unique content-hash match.
+2. **Merge** if both lookups found *different* rows (a body-only row with the suggestion ID and
+   a Gmail/extension row with the disco ID): the suggestion-ID row is deleted and its ID moved
+   onto the disco-ID row, which came from a live source and carries the user's read state.
+   A star on either survives.
+3. **Create** a missing row with both IDs, the thread's timestamps, authorship, mentions and
+   counts. Status and read state follow the comment rules (`computeInitialInboxStatus`,
+   `initialReadSlotCount`), and an Inbox row the user hasn't read unarchives the doc. One
+   exception: a suggestion that **closed before the doc's last full sync** is history the old
+   sync simply couldn't see; it is filed as read and Archived without unarchiving anything.
+4. **Update** an existing row. Activity is new *live* reply slots or a change in resolved
+   state (not timestamps — the extension and Gmail write minute-precision times, so comparing
+   them would flap). Status uses `computeSuggestionStatusUpdate` and doc unarchive
+   `suggestionShouldUnarchive` (`src/lib/suggestion-status.ts`, shared with the extension
+   merge); the read boundary uses `nextReadSlotCount`, exactly as for comments.
+   - **Quiet baseline on first link.** A row without a disco ID has never been linked to a
+     thread — it came from the body-only sync, which knew nothing of replies, so its counts
+     are zeros rather than an earlier view of the thread. Diffing against them would report
+     the whole history as new. The first link instead fills in the metadata, marks the
+     thread read, and changes status only as the body-only sync would have (an Inbox row
+     that has closed moves to Archived). This is what keeps the rollout from flooding
+     Inboxes with old replies and old accepts.
+5. **Close** rows whose suggestion is missing from the list. With every open and closed
+   suggestion in the list, absence means the suggestion no longer exists (its author withdrew
+   it). Rows with a `suggest.xxx` ID close on any sync; rows with only a disco ID only on a
+   full sync, because hint-driven syncs run right after the user acted in the doc, where a
+   lagging read could omit a suggestion created moments ago.
+
+The suggestion type comes from the body classification when the suggestion is open (it
+detects formatting changes rendered as delete+insert of identical text) and from the summary
+label otherwise. The content hash is computed from body text when there is some and left
+as-is otherwise; for thread-linked rows it only matters to Gmail's fallback matching, which
+now matches by disco ID first anyway.
+
+### Single-suggestion sync
+
+There is no per-suggestion read, so `syncSingleSuggestion(doc, key)` reads the whole doc once
+and runs the thread sync over all of it as a partial sync (no disco-only closing, no sync
+timestamp), then returns the requested row, its display thread and content. It backs the
+per-suggestion Refresh, the thread GET/POST for suggestions, and the re-read after every
+suggestion write. No freshness retry is needed: re-reads straight after writes have
+always included them.
+
+### Body-only fallback
+
+When the Docs API won't return suggestion threads (it answers the `commentsViewMode`
+request with a 403 — the user can't view comments), `fetchDocData` retries without
+`commentsViewMode` and `syncComments` falls back to `syncDocsSuggestions`, the sync
+Docreview used before threads existed. It reads `documents.get` with
 `suggestionsViewMode: "SUGGESTIONS_INLINE"` and `includeTabsContent: true`, then
 recursively walks the structural elements of every tab (including nested child tabs,
 tables, and table-of-contents blocks) to collect all pending suggestion IDs (`suggest.xxx`). Each is upserted into the Comment table:
@@ -74,16 +160,72 @@ fine, so it isn't a failed doc, and counting it as one would let a set of view-o
 zero out the success count and block the Drive changes-token update (see
 [`refresh.md` § Systemic Failure Protection](./refresh.md#systemic-failure-protection-allfailed)).
 
+## Writes (Docs API batchUpdate)
+
+`src/lib/docs-suggestion-threads.ts`:
+
+| Action | Request | Who may |
+|--------|---------|---------|
+| Reply | `addCommentReply { suggestionId, post: { content } }` | Anyone who can comment |
+| Accept | `acceptSuggestion { suggestionId }` | Editors (403 otherwise) |
+| Reject | `rejectSuggestion { suggestionId }` | Editors or the suggestion's author |
+| Edit a reply | `updateCommentPost { suggestionId, postId, content }` | The reply's author; not the head post |
+| Delete a reply | `deleteCommentReply { suggestionId, postId }` | The reply's author; not a post with an action |
+
+`writeSuggestion` sends a reply and an accept/reject in **one** `batchUpdate`, reply first,
+so "reply and accept" lands as a unit and the reply sits above the accept post, as the Docs
+UI orders them. The response's `suggestionResponses` lists the accepted/rejected IDs.
+
+All of these accept the `drive` OAuth scope the app already requests, so no re-consent was
+needed. Post content is capped at 2048 UTF-8 bytes; the routes check before calling. Like
+comment writes, they run inside `withViewedTimePinned`. The Docs API returns **400** (not 403)
+when you edit or delete a post that isn't yours, or act on a suggestion that's already closed;
+the routes map those to 403 and 409 respectively. `deleteSuggestion` (withdraw your own
+suggestion) exists but isn't offered.
+
+Routes: `POST /threads/reply` (`content`, `suggestionAction`), `PATCH`/`DELETE /threads/edit`
+(replies only) — see `docs/api-routes.md`. The UI offers Reply, Accept, Reject and
+Reply & Archive on an open suggestion, Reply and Reply & Archive on a closed one, and the
+edit/delete menu on the user's own replies.
+
+---
+
+## Why Drive API Is Not Used for Suggestions
+
+`comments.list` (Drive API) exposes some suggestions as comment threads, but it is
+unreliable: in testing, a document with 4 pending suggestions (confirmed by Docs API)
+returned only 1 via `comments.list`. The others were invisible. The exact rule is
+undocumented.
+
+Additionally, the `anchor` field that Drive uses to mark suggestion threads comes in two
+formats:
+
+- **JSON format**: `{"r":"head","a":[{"ct":"sgst","si":"suggest.xxxxx"}]}`
+- **Plain string**: `kix.ms71xr5lj8t`
+
+The plain `kix.xxx` format cannot be used to identify suggestions because regular comments
+in older Google Docs use the same anchor style. The JSON format is unambiguous but only
+appears in newer docs, and Drive still doesn't surface all suggestions that way.
+
+Because of these reliability problems, **Docreview does not use Drive API to detect or
+store suggestions**. All suggestion data comes from the Docs API — which, since its suggestion
+threads arrived, also covers what Drive's comment endpoints were missing.
+
 ---
 
 ## ID Split: googleSuggestionId vs googleCommentId
 
 Suggestions are stored with two separate ID fields:
 
-- **`googleSuggestionId`** — the Docs API ID (`suggest.xxx`), always set for suggestions.
-  Used for Docs API lookups and as the key for suggestion content maps.
-- **`googleCommentId`** — the Drive comment / discussion ID (`AAAB0xxx` or `doco.xxx`), set when available (e.g.,
-  from Gmail notification or extension merge). Used for `?disco=` deep links.
+- **`googleSuggestionId`** — the Docs API ID (`suggest.xxx`). Used for every Docs API read
+  and write and as the key for suggestion content and thread maps.
+- **`googleCommentId`** — the disco ID (`AAAB0xxx` or `doco.xxx`): the thread's
+  `headPost.postId`. Used for `?disco=` deep links and to join with Gmail notifications and
+  the extension.
+
+The thread sync sets both on every suggestion it sees. A row can still have just one: a
+disco-only row that Gmail or the extension created before the next sync, or a
+suggestion-ID-only row from the body-only fallback.
 
 Comments use only `googleCommentId` (Drive comment ID). Both fields have unique indexes
 with `docId`. PostgreSQL treats NULLs as distinct in unique constraints, so NULL values
@@ -91,8 +233,12 @@ in either field don't conflict.
 
 ## Cross-Source Merge (Docs API + Gmail)
 
-Suggestion data comes from two sources with different strengths. A content hash
-(`suggestionContentHash`) enables matching across them.
+With thread data, the Docs API row carries the disco ID, so Gmail notifications and extension
+scrapes find it by `googleCommentId` directly. The content-hash machinery below is now the
+fallback: it pairs rows from sources that arrived before the thread sync linked them, and
+rows on docs in the body-only fallback.
+
+A content hash (`suggestionContentHash`) enables matching across sources.
 
 **Observed source behavior.** Each source exposes suggestion/comment text
 differently, and the normalizer rules below are driven by these observations:
@@ -125,6 +271,9 @@ stripped before storage.
 
 
 ### Column sources and merge rules
+
+*"Docs API" in this table is the body-only fallback; with threads, the Docs API supplies
+every column (see [Thread sync](#thread-sync-normal-path)).*
 
 | Column | Docs API (Drive sync) | Gmail notification | Merge rule |
 |--------|----------------------|-------------------|------------|
@@ -211,6 +360,10 @@ initially created separate records for the same suggestion.
 a new record. This may create duplicates for the same suggestion — see below.
 
 ### Resolution and cleanup
+
+*This describes the body-only fallback. The thread sync reads accepted/rejected status
+directly and closes a missing row only because the suggestion no longer exists — see
+[Thread sync](#thread-sync-normal-path).*
 
 When the Docs API is scanned, only pending (unresolved) suggestions appear in the document
 body. After upserting live suggestions, any suggestion row **with a `googleSuggestionId`**
@@ -309,18 +462,30 @@ empty-live-set rule clears it.
 
 When the Chrome extension is installed and a Google Docs tab is open for the document,
 the comments page can fetch suggestion data directly from the DOM via `getSuggestions()`.
-This provides richer data than either the Docs API or Gmail:
 
-| Data | Docs API | Gmail | Extension |
-|------|----------|-------|-----------|
-| Suggestion type + text | Yes | Yes | Yes |
-| Author name | No | No | Yes |
-| isMine flag | No | No | Yes |
-| Status (open/accepted/rejected) | Pending only | No | Yes |
-| Reply threads with content | No | Count only | Yes (with HTML) |
-| Timestamps | Approximate | Minute precision | Relative from DOM |
-| Tab name | No | No | Yes |
-| Disco ID (for navigation) | No | Yes | Yes |
+**Rows linked to both IDs belong to the Docs API.** `mergeExtensionSuggestions` leaves any row
+that already has both a disco ID and a `suggest.xxx` ID alone: the thread sync reads the
+same thread with exact timestamps, tombstones and post IDs, and writing the scraped copy
+over it would flap timestamps (the DOM only has minute-precision relative times) and could
+disagree on counts. The extension still creates rows for suggestions the Docs API hasn't
+linked yet and enriches disco-only rows, and its thread data is still shown for those. On the
+page, Docs API threads (keyed by `suggest.xxx`) take precedence over extension threads (keyed
+by disco ID); the extension's `tabName` / `originalContentDeleted` are laid over the Docs
+thread when it lacks them.
+
+Before suggestion threads existed, the table below was the reason to use the extension:
+
+| Data | Docs API (threads) | Docs API (body only) | Gmail | Extension |
+|------|----------|----------|-------|-----------|
+| Suggestion type + text | Yes (+ summary) | Yes | Yes | Yes |
+| Author name | Yes | No | No | Yes |
+| isMine flag | Yes (`author.me`) | No | No | Yes |
+| Status (open/accepted/rejected) | Yes | Pending only | No | Yes |
+| Reply threads with content | Yes (with HTML, post IDs, deleted flags) | No | Count only | Yes (with HTML) |
+| Timestamps | Exact | Approximate | Minute precision | Relative from DOM |
+| Tab name | Yes (multi-tab docs) | No | No | Yes |
+| Disco ID (for navigation) | Yes | No | Yes | Yes |
+| Orphaned ("original content deleted") | No | No | No | Yes |
 
 **Display flow:** On the comments page, after pinging the extension, `fetchExtensionCommentsAndSuggestions()`
 calls `getCommentsAndSuggestionsFromDoc(docId)` via the bridge. This makes a single call to
@@ -362,10 +527,12 @@ timestamps are formatted the same way as Drive-sourced ones. Unparseable strings
 format the parser doesn't recognize, which would otherwise land in year 2001) are shown
 verbatim in the thread panel; the created/modified columns show a dash for them.
 
-**Per-suggestion refresh:** The expanded suggestion panel has a Refresh button that
-re-scrapes a single suggestion by disco ID from the doc tab via `getSuggestionFromDoc()`.
-The button is disabled (greyed out with tooltip) when the suggestion has no disco ID or
-the extension isn't available. On success, the thread and suggestion content update locally
+**Per-suggestion refresh:** The expanded suggestion panel has a Refresh button. For a
+suggestion with a `suggest.xxx` ID it re-syncs through the Docs API (`POST /threads`, which
+runs `syncSingleSuggestion`), with no extension needed. For a row only Gmail or the extension
+has seen, it re-scrapes the suggestion by disco ID from the doc tab via
+`getSuggestionFromDoc()`, and is disabled (greyed out with tooltip) when the row has no disco
+ID or the extension isn't available. On success, the thread and suggestion content update locally
 for immediate display, and the suggestion is pushed to the server for DB merge via
 `mergeExtensionSuggestions()` (same endpoint as the page-level extension sync).
 
@@ -403,9 +570,9 @@ Extension suggestions are not persisted — they exist only for the current page
 Google Docs supports `?disco={id}` to open the doc and jump directly to a comment or
 suggestion thread. The ID must be a Drive comment ID (`AAAB0xxx`, or the newer `doco.<base64url>` format).
 
-When a suggestion has `googleCommentId` set (from Gmail notification merge), the Open
-button uses `?disco=` to jump directly to it. When only `googleSuggestionId` is available,
-the doc opens without `?disco=` — the user must scroll to find the suggestion.
+Every suggestion the thread sync has seen has `googleCommentId` (the thread's
+`headPost.postId`), and the Open button uses `?disco=` to jump directly to it. Only a row
+from the body-only fallback, with just `googleSuggestionId`, opens the doc without `?disco=`.
 
 Clicking a row always opens the doc using `window.open` with a named window
 (`"docreview-comment-window"`) so repeated clicks reuse the same tab.
@@ -414,44 +581,29 @@ Clicking a row always opens the doc using `window.open` with a named window
 
 ## Limitations
 
-### No editing, deleting, accepting, or rejecting
+### What still can't be done
 
-The Docs API offers only `documents.get` and `documents.batchUpdate`, and `batchUpdate`
-always writes direct edits — there is no operation to accept, reject, edit, or delete a
-suggestion, and no way to write one either. Drive's comment endpoints can't stand in,
-since they don't reliably surface suggestion threads (see above). So Docreview's
-edit/delete menu is offered on comments only, and `/api/docs/[docId]/threads/edit`
-rejects suggestion records with a 400.
+- **The suggestion itself can't be edited** — `updateCommentPost` refuses a suggestion
+  thread's head post. Only replies are editable.
+- **Withdrawing a suggestion** (`deleteSuggestion`, author only) isn't offered.
+- **Closed suggestions can't be reopened** — there's no API for it (nor in the Docs UI).
+- **No incremental read.** Every sync reads the whole document (body for the text diff, plus
+  all threads). There is no per-suggestion or changed-since read.
 
-### Limited navigation to specific suggestion
+### Body-only fallback limits
 
-Suggestions only get `?disco=` navigation when `googleCommentId` is set (from Gmail
-notification merge). Without it, clicking a suggestion row opens the doc without scrolling
-to the suggestion.
+When the Docs API won't return suggestion threads for a doc, the old limits apply to it:
+no disco ID (no `?disco=` navigation, no join with Gmail other than by content hash), no
+authorship, mention or reply data, timestamps approximated from `doc.lastModifiedInDrive`,
+closure inferred from absence, and no reply/accept/reject from Docreview. The extension and
+Gmail fill in what they can, as before.
 
-### Approximate created timestamp
+### Read tracking can't see deleted replies (unlinked rows only)
 
-The Docs API does not return `createdTime` or `modifiedTime` for suggestions. When a
-suggestion is first synced, `driveCreatedAt` is set to the doc's `lastModifiedInDrive`
-timestamp (falling back to the current time if that is null). This is a rough
-approximation — the suggestion may have been created before or after that timestamp.
-`driveModifiedAt` is initialized to the same value; the Modified column shows "—" when
-it equals `driveCreatedAt`. Gmail merge and extension sync update `driveModifiedAt` with
-actual reply timestamps when available.
+This applies only to suggestion rows the Docs API thread sync hasn't linked. Docs API threads
+report deleted posts, so linked suggestions get the same tombstone protection as comments.
 
-### Limited isThreadAuthor / isReplyAuthor / mentionedMe
-
-Authorship, reply participation, and @mention flags for suggestions default to `false`
-from the Docs API (which provides no comment metadata). When the Chrome extension is
-available, the extension merge populates these from DOM-scraped data: `isThreadAuthor`
-and `isReplyAuthor` from the `isMine` flag on the suggestion and its replies, and
-`mentionedMe`/`mentionedMeUnreplied` by checking reply HTML for the user's email.
-Without the extension, "Mine", "Replied", and "@mentioned" filters have no effect on
-suggestions.
-
-### Read tracking can't see deleted replies
-
-No suggestion source reports deleted replies. The Docs API returns no reply data at all;
+For the rest, no source reports deleted replies. The Docs API returns no reply data at all;
 Gmail notifications and the extension's DOM scrape list only what Google currently renders,
 and Google hides deletions. Comments are protected against this by Drive's tombstones, which
 hold a deleted reply's slot so the read boundary is anchored to positions that never move
@@ -480,7 +632,10 @@ reasoning, and the identity-based mechanism to use if this ever needs to be exac
 Suggestion text (inserted and deleted strings) is fetched on page load via `fetchDocData`,
 which makes a single `documents.get` call with `SUGGESTIONS_INLINE` and `includeTabsContent: true`
 to extract both suggestion content and document body text from all tabs. Results are keyed by
-`suggest.xxx` (`googleSuggestionId`) and display correctly for all suggestion records.
+`suggest.xxx` (`googleSuggestionId`). Accepted and rejected suggestions have no text left in
+the body; their content is parsed from the thread's `summaryText` instead (`Add: “x”` →
+inserted `x`, `Replace: “a” with “b”` → deleted `a`, inserted `b`; anything else becomes
+the description).
 
 ### Non-text suggestions (formatting, links, etc.)
 
@@ -510,9 +665,10 @@ Non-text suggestions use `suggestionType: OTHER` in the DB with empty `insertedT
 
 ### Permissions and View-Only Access
 
-If a user has "Viewer" access to a document but lacks permission to view suggestions or comments, the Docs API call with `suggestionsViewMode: "SUGGESTIONS_INLINE"` will fail with a `403 Forbidden` error indicating `permission to access the document suggestions`. 
+If a user has "Viewer" access to a document but lacks permission to view suggestions or comments, the Docs API call with `suggestionsViewMode: "SUGGESTIONS_INLINE"` will fail with a `403 Forbidden` error indicating `permission to access the document suggestions`. The threaded call (`commentsViewMode=COMMENTS_VIEW_MODE_INCLUDED`) is refused with a 403 when the user can't view comments.
 
 Docreview handles this gracefully:
+- A 403 on the threaded call falls back to the body-only call (and its sync), so a user who can see suggestions but not comments still gets them.
 - In `fetchDocData`, it logs a warning and retries the fetch *without* requesting suggestions so the document text can still be displayed. The retry can't see suggestions at all, so the result is flagged `suggestionsUnavailable: "denied"` — otherwise its empty suggestion list would be indistinguishable from a doc with none.
 - In `syncComments`, that flag makes the suggestion phase return early with `permissionDenied` before any resolution runs, so existing suggestions in the database are left untouched (not incorrectly marked as resolved).
 - In `fetchAllThreads` (which powers the thread view for the UI), 403 errors are caught and logged as warnings, returning empty lists so the page can continue functioning and load the document text.

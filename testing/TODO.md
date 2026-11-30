@@ -141,7 +141,13 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
       (sync behaviour around deletions is covered under Comment Status & Sync Logic → Deleted Replies)
 - [ ] Expanded thread shows "Couldn't load comments..." (not "Comment thread not available") when the thread fetch fails, e.g. expired Google auth
-- [ ] Suggestions have no edit/delete menu
+- [ ] A suggestion's first entry has no edit/delete menu; my own replies on a suggestion do
+- [ ] An open suggestion shows Reply, Accept, Reject and Reply & Archive (no Resolve/Reopen); a closed one shows Reply and Reply & Archive only
+- [ ] Accept with text in the reply box sends one request (reply + accept); the panel then shows the reply, an "Accepted" post and the Resolved bar
+- [ ] Reject without a reply marks the suggestion resolved with a "Rejected" post
+- [ ] A refused Accept (no edit access) shows the route's message and keeps the reply text
+- [ ] Editing and deleting my reply on a suggestion goes through and re-renders the thread
+- [ ] A suggestion only Gmail/the extension has seen (no suggest.* ID) shows no reply box, and its Refresh still uses the extension
 
 ### Suggestions Sync
 
@@ -153,6 +159,13 @@ against `app-offline/` as it stands.
 - [*] Refresh on a doc with at least one live suggestion leaves disco-only rows alone
 - [*] Refresh on a doc whose suggestions can't be read (view-only access) resolves nothing
 - [*] An extension-triggered sync (not a full refresh) never closes disco-only rows, even when the Docs read comes back empty
+- [*] Refresh links an existing body-only suggestion row to its thread quietly: disco ID filled in, thread marked read, no doc unarchive
+- [*] Refresh files a suggestion that closed before the last sync as archived and read
+- [*] Refresh merges a suggest.*-only row and a disco-only row for the same suggestion into one, keeping a star
+- [*] A suggestion withdrawn by its author is resolved on the next refresh
+- [*] Docs API threads refused (403): refresh falls back to the body-only suggestion sync
+- [ ] Suggestion threads (with reply text and authors) appear in the panel without the Chrome extension, and the Open button jumps to the suggestion
+- [ ] The extension doesn't overwrite a suggestion row the Docs API has linked (timestamps don't flap between the two)
 
 ### Suggestions Display
 - [ ] Suggestions appear in same table as comments

@@ -12,7 +12,7 @@ place instead of digging through Gmail notifications and Drive.
 | Framework | Next.js 16 (App Router), React 19 |
 | Database | PostgreSQL, Prisma 5 ORM |
 | Authentication | NextAuth v5, Google OAuth |
-| Google APIs | Drive (file metadata, comments, threads), Docs (suggestions), Gmail (notification scanning) |
+| Google APIs | Drive (file metadata, comments, threads), Docs (suggestions and their threads, suggestion replies/accept/reject), Gmail (notification scanning) |
 | UI | Tailwind CSS 4, Radix UI primitives (via shadcn/ui), Lucide icons, Sonner toasts |
 | Deployment | `output: "standalone"` for containerized deployment |
 
@@ -76,7 +76,8 @@ authentication. See [`docs/file-index.md`](./file-index.md) for the full list.
 **Comment endpoints** (`/api/docs/[docId]/comments/*`, `/api/docs/[docId]/threads/*`):
 - Fetch and update comment status, read state, stars
 - Fetch thread details, post replies, resolve/reopen threads
-- Edit and delete your own comments and replies (comments only — not suggestions)
+- Accept/reject suggestions (Docs API `batchUpdate`), reply to them
+- Edit and delete your own comments and replies (for suggestions, replies only)
 
 **Label endpoints** (`/api/labels/*`):
 - CRUD operations, reorder by position
@@ -129,7 +130,7 @@ sources. Multiple refresh modes share a single `executeRefresh()` function with
 different options. See [`docs/refresh.md`](./refresh.md) for the full flow.
 
 **Comment sync** (`src/lib/sync-comments.ts`) fetches comment threads from the
-Drive API and suggestions from the Docs API, then reconciles them with the
+Drive API and suggestion threads from the Docs API, then reconciles them with the
 database — creating, updating, and deleting records as needed. Comment status
 transitions (inbox/archived/muted) follow rules documented in
 [`docs/comment-tracking.md`](./comment-tracking.md) and
