@@ -6,7 +6,7 @@ import { GoogleMimeType } from "@/lib/mime-types";
 import { initialReadSlotCount, nextReadSlotCount, renderReadCount, totalSlotCount } from "@/lib/read-state";
 import { computeSuggestionStatusUpdate, suggestionShouldUnarchive } from "@/lib/suggestion-status";
 import { CommentStatus, CommentType, DocRole, DocStatus, type Doc, type Comment, type Prisma } from "@prisma/client";
-import type { DriveComment, DriveSuggestion, SuggestionsUnavailable, CommentThread, SuggestionContent, ThreadDetailResult } from "@/lib/google-drive";
+import type { DriveComment, SuggestionsUnavailable, CommentThread, SuggestionContent, ThreadDetailResult } from "@/lib/google-drive";
 import type { SuggestionThreadData, SuggestionThreadSync } from "@/lib/docs-suggestion-threads";
 
 // Extract Prisma's interactive-transaction client type from $transaction's callback signature.
@@ -94,14 +94,12 @@ export function datesEqual(a: Date | null | undefined, b: Date | null | undefine
 /** Optional pre-fetched data to avoid redundant API calls during single-doc refresh. */
 export interface SyncPrefetchedData {
   comments?: DriveComment[];
-  suggestions?: DriveSuggestion[];
-  /** Why the pre-fetched `suggestions` list is empty, when it isn't because the
-   *  doc has none. Must be passed along with `suggestions` — without it an
+  /** Suggestion threads from a documents.get call. */
+  suggestionThreads?: SuggestionThreadData[];
+  /** Why there are no pre-fetched suggestion threads, when it isn't because the
+   *  doc has none. Must be passed when the read failed — without it an
    *  unreadable doc looks like one whose suggestions were all closed. */
   suggestionsUnavailable?: SuggestionsUnavailable;
-  /** Suggestion threads from the same documents.get call. Must accompany
-   *  `suggestions` whenever `suggestionsUnavailable` is unset. */
-  suggestionThreads?: SuggestionThreadData[];
 }
 
 /**
@@ -295,7 +293,7 @@ export async function syncSingleSuggestion(
       unavailable: data.suggestionsUnavailable ?? "noThreads",
     };
   }
-  const result = await syncSuggestionThreads(doc, data.suggestionThreads, data.suggestions, { fullSync: false });
+  const result = await syncSuggestionThreads(doc, data.suggestionThreads, { fullSync: false });
   const match = data.suggestionThreads.find((t) => t.sync.suggestionId === key || t.sync.id === key);
   const comment = await findRow();
   logInfo(`[Suggestions:Docs] ${doc.googleDocId}: single-suggestion sync ${key} (${match ? (match.sync.resolved ? "closed" : "open") : "not found"})`);
@@ -361,20 +359,17 @@ export async function syncComments(
     comments = commentsOrError;
   }
 
-  let docsSuggestions: DriveSuggestion[];
   let suggestionThreads: SuggestionThreadData[] | undefined;
   let suggestionFetchFailed = false;
   let suggestionPermissionDenied = false;
   if (skipSuggestions) {
-    docsSuggestions = [];
-  } else if (prefetched?.suggestions || prefetched?.suggestionsUnavailable) {
-    docsSuggestions = prefetched.suggestions ?? [];
+    // Suggestion phase is skipped below.
+  } else if (prefetched?.suggestionThreads || prefetched?.suggestionsUnavailable) {
     suggestionThreads = prefetched.suggestionThreads;
     suggestionFetchFailed = prefetched.suggestionsUnavailable === "error";
     suggestionPermissionDenied = prefetched.suggestionsUnavailable === "denied";
   } else {
     const result = await fetchDocsSuggestions(doc, driveAuth, userEmail);
-    docsSuggestions = result.suggestions;
     suggestionThreads = result.threads;
     suggestionFetchFailed = result.failed;
     suggestionPermissionDenied = result.denied;
@@ -425,7 +420,7 @@ export async function syncComments(
   // Hint-driven syncs run moments after the user acted in the doc, where a
   // lagging read could omit a just-created suggestion, so only a full sync
   // closes rows known by disco ID alone.
-  const suggestionResult = await syncSuggestionThreads(doc, suggestionThreads, docsSuggestions, { fullSync: !hints });
+  const suggestionResult = await syncSuggestionThreads(doc, suggestionThreads, { fullSync: !hints });
 
   // Only stamp commentsLastSyncedAt for full syncs (no hints) — hint-based
   // syncs are partial and the periodic full sync should still reconcile.
@@ -482,16 +477,15 @@ async function fetchDocsSuggestions(
   doc: Doc,
   driveAuth: Awaited<ReturnType<typeof getDriveClient>>,
   userEmail?: string,
-): Promise<{ suggestions: DriveSuggestion[]; threads?: SuggestionThreadData[]; failed: boolean; denied: boolean }> {
+): Promise<{ threads?: SuggestionThreadData[]; failed: boolean; denied: boolean }> {
   if (doc.mimeType !== GoogleMimeType.Doc) {
-    return { suggestions: [], failed: false, denied: false };
+    return { failed: false, denied: false };
   }
   try {
     const result = await fetchDocData(driveAuth, doc.googleDocId, userEmail);
-    // fetchDocData swallows its own errors (except invalid_grant), so an empty
-    // list needs the accompanying flag to be read correctly (see SuggestionsUnavailable).
+    // fetchDocData swallows its own errors (except invalid_grant), so a missing
+    // thread list needs the accompanying flag to be read correctly (see SuggestionsUnavailable).
     return {
-      suggestions: result.suggestions,
       threads: result.suggestionThreads,
       failed: result.suggestionsUnavailable === "error",
       denied: result.suggestionsUnavailable === "denied",
@@ -502,7 +496,7 @@ async function fetchDocsSuggestions(
     if (!isInvalidGrantError(err)) {
       logError(`[Suggestions:Docs] fetch failed for ${doc.googleDocId}:`, err);
     }
-    return { suggestions: [], failed: true, denied: false };
+    return { failed: true, denied: false };
   }
 }
 
@@ -887,8 +881,7 @@ interface SuggestionSyncResult {
  * data. Rows are matched by either ID, so rows first created by a Gmail
  * notification (disco ID only) and rows from the old body-only sync (suggest.xxx
  * only) both link up — and when one of each exists for the same suggestion,
- * they are merged. `bodySuggestions` (from the same call) supplies the text diff and
- * type for open suggestions; closed ones have no text left in the body.
+ * they are merged. The suggestion type comes from Google's summary label.
  *
  * Status, read tracking and doc unarchive use the shared suggestion rules
  * (suggestion-status.ts).
@@ -902,7 +895,6 @@ interface SuggestionSyncResult {
 async function syncSuggestionThreads(
   doc: Doc,
   threads: SuggestionThreadData[],
-  bodySuggestions: DriveSuggestion[],
   options: { fullSync: boolean },
 ): Promise<SuggestionSyncResult> {
   const rows = await prisma.comment.findMany({
@@ -910,16 +902,14 @@ async function syncSuggestionThreads(
   });
   const bySid = new Map(rows.filter((r) => r.googleSuggestionId).map((r) => [r.googleSuggestionId!, r]));
   const byDisco = new Map(rows.filter((r) => r.googleCommentId).map((r) => [r.googleCommentId!, r]));
-  const body = new Map(bodySuggestions.map((s) => [s.id, s]));
 
   const seenSids = new Set<string>();
   const seenDiscos = new Set<string>();
   const handled = new Set<string>(); // commentIds matched or deleted this pass
   // A row already claimed by an earlier thread in this pass is off limits: if its
   // IDs were paired wrongly before (by the content-hash merge older versions
-  // used), the lookup maps
-  // still list it under its old IDs, and letting a second thread take it would
-  // merge it away or flip its IDs back on every sync.
+  // used), the lookup maps still list it under its old IDs, and letting a
+  // second thread take it would merge it away or flip its IDs back on every sync.
   const unclaimed = (r: Comment | undefined) => (r && !handled.has(r.commentId) ? r : undefined);
   const toCreate: Prisma.CommentCreateManyInput[] = [];
   const updatedIds = new Set<string>();
@@ -929,10 +919,7 @@ async function syncSuggestionThreads(
   for (const { sync: c } of threads) {
     seenSids.add(c.suggestionId);
     seenDiscos.add(c.id);
-    const inline = body.get(c.suggestionId);
-    // The body's classification sees formatting-as-delete+insert; the summary
-    // label is all a closed suggestion has.
-    const suggestionType = inline?.suggestionType ?? c.summaryType;
+    const suggestionType = c.summaryType;
 
     let sidRow = unclaimed(bySid.get(c.suggestionId));
     const discoRow = unclaimed(byDisco.get(c.id));

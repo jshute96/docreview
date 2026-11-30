@@ -884,7 +884,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
     const key = commentKey(c);
     const text = commentContent[key] ?? "";
     const sug = suggestionContent[key];
-    const sugText = sug ? `${sug.deletedText} ${sug.insertedText} ${sug.description ?? ""} ${sug.anchorText ?? ""}` : "";
+    const sugText = sug ? `${sug.deletedText} ${sug.insertedText} ${sug.description ?? ""}` : "";
     const threads = threadText[key] ?? "";
     const combined = `${text} ${sugText} ${threads}`;
     return matcher(combined);

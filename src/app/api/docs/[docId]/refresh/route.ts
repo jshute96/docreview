@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
 import { prisma } from "@/lib/prisma";
 import { getDriveClient, createDriveService, invalidGrantResponse, isInvalidGrantError, fetchCommentData, fetchDocData, fetchFileTextViaExport, driveUrlFor, isDriveErrorCode, commentsAreHidden, COMMENT_VISIBILITY_FIELDS } from "@/lib/google-drive";
-import type { ThreadMap, SuggestionContent, DriveSuggestion, DriveDoc, DocDataResult } from "@/lib/google-drive";
+import type { ThreadMap, SuggestionContent, DriveDoc, DocDataResult } from "@/lib/google-drive";
 import { upsertDocsAndSyncComments } from "@/lib/refresh";
 import { docWithCommentsInclude, stripServerOnly } from "@/lib/doc-queries";
 import { logError, logWarning } from "@/lib/log";
@@ -130,7 +130,6 @@ export async function POST(
                 // keeps the empty list from being read as authoritative if the
                 // stored mimeType and Drive's ever disagree.
                 (text): DocDataResult => ({
-                  suggestions: [] as DriveSuggestion[],
                   suggestionContent: {} as Record<string, SuggestionContent>,
                   documentText: text,
                   suggestionsUnavailable: "error",
@@ -146,11 +145,10 @@ export async function POST(
         docId,
         prefetched: {
           ...(commentResult?.comments ? { comments: commentResult.comments } : {}),
-          // The flag must travel with the list: an empty `suggestions` from a
-          // doc we couldn't read must not look like a doc with none left open.
+          // The flag must travel with the threads: a doc we couldn't read must
+          // not look like a doc with no suggestions left open.
           ...(docDataResult
             ? {
-                suggestions: docDataResult.suggestions,
                 ...(docDataResult.suggestionThreads ? { suggestionThreads: docDataResult.suggestionThreads } : {}),
                 ...(docDataResult.suggestionsUnavailable
                   ? { suggestionsUnavailable: docDataResult.suggestionsUnavailable }

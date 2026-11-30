@@ -87,7 +87,7 @@ beforeEach(() => {
   mockComment.deleteMany.mockResolvedValue({ count: 0 });
   mockComment.delete.mockResolvedValue({});
   mockDoc.update.mockResolvedValue({});
-  mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: null, suggestionThreads: [] });
+  mockFetchDocData.mockResolvedValue({ suggestionContent: {}, documentText: null, suggestionThreads: [] });
 });
 
 // Helper: a DB comment record (from Prisma findMany) with sensible defaults
@@ -925,7 +925,7 @@ describe("syncComments suggestion resolution", () => {
     // The single-doc refresh route fetches doc data itself and passes the result
     // in. The empty list must not be treated as authoritative without the flag.
     const result = await syncComments(doc, driveAuth, undefined, {
-      comments: [], suggestions: [], suggestionsUnavailable: "denied",
+      comments: [], suggestionsUnavailable: "denied",
     });
 
     expect(result.suggestionsDenied).toBe(true);
@@ -939,7 +939,7 @@ describe("syncComments suggestion resolution", () => {
     // View-only access: the doc read succeeds but suggestions are withheld, so
     // the empty list says nothing about what is still open.
     mockFetchDocData.mockResolvedValue({
-      suggestions: [], suggestionContent: {}, documentText: "doc", suggestionsUnavailable: "denied",
+      suggestionContent: {}, documentText: "doc", suggestionsUnavailable: "denied",
     });
     mockComment.findMany.mockResolvedValueOnce([]); // batch fetch comments
 
@@ -956,7 +956,7 @@ describe("syncComments suggestion resolution", () => {
   it("treats a read without a thread list as failed, resolving nothing", async () => {
     const doc = makeDoc();
     mockFetchCommentData.mockResolvedValue({ comments: [] });
-    mockFetchDocData.mockResolvedValue({ suggestions: [], suggestionContent: {}, documentText: "doc" });
+    mockFetchDocData.mockResolvedValue({ suggestionContent: {}, documentText: "doc" });
 
     const result = await syncComments(doc, driveAuth);
 
@@ -969,7 +969,7 @@ describe("syncComments suggestion resolution", () => {
     const doc = makeDoc();
     mockFetchCommentData.mockResolvedValue({ comments: [] });
     mockFetchDocData.mockResolvedValue({
-      suggestions: [], suggestionContent: {}, documentText: null, suggestionsUnavailable: "error",
+      suggestionContent: {}, documentText: null, suggestionsUnavailable: "error",
     });
     mockComment.findMany.mockResolvedValueOnce([]); // batch fetch comments
 
@@ -1564,12 +1564,10 @@ describe("syncComments suggestion threads", () => {
       ...overrides,
     });
   }
-  function setup(threads: ReturnType<typeof thread>[], rows: ReturnType<typeof dbComment>[], body = [
-    { id: "suggest.s1", suggestionType: SuggestionType.INSERT, insertedText: "x", deletedText: "" },
-  ]) {
+  function setup(threads: ReturnType<typeof thread>[], rows: ReturnType<typeof dbComment>[]) {
     mockFetchCommentData.mockResolvedValue({ comments: [] });
     mockFetchDocData.mockResolvedValue({
-      suggestions: body, suggestionContent: {}, documentText: null,
+      suggestionContent: {}, documentText: null,
       suggestionThreads: threads as never,
     });
     mockComment.findMany.mockImplementation(byType(rows));
@@ -1598,7 +1596,7 @@ describe("syncComments suggestion threads", () => {
     setup([thread({
       resolved: true, replyCount: 1, replyAuthorMeFlags: [false], replyMentionedMeFlags: [true],
       driveModifiedAt: new Date("2026-03-02T00:00:00Z"),
-    })], [], []);
+    })], []);
 
     const result = await syncComments(
       makeDoc({ role: "AUTHOR", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
@@ -1619,7 +1617,7 @@ describe("syncComments suggestion threads", () => {
     setup([thread({
       resolved: true, replyCount: 2, replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false],
       lastResolveAction: "accept",
-    })], [suggestionRow({ status: "INBOX" })], []);
+    })], [suggestionRow({ status: "INBOX" })]);
 
     const result = await syncComments(makeDoc({ role: "AUTHOR", status: "ARCHIVED" }), driveAuth);
 
@@ -1647,7 +1645,7 @@ describe("syncComments suggestion threads", () => {
 
     expect(updateData("sr1")).toMatchObject({
       googleSuggestionId: "suggest.s1",
-      suggestionType: "INSERT", // from the doc body, not the notification's label
+      suggestionType: "INSERT", // from the thread's summary, not the notification's label
       driveCreatedAt: new Date("2026-03-01T10:00:12.345Z"),
       driveModifiedAt: new Date("2026-03-01T11:30:45.678Z"),
       replyCount: 2,
@@ -1688,7 +1686,7 @@ describe("syncComments suggestion threads", () => {
     setup([thread({
       resolved: true, iResolvedIt: true, isRead: true, lastResolveAction: "accept",
       replyCount: 1, replyAuthorMeFlags: [true], replyMentionedMeFlags: [false],
-    })], [suggestionRow({ googleCommentId: "AAABdisco1", status: "INBOX" })], []);
+    })], [suggestionRow({ googleCommentId: "AAABdisco1", status: "INBOX" })]);
 
     const result = await syncComments(makeDoc({ role: "AUTHOR" }), driveAuth);
 
@@ -1702,12 +1700,12 @@ describe("syncComments suggestion threads", () => {
       suggestionRow({ commentId: "goneDisco", googleSuggestionId: null, googleCommentId: "AAABgone" }),
     ];
 
-    setup([], rows, []);
+    setup([], rows);
     await syncComments(makeDoc(), driveAuth, undefined, undefined, { commentType: ExtCommentType.Suggestion });
     expect(mockComment.updateMany.mock.calls.flatMap((c) => c[0].where.commentId.in)).toEqual(["goneSid"]);
 
     mockComment.updateMany.mockClear();
-    setup([], rows, []);
+    setup([], rows);
     await syncComments(makeDoc(), driveAuth);
     expect(mockComment.updateMany.mock.calls.flatMap((c) => c[0].where.commentId.in).sort()).toEqual(["goneDisco", "goneSid"]);
   });
@@ -1730,7 +1728,7 @@ describe("syncComments suggestion threads — claimed rows and history", () => {
     const t1 = thread();
     const t2 = { ...thread(), sync: { ...thread().sync, id: "AAABdisco2", suggestionId: "suggest.s2" } };
     mockFetchDocData.mockResolvedValue({
-      suggestions: [], suggestionContent: {}, documentText: null, suggestionThreads: [t1, t2] as never,
+      suggestionContent: {}, documentText: null, suggestionThreads: [t1, t2] as never,
     });
 
     await syncComments(makeDoc(), driveAuth);
@@ -1748,7 +1746,7 @@ describe("syncComments suggestion threads — claimed rows and history", () => {
     mockFetchCommentData.mockResolvedValue({ comments: [] });
     const closed = { ...thread(), sync: { ...thread().sync, resolved: true, replyCount: 1, replySlotCount: 1, replyDeleted: [false], replyAuthorMeFlags: [false], replyMentionedMeFlags: [true], driveModifiedAt: new Date("2025-01-01") } };
     mockFetchDocData.mockResolvedValue({
-      suggestions: [], suggestionContent: {}, documentText: null, suggestionThreads: [closed] as never,
+      suggestionContent: {}, documentText: null, suggestionThreads: [closed] as never,
     });
 
     const result = await syncComments(makeDoc({ commentsLastSyncedAt: null, addedAt: new Date("2026-01-01") }), driveAuth);

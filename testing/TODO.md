@@ -175,14 +175,14 @@ against `app-offline/` as it stands.
 - [ ] "Deleted" filter appears (between Resolved and Unread) only when at least one thread is orphaned; include/exclude filters on that state
 - [ ] When extension confirms comment is NOT orphaned but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
 - [ ] Show proposed insertion, deletion, or edit text
-- [ ] Text-change suggestions (INSERT/DELETE/EDIT) do not show anchor text blockquote
-- [ ] Non-text suggestions show "Suggestion: description" with anchor text blockquote
-- [ ] Non-text suggestions show "on ..." suffix in collapsed row
-- [ ] Expanded suggestion renders like a comment: anchor blockquote, author+date, content (green if mine)
+- [ ] Suggestions show Google's summary text: add/delete/replace as old → new text, non-text suggestions as the summary itself (e.g. "Format: bold, font"); long text truncated with "…"
+- [ ] An overlapping suggestion (text inserted, then partly deleted within the same suggestion) shows as Google describes it, not as an edit
+- [ ] Suggestions in headers, footers and footnotes appear in the table, with threads, and can be replied to / accepted / rejected
+- [ ] Expanded suggestion renders like a comment: author+date, content (green if mine)
 - [ ] Unknown author shows "Unknown author" in expanded view
 - [ ] User's own name shown (not "Unknown author") for own suggestions when userName available
-- [ ] Synthesized thread hint: "process in doc" when no extension, "synced from Drive" when no disco ID, "open the doc" when extension available
-- [ ] Search filter matches suggestion descriptions and anchor text
+- [ ] A suggestion whose thread hasn't loaded shows "Suggestion thread not loaded yet. Click Refresh to load it."
+- [ ] Search filter matches suggestion text and descriptions
 - [ ] Can archive, mute, star, filter like comments
 
 ### Bulk Actions

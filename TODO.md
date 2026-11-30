@@ -101,7 +101,6 @@ every doc has synced with it. Check first that no suggestion row is missing eith
 * rename a label
 * help for URLs: where to reference /add?doc=ID, etc.
 * when the extension checks for redirect links, it briefly opens a tab to try loading the page.  There are alternative ways, but complicated and with caveats.
-* assembling suggestion text from docs content is complex with multi-fragment overlapping suggestions, and causes some bugs or caveats. Matching to gmail no longer depends on it (disco IDs); consider using the thread `summaryText` for display.
 * the Docs API's `comments[]` / `commentAnchors` (same documents.get call) could replace Drive comments.list and give current anchor ranges / orphan detection for comments
 
 ## wishlish for google APIs

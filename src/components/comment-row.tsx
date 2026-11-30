@@ -687,7 +687,8 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       : "suggested edit";
   const SuggestionLabel = suggestionLabel.charAt(0).toUpperCase() + suggestionLabel.slice(1);
 
-  // For non-text suggestions (formatting, links, etc.), show the description instead of text diff.
+  // For non-text suggestions (formatting, links, etc.), show Google's summary
+  // (e.g. "Format: bold, font") instead of a text diff.
   const hasTextContent = suggestionContent && (suggestionContent.insertedText || suggestionContent.deletedText);
   const suggestionDescription = suggestionContent?.description;
 
@@ -695,7 +696,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
   // and as the base for the collapsed row summary. Single source of truth.
   const suggestionContentText = !isSuggestion ? "" :
     !hasTextContent && suggestionDescription
-      ? `Suggestion: ${suggestionDescription}`
+      ? suggestionDescription
       : !suggestionContent && comment.resolved
         ? `Resolved ${suggestionLabel}`
         : !hasTextContent
@@ -724,28 +725,19 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
     ) : (
       <span>
         <span className="text-zinc-500">{highlightText(suggestionContentText, searchFilter ?? "")}</span>
-        {!hasTextContent && suggestionContent?.anchorText && (
-          <span className="text-zinc-400"> on &ldquo;{highlightText(suggestionContent.anchorText, searchFilter ?? "")}&rdquo;</span>
-        )}
       </span>
     )
   ) : null;
 
   // For suggestions, enrich the first thread entry to render like a comment:
-  // inject quotedFileContent (anchor text) and set content to the suggestion description.
-  // If no thread exists, synthesize a minimal one from DB data.
+  // set its content to the suggestion description. There's no quoted anchor
+  // text: Google's summary doesn't include it, and for text changes the old/new
+  // text already says it. If no thread exists, synthesize a minimal one from DB data.
   const defaultAuthor = comment.isThreadAuthor && userName ? userName : "Unknown author";
   const isSynthesizedThread = isSuggestion && threads.length === 0;
   const suggestionThreads = useMemo(() => {
     if (!isSuggestion) return threads;
-    // For non-text suggestions (formatting, links), show the anchor text (the text
-    // being formatted) as the quoted content blockquote. For text-change suggestions,
-    // the old/new text is already shown as the suggestion content — don't show
-    // redundant anchor text from the Drive API or Docs API.
-    const anchorText = hasTextContent ? undefined : suggestionContent?.anchorText;
-    const quotedFileContent = anchorText
-      ? { mimeType: "text/plain" as const, value: anchorText }
-      : null;
+    const quotedFileContent = null;
 
     if (threads.length > 0) {
       const first = threads[0];
@@ -767,7 +759,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       replies: [],
       quotedFileContent,
     }];
-  }, [isSuggestion, threads, hasTextContent, suggestionContent?.anchorText, suggestionContentText, defaultAuthor, comment.googleCommentId, comment.googleSuggestionId, comment.commentId, comment.isThreadAuthor, comment.driveCreatedAt, comment.resolved]);
+  }, [isSuggestion, threads, suggestionContentText, defaultAuthor, comment.googleCommentId, comment.googleSuggestionId, comment.commentId, comment.isThreadAuthor, comment.driveCreatedAt, comment.resolved]);
 
   // The panel draws live messages only and counts positions from what it draws;
   // the stored boundary is counted in slot space, where deleted replies still

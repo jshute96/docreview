@@ -45,8 +45,8 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
 - a **display thread** (`CommentThread`, `id` = `suggest.xxx`) for the panel, with reply post
   IDs so replies can be edited and deleted, `action: "accept" | "reject"` on the closing post,
   and the suggestion's tab name when the doc has several tabs;
-- **display content** parsed from `summaryText`, used when the body has no text for the
-  suggestion (accepted and rejected ones) — open suggestions keep the body-derived content.
+- **display content** parsed from `summaryText` — see
+  [Suggestion text content](#suggestion-text-content).
 
 **Observed behavior** (checked against real docs with a one-off probe script, since removed):
 
@@ -67,8 +67,9 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
   [Read tracking can't see deleted replies](#read-tracking-cant-see-deleted-replies). (The
   parser still honors `deleted: true` if it ever appears.)
 
-**Not yet verified:** that suggestions in headers/footers/footnotes are in the list, and how a
-commenter (vs editor) or viewer is treated. A 403 on the threaded request means the user
+- Suggestions in headers, footers and footnotes are in the list too (checked manually).
+
+**Not yet verified:** how a commenter (vs editor) or viewer is treated. A 403 on the threaded request means the user
 can't see comments (and so can't see suggestions either) — see
 [Read failures and view-only access](#read-failures-and-view-only-access).
 
@@ -114,9 +115,8 @@ For each thread:
    full sync, because hint-driven syncs run right after the user acted in the doc, where a
    lagging read could omit a suggestion created moments ago.
 
-The suggestion type comes from the body classification when the suggestion is open (it
-detects formatting changes rendered as delete+insert of identical text) and from the summary
-label otherwise.
+The suggestion type comes from the summary label (Add → INSERT, Delete → DELETE, Replace →
+EDIT, anything else → OTHER).
 
 There is no content-hash matching: every row is found by an ID. (Older versions paired rows
 from different sources by a hash of the suggestion text; `suggestionContentHash` is no longer
@@ -303,8 +303,7 @@ Clicking a row always opens the doc using `window.open` with a named window
   thread's head post. Only replies are editable.
 - **Withdrawing a suggestion** (`deleteSuggestion`, author only) isn't offered.
 - **Closed suggestions can't be reopened** — there's no API for it (nor in the Docs UI).
-- **No incremental read.** Every sync reads the whole document (body for the text diff, plus
-  all threads). There is no per-suggestion or changed-since read.
+- **No incremental read.** Every sync reads the whole document (body text, plus all threads). There is no per-suggestion or changed-since read.
 
 ### Docs without comment access
 
@@ -347,36 +346,26 @@ the Docs API no longer has.
 
 ### Suggestion text content
 
-Suggestion text (inserted and deleted strings) is fetched on page load via `fetchDocData`,
-which makes a single `documents.get` call with `SUGGESTIONS_INLINE` and `includeTabsContent: true`
-to extract both suggestion content and document body text from all tabs. Results are keyed by
-`suggest.xxx` (`googleSuggestionId`). Accepted and rejected suggestions have no text left in
-the body; their content is parsed from the thread's `summaryText` instead (`Add: “x”` →
-inserted `x`, `Replace: “a” with “b”` → deleted `a`, inserted `b`; anything else becomes
-the description).
+What a suggestion says comes from its thread's `summaryText` — Google's own description, the
+same one the Docs comment pane shows, and the same treatment Gmail notifications get
+(`parseSuggestionSummary` in `docs-suggestion-threads.ts`):
 
-### Non-text suggestions (formatting, links, etc.)
+| Summary | Type | Content |
+|---------|------|---------|
+| `Add: “x”` | INSERT | inserted `x` |
+| `Delete: “x”` | DELETE | deleted `x` |
+| `Replace: “a” with “b”` | EDIT | deleted `a`, inserted `b` |
+| anything else, e.g. `Format: bold, font` | OTHER | `description` = the summary |
 
-Not all suggestions involve text changes. Formatting suggestions (bold, italic, font changes),
-link additions/removals, and other style changes modify text properties without inserting or
-deleting text. These are detected via two paths:
+The text is as Google shows it: whitespace collapsed, non-text elements such as person chips
+rendered as their names, and long text truncated to about 100 characters with `…`. So the
+panel and search see at most that much of a long suggestion, and a formatting suggestion
+doesn't say which text it applies to.
 
-1. **Docs API body**: `fetchDocData` requests `suggestedTextStyleChanges` on text runs. For
-   suggestion IDs that appear only in style changes (not in `suggestedInsertionIds` or
-   `suggestedDeletionIds`), a human-readable `description` is generated from the style
-   change flags (e.g., "Bold", "Add link: https://...", "Font: Arial"). Note that
-   `SUGGESTIONS_INLINE` mode represents formatting changes as delete + insert of identical
-   text with different styling — these are detected by comparing inserted vs deleted text.
-2. **Docs API thread summary**: `summaryText` gives Google's own label for every suggestion
-   (e.g., "Format: bold, font"). It is the description for closed suggestions, which have
-   nothing left in the body.
-
-The description flows through `SuggestionContent.description` and is displayed in the UI
-instead of the old/new text diff. The anchor text (the text being reformatted) is captured
-from `run.content` and displayed in a blockquote, matching the comment anchor text style.
-For text-change suggestions (INSERT/DELETE/EDIT), the anchor text blockquote is suppressed
-— the old/new text already conveys the same information. Only non-text suggestions show
-the anchor text blockquote.
-
-Non-text suggestions use `suggestionType: OTHER` in the DB with empty `insertedText` and
-`deletedText`.
+Older versions assembled the text from the suggestion's inline runs in the document body
+instead. That got overlapping and multi-fragment suggestions wrong (an insertion later deleted
+within the same suggestion read as an edit, where Google reports a delete), dropped
+non-text elements, and needed its own detection of formatting changes (which the inline view
+renders as a delete plus an insert of identical text). The body is still read, for the
+document text used in comment anchor matching and for each suggestion's tab name, but not
+for suggestion content.

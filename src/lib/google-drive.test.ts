@@ -459,7 +459,6 @@ describe("fetchDocData suggestion readability", () => {
     const result = await fetchDocData(auth, "doc1");
 
     // An empty list here is authoritative — the doc really has no suggestions.
-    expect(result.suggestions).toEqual([]);
     expect(result.suggestionThreads).toEqual([]);
     expect(result.suggestionsUnavailable).toBeUndefined();
   });
@@ -593,9 +592,9 @@ describe("fetchDocData suggestion threads", () => {
     expect(open.sync.driveModifiedAt?.toISOString()).toBe("2026-03-01T11:00:00.000Z");
     expect(closed.sync).toMatchObject({ resolved: true, iResolvedIt: true, lastResolveAction: "accept" });
     expect(closed.thread.replies[0].action).toBe("accept");
-    // Closed suggestions have no text in the body; the summary fills in.
+    // Display content comes from each thread's summary, open or closed.
     expect(result.suggestionContent["suggest.closed"]).toEqual({ deletedText: "a", insertedText: "b" });
-    expect(result.suggestionContent["suggest.open"].insertedText).toBe("x");
+    expect(result.suggestionContent["suggest.open"]).toEqual({ insertedText: "x", deletedText: "" });
   });
 
 
