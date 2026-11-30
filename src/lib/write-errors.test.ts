@@ -47,6 +47,13 @@ describe("writeErrorResponse", () => {
     expect(await run(googleError(404))).toEqual({ status: 404, error: "notFound" });
   });
 
+  it("reports a rate-limit 403 as 429 'try again', not as a refusal", async () => {
+    const err = Object.assign(googleError(403), { errors: [{ reason: "userRateLimitExceeded" }] });
+    const { status, error } = await run(err);
+    expect(status).toBe(429);
+    expect(error).toMatch(/try again/);
+  });
+
   it("maps a 400 only when the route says how", async () => {
     expect(await run(googleError(400))).toEqual({ status: 502, error: "failed" });
     const withBadRequest = { ...MESSAGES, badRequest: { status: 409, message: "closed" } };

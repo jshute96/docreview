@@ -8,6 +8,7 @@ import { HamburgerButton } from "@/components/hamburger-button";
 import { AccessState, CommentStatus, CommentType, DocRole, DocStatus, type Comment, type Label } from "@prisma/client";
 import type { DocWithComments, DocWithLabels } from "@/types";
 import type { CommentThread, ThreadMap, SuggestionContent } from "@/lib/google-drive";
+import { GoogleMimeType } from "@/lib/mime-types";
 import { DocTypeIcon } from "@/components/doc-type-icon";
 import { LabelBadge } from "@/components/label-badge";
 import { EditDocDialog } from "@/components/edit-doc-dialog";
@@ -501,7 +502,12 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
           setSortActive(false);
           // One documents.get refreshes every suggestion thread and its content
           // (there's no per-suggestion read), so a targeted event costs the same.
-          if (isSuggestionEvent) void fetchDocContent(contextId);
+          // A general comments event (a refresh in another tab) may also have
+          // changed suggestions — an accept, a new reply — and /threads above
+          // keeps the old suggestion threads, so re-read them too. Only a
+          // targeted comment event can't have touched them.
+          const docsSuggestionsMayHaveChanged = initialDoc.mimeType === GoogleMimeType.Doc && !googleCommentId;
+          if (isSuggestionEvent || docsSuggestionsMayHaveChanged) void fetchDocContent(contextId);
         } else if (docRes.status === 404 || docRes.status === 410) {
           setNotFound(true);
         }

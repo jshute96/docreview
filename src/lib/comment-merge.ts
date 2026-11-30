@@ -3,7 +3,7 @@ import { logInfo, logWarning } from "@/lib/log";
 import { bumpLastCommentActivity } from "@/lib/sync-comments";
 import { parseGmailNotificationFromParsed, type ParsedEmail } from "@/lib/parse-gmail-notification";
 import { isDiscoId } from "@/lib/disco-id";
-import { CommentStatus, CommentType, type Prisma } from "@prisma/client";
+import { CommentStatus, CommentType, Prisma } from "@prisma/client";
 
 /**
  * The notification's discussion ID if it's a real disco ID, else null (logged).
@@ -34,11 +34,24 @@ export async function insertGmailThreadIfAbsent(
   const existing = await prisma.comment.findFirst({ where: { docId, googleCommentId } });
   if (existing) return false;
   const times = [data.driveCreatedAt, data.driveModifiedAt].map((t) => (t instanceof Date ? t : null));
-  await prisma.$transaction(async (tx) => {
-    await tx.comment.create({ data: { ...data, docId, googleCommentId } });
-    await bumpLastCommentActivity(docId, times, tx);
-  });
+  // The check above is only a fast path: a thread sync running concurrently
+  // (a refresh, a reply route) can insert the same disco ID in between. Skip
+  // the duplicate instead of failing on the unique index, which would reject
+  // the whole refresh.
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.comment.create({ data: { ...data, docId, googleCommentId } });
+      await bumpLastCommentActivity(docId, times, tx);
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return false;
+    throw err;
+  }
   return true;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
 /**

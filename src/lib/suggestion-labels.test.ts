@@ -1,20 +1,20 @@
 import { describe, it, expect } from "vitest";
-import { gmailActionToSuggestionType } from "./suggestion-labels";
+import { suggestionLabelToType } from "./suggestion-labels";
 
-describe("gmailActionToSuggestionType", () => {
+describe("suggestionLabelToType", () => {
   it("maps Add to INSERT", () => {
-    expect(gmailActionToSuggestionType("Add")).toBe("INSERT");
+    expect(suggestionLabelToType("Add")).toBe("INSERT");
   });
 
   it("maps Delete to DELETE", () => {
-    expect(gmailActionToSuggestionType("Delete")).toBe("DELETE");
+    expect(suggestionLabelToType("Delete")).toBe("DELETE");
   });
 
   it("maps Replace to EDIT", () => {
-    expect(gmailActionToSuggestionType("Replace")).toBe("EDIT");
+    expect(suggestionLabelToType("Replace")).toBe("EDIT");
   });
 
   it("falls back to OTHER for unknown actions", () => {
-    expect(gmailActionToSuggestionType("Unknown")).toBe("OTHER");
+    expect(suggestionLabelToType("Unknown")).toBe("OTHER");
   });
 });

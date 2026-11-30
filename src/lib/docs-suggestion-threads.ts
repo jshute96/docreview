@@ -25,7 +25,7 @@ import { SuggestionType } from "@prisma/client";
 import type { OAuth2Client } from "google-auth-library";
 import type { CommentThread, DriveComment, SuggestionContent, ThreadReply } from "@/lib/google-drive";
 import { computeMentionedMeUnreplied, postMentionsEmail } from "@/lib/mentions";
-import { gmailActionToSuggestionType } from "@/lib/suggestion-labels";
+import { suggestionLabelToType } from "@/lib/suggestion-labels";
 import { logInfo } from "@/lib/log";
 import type { SuggestionAction } from "@/lib/suggestion-status";
 
@@ -93,7 +93,7 @@ export function parseSuggestionSummary(summary: string | null | undefined): { ty
   }
   const addOrDelete = text.match(/^(Add|Delete):\s*“([\s\S]*)”$/);
   if (addOrDelete) {
-    const type = gmailActionToSuggestionType(addOrDelete[1]);
+    const type = suggestionLabelToType(addOrDelete[1]);
     return type === SuggestionType.INSERT
       ? { type, content: { insertedText: addOrDelete[2], deletedText: "" } }
       : { type, content: { insertedText: "", deletedText: addOrDelete[2] } };

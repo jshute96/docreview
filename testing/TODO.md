@@ -149,7 +149,7 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] A refused Accept (no edit access) shows the route's message and keeps the reply text
 - [ ] Editing and deleting my reply on a suggestion goes through and re-renders the thread
 - [ ] Deleting my own reply on a suggestion from Docreview, with an unread reply after it, leaves that later reply unread (the read point moves down with the deletion)
-- [ ] A suggestion only a Gmail notification has seen (no suggest.* ID) shows no reply box; its Refresh loads the thread through the Docs API and links the row, after which reply/Accept/Reject appear
+- [ ] A suggestion only a Gmail notification has seen (no suggest.* ID): expanding it (or its Refresh) loads the thread through the Docs API and links the row, after which reply/Accept/Reject appear; on a doc whose suggestions can't be read, expanding it says comments aren't visible
 
 ### Suggestions Sync
 
@@ -162,7 +162,9 @@ against `app-offline/` as it stands.
 - [*] An extension-triggered sync (not a full refresh) never closes disco-only rows, even when the Docs read comes back empty
 - [*] Refresh links an existing suggest.*-only row (from before the thread sync) to its thread quietly: disco ID filled in, thread marked read, no doc unarchive
 - [*] Refresh files a suggestion that closed before the last sync as archived and read
-- [*] Refresh merges a suggest.*-only row and a disco-only row for the same suggestion into one, keeping a star
+- [*] Refresh merges a suggest.*-only row and a disco-only row for the same suggestion into one, keeping a star and a Muted/Archived status
+- [*] A Gmail-only suggestion row whose thread was accepted/replied to before the doc's last refresh is linked quietly: its status stays and the doc isn't unarchived
+- [ ] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
 - [*] A suggestion withdrawn by its author is resolved on the next refresh
 - [*] Docs API threads refused (403, no comment access): refresh skips suggestions, resolves nothing, and still shows the doc text
 - [ ] Suggestion threads (with reply text and authors) appear in the panel without the Chrome extension, and the Open button jumps to the suggestion

@@ -1663,9 +1663,58 @@ describe("syncComments suggestion threads", () => {
 
     expect(mockComment.delete).toHaveBeenCalledWith({ where: { commentId: "sidRow" } });
     const merged = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "discoRow");
-    expect(merged[0].data).toEqual({ googleSuggestionId: "suggest.s1", isStarred: true });
+    expect(merged[0].data).toEqual({ googleSuggestionId: "suggest.s1", isStarred: true, status: CommentStatus.INBOX });
     // The surviving row is then synced like any linked thread, not resolved.
     expect(mockComment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps a Muted status chosen on the suggestion-ID row when merging", async () => {
+    setup([thread()], [
+      suggestionRow({ commentId: "sidRow", status: "MUTED" }),
+      suggestionRow({ commentId: "discoRow", googleSuggestionId: null, googleCommentId: "AAABdisco1", status: "INBOX" }),
+    ]);
+
+    await syncComments(makeDoc(), driveAuth);
+
+    const merged = mockComment.update.mock.calls.map((c) => c[0]).filter((a) => a.where.commentId === "discoRow");
+    expect(merged[0].data.status).toBe(CommentStatus.MUTED);
+  });
+
+  // A Gmail-inserted row (disco ID only) carries what the notification saw.
+  // Someone else accepted the suggestion, with a reply, before the last sync.
+  const staleAccepted = () => thread({
+    resolved: true, lastResolveAction: "accept", replyCount: 2, replySlotCount: 2, replyDeleted: [false, false],
+    replyAuthorMeFlags: [false, false], replyMentionedMeFlags: [false, false],
+    driveModifiedAt: new Date("2026-03-05T00:00:00Z"),
+  });
+  const gmailRow = (status: string) => suggestionRow({
+    googleSuggestionId: null, googleCommentId: "AAABdisco1", status,
+    replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1,
+  });
+
+  it("links a stale Gmail row quietly: activity from before the last sync isn't news", async () => {
+    setup([staleAccepted()], [gmailRow("ARCHIVED")]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-04-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    const data = updateData("sr1");
+    expect(data).toMatchObject({ googleSuggestionId: "suggest.s1", resolved: true, status: CommentStatus.ARCHIVED });
+    expect(result.shouldUnarchive).toBe(false);
+  });
+
+  it("diffs a Gmail row normally when the thread has activity since the last sync", async () => {
+    setup([staleAccepted()], [gmailRow("ARCHIVED")]);
+
+    const result = await syncComments(
+      makeDoc({ role: "AUTHOR", status: "ARCHIVED", commentsLastSyncedAt: new Date("2026-03-01T00:00:00Z") }),
+      driveAuth,
+    );
+
+    expect(updateData("sr1").status).toBe(CommentStatus.INBOX);
+    expect(result.shouldUnarchive).toBe(true);
   });
 
   it("treats a new reply from someone else on a linked row as unread activity", async () => {

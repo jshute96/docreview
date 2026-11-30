@@ -1,5 +1,5 @@
 import { logInfo } from "@/lib/log";
-import { gmailActionToSuggestionType } from "@/lib/suggestion-labels";
+import { suggestionLabelToType } from "@/lib/suggestion-labels";
 import { insertGmailThreadIfAbsent, validGmailDiscoId } from "@/lib/comment-merge";
 import { parseGmailNotificationFromParsed, type ParsedEmail } from "@/lib/parse-gmail-notification";
 import { CommentStatus, CommentType } from "@prisma/client";
@@ -52,7 +52,7 @@ export async function mergeSuggestionsFromGmail(
 
     const didInsert = await insertGmailThreadIfAbsent(docId, discoId, {
       type: CommentType.SUGGESTION,
-      suggestionType: gmailActionToSuggestionType(suggestion.action),
+      suggestionType: suggestionLabelToType(suggestion.action),
       resolved: false,
       // A notification means interesting activity.
       status: CommentStatus.INBOX,

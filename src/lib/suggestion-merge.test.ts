@@ -147,3 +147,17 @@ describe("mergeSuggestionsFromGmail", () => {
     expect(mockComment.create.mock.calls.map((c) => c[0].data.suggestionType)).toEqual(["INSERT", "DELETE"]);
   });
 });
+
+describe("mergeSuggestionsFromGmail insert race", () => {
+  it("skips a row a concurrent sync inserted between the check and the insert", async () => {
+    const { Prisma } = await import("@prisma/client");
+    notification([makeSuggestion()]);
+    mockComment.create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "5" }),
+    );
+
+    const result = await mergeSuggestionsFromGmail("doc1", "gdoc1", email);
+
+    expect(result).toEqual({ inserted: 0, shouldUnarchive: false });
+  });
+});

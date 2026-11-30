@@ -4,7 +4,7 @@ import { logError, logWarning, logInfo } from "@/lib/log";
 import { ExtCommentType } from "@/lib/extension-wire";
 import { GoogleMimeType } from "@/lib/mime-types";
 import { initialReadSlotCount, nextReadSlotCount, renderReadCount, totalSlotCount } from "@/lib/read-state";
-import { computeSuggestionStatusUpdate, suggestionShouldUnarchive } from "@/lib/suggestion-status";
+import { computeSuggestionStatusUpdate, strongerUserStatus, suggestionShouldUnarchive } from "@/lib/suggestion-status";
 import { CommentStatus, CommentType, DocRole, DocStatus, type Doc, type Comment, type Prisma } from "@prisma/client";
 import type { DriveComment, SuggestionsUnavailable, CommentThread, SuggestionContent, ThreadDetailResult } from "@/lib/google-drive";
 import type { SuggestionThreadData, SuggestionThreadSync } from "@/lib/docs-suggestion-threads";
@@ -923,21 +923,25 @@ async function syncSuggestionThreads(
 
     let sidRow = unclaimed(bySid.get(c.suggestionId));
     const discoRow = unclaimed(byDisco.get(c.id));
+    // Captured before the merge below, which gives the disco row a suggestion ID.
+    const neverThreadSynced = !!discoRow && !discoRow.googleSuggestionId;
     if (sidRow && discoRow && sidRow.commentId !== discoRow.commentId) {
       // One row per ID for the same suggestion: merge into the disco-ID row,
       // which came from a live source (Gmail/extension) and carries the user's
-      // read state. Keep a star from either.
+      // read state. Keep a star from either, and the stronger status the user
+      // chose on either (Muted > Archived > Inbox).
       const dropped = sidRow;
       logInfo(`[Suggestions:Docs] ${doc.googleDocId}: merging ${dropped.commentId} (${c.suggestionId}) into ${discoRow.commentId} (${c.id})`);
       const isStarred = discoRow.isStarred || dropped.isStarred;
+      const status = strongerUserStatus(discoRow.status, dropped.status);
       await prisma.$transaction(async (tx) => {
         await tx.comment.delete({ where: { commentId: dropped.commentId } });
         await tx.comment.update({
           where: { commentId: discoRow.commentId },
-          data: { googleSuggestionId: c.suggestionId, isStarred },
+          data: { googleSuggestionId: c.suggestionId, isStarred, status },
         });
       });
-      Object.assign(discoRow, { googleSuggestionId: c.suggestionId, isStarred });
+      Object.assign(discoRow, { googleSuggestionId: c.suggestionId, isStarred, status });
       handled.add(dropped.commentId);
       sidRow = discoRow;
       updatedIds.add(discoRow.commentId);
@@ -953,7 +957,9 @@ async function syncSuggestionThreads(
     }
 
     handled.add(existing.commentId);
-    const result = await updateExistingSuggestion(doc, c, existing, suggestionType);
+    const result = await updateExistingSuggestion(doc, c, existing, suggestionType, {
+      firstThreadLink: existing === discoRow ? neverThreadSynced : false,
+    });
     if (result.updated) updatedIds.add(existing.commentId);
     if (result.resolvedNow) resolvedCount++;
     if (result.unarchive) shouldUnarchive = true;
@@ -1059,8 +1065,18 @@ async function updateExistingSuggestion(
   c: SuggestionThreadSync,
   existing: Comment,
   suggestionType: SuggestionThreadSync["summaryType"],
+  opts: { firstThreadLink: boolean },
 ): Promise<{ updated: boolean; resolvedNow: boolean; unarchive: boolean }> {
   const baseline = !existing.googleCommentId;
+  // A row with a disco ID that the thread sync has never seen came from a Gmail
+  // notification (or the extension, before the thread sync existed). Its stored
+  // counts are what that source saw, possibly long ago. If the thread has had
+  // no activity since the doc's last sync, whatever differs (an accept, later
+  // replies) is old news: apply it quietly rather than resurfacing the row and
+  // the doc. Activity after the cutoff is diffed normally.
+  const cutoff = doc.commentsLastSyncedAt ?? doc.addedAt;
+  const staleFirstLink =
+    !baseline && opts.firstThreadLink && !!cutoff && !!c.driveModifiedAt && c.driveModifiedAt < cutoff;
   const mentionedInThread = c.replyMentionedMeFlags.some(Boolean);
   const resolvedNow = c.resolved && !existing.resolved;
 
@@ -1070,6 +1086,16 @@ async function updateExistingSuggestion(
   if (baseline) {
     status = resolvedNow && existing.status === CommentStatus.INBOX ? CommentStatus.ARCHIVED : existing.status;
     readSlotCount = totalSlotCount(c.replySlotCount);
+  } else if (staleFirstLink) {
+    status = resolvedNow && existing.status === CommentStatus.INBOX ? CommentStatus.ARCHIVED : existing.status;
+    // Keep the read boundary (a row the user marked unread stays unread).
+    readSlotCount = nextReadSlotCount({
+      storedCount: existing.readSlotCount,
+      oldReplySlotCount: existing.replySlotCount,
+      replyDeleted: c.replyDeleted,
+      hasActivity: false,
+      iActedLast: c.isRead,
+    });
   } else {
     // Slot space, as for comments, but without tombstones: the Docs API drops a
     // deleted reply, so a delete made in the doc and a reply landing together

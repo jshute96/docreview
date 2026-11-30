@@ -41,7 +41,7 @@ vi.mock("@/lib/docs-suggestion-threads", async () => {
 import { PATCH, DELETE } from "./route";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { editComment, editReply, deleteComment, deleteReply } from "@/lib/google-drive";
+import { editComment, editReply, deleteComment, deleteReply, withViewedTimePinned } from "@/lib/google-drive";
 import { syncSingleComment, syncSingleSuggestion } from "@/lib/sync-comments";
 import { editSuggestionReply, deleteSuggestionReply, findSuggestionReplyIndex } from "@/lib/docs-suggestion-threads";
 
@@ -291,6 +291,30 @@ describe("suggestion replies", () => {
     const res = await PATCH(makeReq("PATCH", { commentId: "AAABdisco", replyId: "doco.r1", content: "new" }), makeParams("d1"));
     expect(res.status).toBe(409);
     expect(editSuggestionReply).not.toHaveBeenCalled();
+  });
+
+  it("reports a failure after the delete landed as saved, and still shifts the read boundary", async () => {
+    // The viewedByMeTime restore runs after the write; its failure doesn't undo it.
+    vi.mocked(withViewedTimePinned).mockImplementation(async (_a, _b, _c, fn) => {
+      await fn();
+      throw driveError(403);
+    });
+    vi.mocked(findSuggestionReplyIndex).mockResolvedValue(1);
+    mockComment.findUnique.mockResolvedValue({ ...SUGGESTION, readSlotCount: 3, replySlotCount: 3, replyCount: 3 });
+    const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r2" }), makeParams("d1"));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toMatch(/was saved/);
+    expect(mockComment.update).toHaveBeenCalled();
+  });
+
+  it("reports a failure after an edit landed as saved, not as a refusal", async () => {
+    vi.mocked(withViewedTimePinned).mockImplementation(async (_a, _b, _c, fn) => {
+      await fn();
+      throw driveError(403);
+    });
+    const res = await PATCH(makeReq("PATCH", { commentId: "suggest.x", replyId: "doco.r1", content: "new" }), makeParams("d1"));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toMatch(/was saved/);
   });
 
   it("reports a failed re-read after the write as saved-but-unread", async () => {

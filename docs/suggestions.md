@@ -67,7 +67,9 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
   [Read tracking can't see deleted replies](#read-tracking-cant-see-deleted-replies). (The
   parser still honors `deleted: true` if it ever appears.)
 
-- Suggestions in headers, footers and footnotes are in the list too (checked manually).
+- Suggestions in headers, footers and footnotes are in the list too (checked manually). In a
+  multi-tab doc they get no tab name: the tab of a suggestion comes from walking each tab's
+  body, which doesn't include its headers, footers and footnotes.
 
 **Not yet verified:** how a commenter (vs editor) or viewer is treated. A 403 on the threaded request means the user
 can't see comments (and so can't see suggestions either) — see
@@ -88,7 +90,8 @@ For each thread:
 2. **Merge** if both lookups found *different* rows (an old row with only the suggestion ID and
    a Gmail-created row with the disco ID): the suggestion-ID row is deleted and its ID moved
    onto the disco-ID row, which came from a live source and carries the user's read state.
-   A star on either survives. A row claimed by an earlier thread in the same pass is skipped,
+   A star on either survives, and so does the stronger status the user chose on either
+   (Muted over Archived over Inbox). A row claimed by an earlier thread in the same pass is skipped,
    so a row whose IDs were once paired wrongly can't be merged away or flip back and forth.
 3. **Create** a missing row with both IDs, the thread's timestamps, authorship, mentions and
    counts. Status and read state follow the comment rules (`computeInitialInboxStatus`,
@@ -109,6 +112,14 @@ For each thread:
      thread read, and changes status only as that sync would have (an Inbox row
      that has closed moves to Archived). This is what keeps the rollout from flooding
      Inboxes with old replies and old accepts.
+   - **Quiet first link for stale Gmail rows.** A row with a disco ID but no suggestion ID
+     came from a Gmail notification (or, before the thread sync, the extension); its counts
+     are what that source saw, possibly long ago. If the thread's last activity is before the
+     doc's last full sync (or when it was added), the differences are old news: the first
+     link fills in the metadata and keeps the row's status and read boundary (an Inbox row
+     that has closed moves to Archived), without unarchiving the doc. With activity since
+     then, it is diffed like any other row. Unlike the baseline above, this isn't
+     transitional: Gmail keeps inserting rows on docs whose suggestions the sync can't read.
 5. **Resolve** rows whose suggestion is missing from the list. With every open and closed
    suggestion in the list, absence means the suggestion no longer exists (its author withdrew
    it). The row is kept and marked resolved, and an Inbox row moves to Archived
@@ -135,8 +146,10 @@ it. It is still a partial sync: rows with only a disco ID aren't resolved, and t
 time isn't stamped. It doesn't touch comments, since it never reads Drive's comment API.
 
 `syncSingleSuggestion` backs the
-per-suggestion Refresh, the thread GET/POST for suggestions, and the re-read after every
-suggestion write. No freshness retry is needed: re-reads straight after writes have
+per-suggestion Refresh (thread POST) and the re-read after every suggestion write. The thread
+GET for a suggestion only reads (`fetchDocData`) and writes nothing; so expanding a row that
+has no suggestion ID yet (one a Gmail notification inserted) POSTs instead, which links it and
+gives it Reply/Accept/Reject. No freshness retry is needed: re-reads straight after writes have
 always included them.
 
 ### Read failures and view-only access

@@ -252,6 +252,35 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
     }
   }
 
+  /** Syncs a suggestion row that has no suggestion ID yet (POST), which links
+   *  it if the doc's suggestion threads are readable. Quiet where a plain read
+   *  would be: a doc whose suggestions can't be read just says so in the panel. */
+  async function linkSuggestionThread() {
+    setLoadingThreads(true);
+    const contextId = generateContextId();
+    try {
+      const res = await apiFetch(`/api/docs/${docId}/threads?commentId=${threadId}`, { method: "POST", contextId });
+      if (res.status === 403) {
+        setThreadLoadError(THREAD_LOAD_MESSAGES.forbidden);
+        return;
+      }
+      if (!res.ok) throw new Error("Failed");
+      const data = await res.json();
+      applyThreadUpdate(data);
+      setThreadLoadError(Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.deleted : null);
+      broadcastChange({ type: "comments", docId, googleCommentId: threadId, commentType: comment.type }, contextId);
+    } catch (err) {
+      if (isAuthError(err)) {
+        setThreadLoadError(THREAD_LOAD_MESSAGES.authExpired);
+      } else {
+        setThreadLoadError(THREAD_LOAD_MESSAGES.failed);
+        toast.error("Failed to load suggestion thread");
+      }
+    } finally {
+      setLoadingThreads(false);
+    }
+  }
+
   // Merge extension comment info (originalContentDeleted, tabName) into thread state.
   function mergeCommentInfo(ci: Awaited<ReturnType<typeof getCommentFromDoc>>) {
     if (!ci) return;
@@ -377,11 +406,14 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
           // Re-open with locally-fresh data — background check against Drive
           backgroundCheck();
         }
+      } else if (!isDocsSuggestion) {
+        // Known only by disco ID (a Gmail notification inserted it): sync it
+        // rather than just reading it, so the row is linked to its suggestion
+        // and gets Reply/Accept/Reject.
+        void linkSuggestionThread();
       } else if (threads.length === 0 || !threads[0].createdTime) {
         // Suggestion threads normally arrive with the page's /content fetch;
-        // fetch this one if that hadn't brought it (a row created since, or one
-        // known only by disco ID — where all we may hold is the extension's
-        // flag-only placeholder).
+        // fetch this one if that hadn't brought it (a row created since).
         fetchThread();
       }
       setHasBeenExpanded(true);

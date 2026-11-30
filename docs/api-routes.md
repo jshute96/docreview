@@ -238,8 +238,11 @@ As with the edit route, a Drive 403 returns a 403 ("You don't have permission to
 comment on this document.") and a 404 a 404, rather than a generic 502. Once the
 reply itself has landed, nothing after it (restoring `viewedByMeTime`, re-reading
 the thread) is reported as a failure — those return a 502 saying the reply was
-posted but couldn't be re-read, so the user doesn't post it twice. Offline mode
-returns 503. The client shows the route's message, falling back to a generic one.
+posted but couldn't be re-read, so the user doesn't post it twice. A rate-limit
+error (Google reports these as 403 too) returns a 429 asking the user to try again,
+not a permission message. Offline mode returns 503. The client shows the route's
+message, falling back to a generic one. (`writeErrorResponse` in
+`src/lib/write-errors.ts` implements this for all write routes.)
 
 Google API: Drive (Docs for suggestions).
 
@@ -252,7 +255,9 @@ route.
 
 Drive only permits these on entries the signed-in user authored, so a Drive 403
 is returned as a 403 with an ownership message rather than a generic 502, and a
-Drive 404 (already deleted) as a 404.
+Drive 404 (already deleted) as a 404. As in the reply route, once the write has
+landed, a later failure (restoring `viewedByMeTime`, the re-read) is a 502 saying
+the change was saved.
 
 Editing and deleting a reply re-sync the thread and return `{ comment, threads }`.
 Deleting the whole thread deletes the `Comment` record and returns
@@ -264,7 +269,8 @@ suggestion itself) is a 400, and a row without its `suggest.xxx` ID is a 409.
 The Docs API answers 400 rather than 403 for a post that isn't yours, so that
 maps to the same 403 ownership message. Deleting a suggestion reply first reads
 the reply's position, because the Docs API drops a deleted reply and later replies
-move down. After the delete, the route moves the stored read boundary to match.
+move down. Right after the delete lands, before anything else that can fail, the route moves
+the stored read boundary to match.
 If that read fails, the delete still goes ahead without the adjustment. Both re-sync with
 `syncSingleSuggestion` and return `{ comment, threads, suggestionContent? }`
 (see `docs/suggestions.md`).

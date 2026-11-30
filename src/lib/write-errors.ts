@@ -9,6 +9,7 @@
  * - expired OAuth token → 401 with the reauth message (`invalidGrantResponse`)
  * - the write landed but the re-read failed → 502 with a "saved, but couldn't
  *   re-read" message, never a plain failure, so the user doesn't repeat it
+ * - rate limited (a 403 or 429 with a rate-limit reason) → 429 "try again"
  * - Google refused (403) → 403, and gone (404) → 404, logged as warnings since
  *   both are expected outcomes (see AGENTS.md)
  * - optionally 400 → a route-chosen status (the Docs API answers 400 for some
@@ -16,7 +17,7 @@
  * - anything else → 502
  */
 import { NextResponse } from "next/server";
-import { invalidGrantResponse, isDriveErrorCode } from "@/lib/google-drive";
+import { invalidGrantResponse, isDriveErrorCode, isRateLimitError } from "@/lib/google-drive";
 import { OfflineModeError } from "@/lib/offline";
 import { logError, logWarning } from "@/lib/log";
 
@@ -63,6 +64,12 @@ export function writeErrorResponse(
   if (err instanceof PostWriteError || ctx.writeLanded) {
     logError(`[API] ${label} succeeded but re-reading it failed (doc ${docId}):`, err instanceof PostWriteError ? err.cause : err);
     return NextResponse.json({ error: messages.landed }, { status: 502 });
+  }
+  // Checked before 403: Google reports rate limits as 403 too, and telling the
+  // user they lack access would be false.
+  if (isRateLimitError(err) || isDriveErrorCode(err, 429)) {
+    logWarning(`[API] ${label} was rate limited on doc ${docId}`);
+    return NextResponse.json({ error: "Google is rate limiting requests right now. Wait a moment and try again." }, { status: 429 });
   }
   if (isDriveErrorCode(err, 403)) {
     logWarning(`[API] Google refused ${label} on doc ${docId} (code 403)`);

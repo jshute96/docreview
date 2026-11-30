@@ -20,7 +20,7 @@ export type SuggestionLabel = (typeof SuggestionLabel)[keyof typeof SuggestionLa
 
 /** Maps a suggestion label (Gmail notification action, or the label in a Docs
  *  API `summaryText`) to the canonical `SuggestionType`. */
-export function gmailActionToSuggestionType(action: string): SuggestionType {
+export function suggestionLabelToType(action: string): SuggestionType {
   switch (action) {
     case SuggestionLabel.Add: return SuggestionType.INSERT;
     case SuggestionLabel.Delete: return SuggestionType.DELETE;

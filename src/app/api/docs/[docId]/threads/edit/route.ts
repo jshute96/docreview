@@ -22,13 +22,13 @@ import {
   deleteComment,
   deleteReply,
   withViewedTimePinned,
-  invalidGrantResponse,
+  isInvalidGrantError,
 } from "@/lib/google-drive";
 import { PostWriteError, writeErrorResponse } from "@/lib/write-errors";
 import { syncSingleComment, syncSingleSuggestion, bumpLastCommentActivity, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { deleteSuggestionReply, editSuggestionReply, findSuggestionReplyIndex, postContentTooLong } from "@/lib/docs-suggestion-threads";
 import { countsAfterReplyRemoved } from "@/lib/read-state";
-import { logInfo, logWarning } from "@/lib/log";
+import { logError, logInfo, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
 import { CommentType, type Doc } from "@prisma/client";
 
@@ -109,7 +109,7 @@ function errorResponseForEditOrDelete(
   entity: "comment" | "reply",
   docId: string,
   commentId: string,
-  isSuggestion = false,
+  { isSuggestion = false, writeLanded = false }: { isSuggestion?: boolean; writeLanded?: boolean } = {},
 ) {
   return writeErrorResponse(err, {
     offline: "Offline mode is on, so comments can't be edited or deleted.",
@@ -123,7 +123,7 @@ function errorResponseForEditOrDelete(
     // action attached, like an accept).
     ...(isSuggestion ? { badRequest: { status: 403, message: "You can only edit or delete your own replies." } } : {}),
     failed: `Failed to ${action} ${entity}`,
-  }, { label: `${action} of ${isSuggestion ? "suggestion " : ""}${entity} ${commentId}`, docId });
+  }, { label: `${action} of ${isSuggestion ? "suggestion " : ""}${entity} ${commentId}`, docId, writeLanded });
 }
 
 /** Re-reads a thread after a successful write, tagging any failure so it isn't
@@ -182,8 +182,7 @@ async function replyIndexBeforeDelete(
   try {
     return await findSuggestionReplyIndex(driveAuth, googleDocId, suggestionId, postId);
   } catch (err) {
-    const reauth = invalidGrantResponse(err);
-    if (reauth) throw err;
+    if (isInvalidGrantError(err)) throw err;
     logWarning(`[API] couldn't read reply positions for suggestion ${suggestionId} on ${googleDocId}: ${(err as { message?: string }).message ?? err}`);
     return null;
   }
@@ -196,10 +195,16 @@ async function replyIndexBeforeDelete(
  * read.
  */
 async function shiftCountsForDeletedReply(commentId: string, replyIndex: number) {
-  const row = await prisma.comment.findUnique({ where: { commentId } });
-  if (!row) return;
-  const next = countsAfterReplyRemoved(row, replyIndex);
-  if (next) await prisma.comment.update({ where: { commentId }, data: next });
+  // Runs right after the delete lands, inside withViewedTimePinned: a DB
+  // failure here is logged, not thrown, so it can't skip the viewed-time restore.
+  try {
+    const row = await prisma.comment.findUnique({ where: { commentId } });
+    if (!row) return;
+    const next = countsAfterReplyRemoved(row, replyIndex);
+    if (next) await prisma.comment.update({ where: { commentId }, data: next });
+  } catch (err) {
+    logError(`[API] couldn't shift read counts after deleting a reply on ${commentId}:`, err);
+  }
 }
 
 export async function PATCH(
@@ -221,26 +226,32 @@ export async function PATCH(
       if (postContentTooLong(content)) {
         return NextResponse.json({ error: "Reply is too long for Google Docs (2048 bytes max)" }, { status: 400 });
       }
+      // withViewedTimePinned still calls Drive after the write returns, so a
+      // failure there must not be reported as a failed edit.
+      let writeLanded = false;
       try {
         const driveAuth = await getDriveClient(userId);
         const suggestionId = record.googleSuggestionId!;
-        await withViewedTimePinned(driveAuth, doc.googleDocId, `edit suggestion reply=${replyId}`, () =>
-          editSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!, content)
-        );
+        await withViewedTimePinned(driveAuth, doc.googleDocId, `edit suggestion reply=${replyId}`, async () => {
+          await editSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!, content);
+          writeLanded = true;
+        });
         return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
       } catch (err) {
-        return errorResponseForEditOrDelete(err, "edit", "reply", docId, commentId, true);
+        return errorResponseForEditOrDelete(err, "edit", "reply", docId, commentId, { isSuggestion: true, writeLanded });
       }
     }
 
+    let writeLanded = false;
     try {
       const driveAuth = await getDriveClient(userId);
       const label = replyId ? `edit reply=${replyId}` : `edit comment=${commentId}`;
-      await withViewedTimePinned(driveAuth, doc.googleDocId, label, () =>
-        replyId
+      await withViewedTimePinned(driveAuth, doc.googleDocId, label, async () => {
+        await (replyId
           ? editReply(driveAuth, doc.googleDocId, commentId, replyId, content)
-          : editComment(driveAuth, doc.googleDocId, commentId, content)
-      );
+          : editComment(driveAuth, doc.googleDocId, commentId, content));
+        writeLanded = true;
+      });
 
       // Re-read from Drive so the client renders the stored content, not the
       // text it optimistically typed (Drive may normalize it).
@@ -260,7 +271,7 @@ export async function PATCH(
         threads: result.thread ? { [result.thread.id]: result.thread } : {},
       });
     } catch (err) {
-      return errorResponseForEditOrDelete(err, "edit", replyId ? "reply" : "comment", docId, commentId);
+      return errorResponseForEditOrDelete(err, "edit", replyId ? "reply" : "comment", docId, commentId, { writeLanded });
     }
   });
 }
@@ -276,28 +287,34 @@ export async function DELETE(
     const { doc, userId, userEmail, record, commentId, replyId } = target;
 
     if (record.type === CommentType.SUGGESTION) {
+      let writeLanded = false;
       try {
         const driveAuth = await getDriveClient(userId);
         const suggestionId = record.googleSuggestionId!;
         const replyIndex = await replyIndexBeforeDelete(driveAuth, doc.googleDocId, suggestionId, replyId!);
-        await withViewedTimePinned(driveAuth, doc.googleDocId, `delete suggestion reply=${replyId}`, () =>
-          deleteSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!)
-        );
-        if (replyIndex !== null) await shiftCountsForDeletedReply(record.commentId, replyIndex);
+        await withViewedTimePinned(driveAuth, doc.googleDocId, `delete suggestion reply=${replyId}`, async () => {
+          await deleteSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!);
+          writeLanded = true;
+          // Shift right away, before anything else that can throw: skipping it
+          // would make the next sync credit the next unread reply as read.
+          if (replyIndex !== null) await shiftCountsForDeletedReply(record.commentId, replyIndex);
+        });
         return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
       } catch (err) {
-        return errorResponseForEditOrDelete(err, "delete", "reply", docId, commentId, true);
+        return errorResponseForEditOrDelete(err, "delete", "reply", docId, commentId, { isSuggestion: true, writeLanded });
       }
     }
 
+    let writeLanded = false;
     try {
       const driveAuth = await getDriveClient(userId);
       const label = replyId ? `delete reply=${replyId}` : `delete comment=${commentId}`;
-      await withViewedTimePinned(driveAuth, doc.googleDocId, label, () =>
-        replyId
+      await withViewedTimePinned(driveAuth, doc.googleDocId, label, async () => {
+        await (replyId
           ? deleteReply(driveAuth, doc.googleDocId, commentId, replyId)
-          : deleteComment(driveAuth, doc.googleDocId, commentId)
-      );
+          : deleteComment(driveAuth, doc.googleDocId, commentId));
+        writeLanded = true;
+      });
 
       // Deleting a reply leaves the thread — re-sync it so replyCount and the
       // derived status flags follow. Deleting the comment removes the thread,
@@ -322,7 +339,7 @@ export async function DELETE(
       logInfo(`[Comments] ${doc.googleDocId}: deleted comment thread ${commentId}`);
       return NextResponse.json({ deleted: true });
     } catch (err) {
-      return errorResponseForEditOrDelete(err, "delete", replyId ? "reply" : "comment", docId, commentId);
+      return errorResponseForEditOrDelete(err, "delete", replyId ? "reply" : "comment", docId, commentId, { writeLanded });
     }
   });
 }
