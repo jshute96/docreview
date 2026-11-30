@@ -714,12 +714,13 @@ data; the extension leaves rows linked to both IDs to the Docs API):
 **Suggestion resolution** (Docs API thread sync and extension merge, via the shared
 `computeSuggestionStatusUpdate` in `suggestion-status.ts`; the body-only fallback marks
 resolved with no authorship data):
-- I accepted/rejected someone else's suggestion → `ARCHIVED`.
-- My suggestion, accepted with no discussion replies → `ARCHIVED` (silent accept,
-  nothing interesting to see).
-- My suggestion, rejected → stays in current status (may need follow-up).
-- My suggestion, accepted/rejected with discussion replies → stays in current status
-  (conversation worth reviewing).
+- I accepted or rejected it (my own suggestion or someone else's) → `ARCHIVED`, like a
+  comment I resolved myself.
+- My suggestion, accepted by someone else with no discussion replies → `ARCHIVED` (silent
+  accept, nothing interesting to see).
+- My suggestion, rejected by someone else → stays in current status (may need follow-up).
+- My suggestion, accepted/rejected by someone else with discussion replies → stays in
+  current status (conversation worth reviewing).
 - Unarchive (doc level) only when `doc.role === "AUTHOR"` (new suggestions on my docs).
 - Always counts as non-resolve activity.
 

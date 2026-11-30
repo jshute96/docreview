@@ -59,8 +59,10 @@ export function computeSuggestionStatusUpdate(
   // fires before computeCommentStatus).
   if (existing.status === CommentStatus.MUTED) return undefined;
 
-  // I accepted/rejected someone else's suggestion → ARCHIVED (parallels iResolvedIt)
-  if (s.resolved && s.iResolvedIt && !s.isThreadAuthor) return CommentStatus.ARCHIVED;
+  // I accepted or rejected it → ARCHIVED, whoever wrote the suggestion. Same as
+  // a comment I resolved myself (computeCommentStatus): closing it was my own
+  // action, so there's nothing left for me to look at.
+  if (s.resolved && s.iResolvedIt) return CommentStatus.ARCHIVED;
 
   // My suggestion was accepted with no discussion replies → ARCHIVED (silent accept,
   // nothing interesting to see). Rejections or threads with replies stay — may need
