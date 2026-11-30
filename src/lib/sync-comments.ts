@@ -43,7 +43,7 @@ export async function bumpLastCommentActivity(
 /**
  * Find existing suggestion rows in a doc that match a given content hash and
  * have not yet been paired with a disco ID (`googleCommentId: null`). Used by
- * Gmail and extension merge paths to decide whether to enrich an existing
+ * the Gmail merge path to decide whether to enrich an existing
  * Drive-sourced row or insert a new one.
  */
 export async function findUnlinkedSuggestionsByHash(
@@ -808,7 +808,7 @@ async function updateExistingComment(
  *   I resolved it → ARCHIVED
  *   New activity + (mentioned/assigned/doc author/participant) → INBOX
  *
- * Keep in sync with computeSuggestionStatusUpdate() in extension-suggestion-merge.ts.
+ * Keep in sync with computeSuggestionStatusUpdate() in suggestion-status.ts.
  */
 function computeCommentStatus(
   doc: Doc,
@@ -933,7 +933,7 @@ interface SuggestionSyncResult {
  * type for open suggestions; closed ones have no text left in the body.
  *
  * Status, read tracking and doc unarchive use the shared suggestion rules
- * (suggestion-status.ts), the same ones the extension merge applies.
+ * (suggestion-status.ts).
  *
  * `threads` must come from a successful read: rows absent from it are closed.
  * With full-thread data, absence means the suggestion no longer exists at all

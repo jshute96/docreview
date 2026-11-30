@@ -15,8 +15,9 @@ import { formatDateFriendly, isUnparseableDateString } from "@/lib/utils";
 export function FriendlyDate({ date, className }: { date: Date | string | null; className?: string }) {
   let parsed: Date | null = null;
   if (typeof date === "string") {
-    // Backstop, expected never to fire: scraped Docs timestamps are resolved to
-    // real dates by parseExtensionTimestamp() before they reach the UI. A string
+    // Backstop, expected never to fire: every timestamp source we use gives real
+    // dates (the DOM-scraped relative times this guarded against are no longer
+    // displayed). A string
     // that arrives here still unresolved is shown as-is rather than converted —
     // an unparseable one would make Intl throw, and a year-less one like
     // "6:29 PM Feb 21" would silently format as year 2001 (how V8 parses it).

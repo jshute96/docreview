@@ -1,7 +1,5 @@
 // Status and doc-unarchive rules for an existing suggestion row receiving new
-// thread data. Shared by the Docs API suggestion-thread sync (sync-comments.ts)
-// and the extension merge (extension-suggestion-merge.ts), so a suggestion
-// moves between Inbox/Archived the same way whichever source saw the change.
+// thread data from the Docs API suggestion-thread sync (sync-comments.ts).
 //
 // These parallel the comment rules (computeCommentStatus / updateExistingComment
 // in sync-comments.ts, and docs/inbox-states.md), adapted for suggestions:

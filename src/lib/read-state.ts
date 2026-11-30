@@ -103,9 +103,8 @@ export function unreadMessageCount(c: { readMessageCount: number; replyCount: nu
   return Math.max(0, totalMessageCount(c.replyCount) - c.readMessageCount);
 }
 
-/** Slot flags for a source that has no tombstones — extension-scraped
- *  suggestions and Gmail-synthesized threads, where slot space and render space
- *  coincide. Lets those paths use the same helpers as Drive sync. */
+/** Slot flags for a source that has no tombstones — Gmail-synthesized
+ *  threads, where slot space and render space coincide. Lets those paths use the same helpers as Drive sync. */
 export function noTombstones(replyCount: number): boolean[] {
   return new Array(replyCount).fill(false);
 }
@@ -119,9 +118,10 @@ export function isThreadRead(c: { readMessageCount: number; replyCount: number }
 
 /**
  * The read boundary to store for a thread that already exists in the DB. Shared
- * by comment sync (`buildCommentUpdate`) and the extension suggestion merge,
- * which apply the same rules but compute `hasActivity` differently — Drive has
- * a trustworthy thread timestamp, the extension's DOM-scraped ones are imprecise.
+ * by comment sync (`buildCommentUpdate`) and the suggestion-thread sync
+ * (`updateExistingSuggestion`), which apply the same rules but compute
+ * `hasActivity` differently — comments use Drive's thread timestamp, suggestions
+ * only new reply slots and resolve flips.
  *
  * - No activity → carry the stored boundary forward.
  * - I posted the latest message → the whole thread is read.

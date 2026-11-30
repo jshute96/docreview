@@ -1,11 +1,11 @@
-// @-mention helpers shared by the Drive comment parser (google-drive.ts), the
-// Docs API suggestion-thread parser (docs-suggestion-threads.ts) and the
-// extension merge. Kept in its own module so those don't import each other.
+// @-mention helpers shared by the Drive comment parser (google-drive.ts) and the
+// Docs API suggestion-thread parser (docs-suggestion-threads.ts). Kept in its own
+// module so those don't import each other.
 
 /**
  * Compute mentionedMeUnreplied from per-reply mention and authorship flags.
- * Shared by parseDriveComment (Drive API data) and computeMentionFlags
- * (extension DOM data) — keep them in sync.
+ * Shared by parseDriveComment (Drive API data) and parseSuggestionThread
+ * (Docs API suggestion threads).
  *
  * Logic: find the last reply that @mentions the user. If no reply after that
  * is authored by the user, the mention is "unreplied". If only the top-level

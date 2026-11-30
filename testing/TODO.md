@@ -147,7 +147,7 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Reject without a reply marks the suggestion resolved with a "Rejected" post
 - [ ] A refused Accept (no edit access) shows the route's message and keeps the reply text
 - [ ] Editing and deleting my reply on a suggestion goes through and re-renders the thread
-- [ ] A suggestion only Gmail/the extension has seen (no suggest.* ID) shows no reply box, and its Refresh still uses the extension
+- [ ] A suggestion only a Gmail notification has seen (no suggest.* ID) shows no reply box; its Refresh loads the thread through the Docs API and links the row, after which reply/Accept/Reject appear
 
 ### Suggestions Sync
 
@@ -165,7 +165,7 @@ against `app-offline/` as it stands.
 - [*] A suggestion withdrawn by its author is resolved on the next refresh
 - [*] Docs API threads refused (403): refresh falls back to the body-only suggestion sync
 - [ ] Suggestion threads (with reply text and authors) appear in the panel without the Chrome extension, and the Open button jumps to the suggestion
-- [ ] The extension doesn't overwrite a suggestion row the Docs API has linked (timestamps don't flap between the two)
+- [ ] Deleting a reply on a suggestion: the reply count drops, and a later new reply still shows as unread
 
 ### Suggestions Display
 - [ ] Suggestions appear in same table as comments
@@ -180,7 +180,6 @@ against `app-offline/` as it stands.
 - [ ] Non-text suggestions show "Suggestion: description" with anchor text blockquote
 - [ ] Non-text suggestions show "on ..." suffix in collapsed row
 - [ ] Expanded suggestion renders like a comment: anchor blockquote, author+date, content (green if mine)
-- [ ] Extension-sourced suggestion dates render in the same format as comment dates (scraped year-less timestamps like "6:29 PM Feb 21" are resolved to a real date, not shown raw or as year 2001)
 - [ ] Unknown author shows "Unknown author" in expanded view
 - [ ] User's own name shown (not "Unknown author") for own suggestions when userName available
 - [ ] Synthesized thread hint: "process in doc" when no extension, "synced from Drive" when no disco ID, "open the doc" when extension available
@@ -380,7 +379,7 @@ against `app-offline/` as it stands.
 ### Smart Unarchive
 - [ ] Archived doc returns to Inbox on: new inbox comment, new @mention, reshare via Gmail
 - [ ] Extension-triggered comment sync unarchives doc when comment moves to Inbox
-- [ ] Extension suggestion merge unarchives doc when suggestion moves to Inbox
+- [ ] Extension-triggered suggestion sync unarchives doc when suggestion moves to Inbox
 - [ ] Gmail suggestion merge unarchives doc when suggestion is promoted/inserted as Inbox
 - [ ] Does NOT unarchive on: muted comments (unless @mentioned), my own activity (thread already read)
 - [ ] Archiving a doc that has an Inbox thread someone else resolved sticks: repeated refreshes leave it archived, because the resolve unarchives only on the sync that first sees it (same for a suggestion someone else accepted)
@@ -449,12 +448,11 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Folding counts only the messages actually drawn: a read run containing a tombstone doesn't hide the wrong messages
 - [ ] Comment search doesn't match a thread on a deleted reply: Drive strips the placeholder's author and content, and neither reaches the search text
 - [ ] Gmail notification on a suggestion with a deleted reply: the reply total rises and the new replies show unread, and a following sync doesn't mark them unread a second time
-- [ ] Extension scrape of a suggestion whose reply total Gmail already raised doesn't pull it back down, and doesn't re-mark read replies unread on the next sync
 
-### Suggestion Updates (Chrome extension sync only — only source with reply-authorship data)
+### Suggestion Updates (Docs API thread sync)
 - [ ] Suggestion read count set from my last action: my reply/accept/reject → read; theirs → unread
-- [ ] Suggestion read count sticky across extension syncs when no new replies and no resolve-state change
-- [ ] First-time extension enrichment of a Drive-/Gmail-first suggestion computes the read count fresh (doesn't preserve the schema-default 0)
+- [ ] Suggestion read count sticky across syncs when no new replies and no resolve-state change
+- [ ] Accepting or rejecting a suggestion myself archives it, whoever wrote it
 
 ### Reply & Resolve
 - [ ] Reply posts to Google Drive, syncs back
@@ -525,15 +523,12 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Comment anchor text (quotedFileContent) matches even when the quoted text is inside a table
 
 ### Cross-source suggestion matching
-- [ ] Content hash matches across Drive sync, Gmail sync, and extension sync for text suggestions
-- [ ] Content hash matches across all three sources for OTHER (formatting) suggestions (all use empty strings)
-- [ ] Drive-created suggestion matched by hash when Gmail notification arrives (no googleSuggestionId yet)
-- [ ] Extension-created suggestion matched by hash when Drive sync runs
+- [ ] Gmail notification for a thread-linked suggestion joins its row by disco ID (no duplicate)
+- [ ] Content hash matches between the Docs API body (fallback) and Gmail sync for text suggestions
+- [ ] Drive-created suggestion matched by hash when Gmail notification arrives (body-only fallback, no disco ID yet)
 - [ ] Multiple formatting suggestions on same doc: hash collision doesn't cause incorrect merges (primary match uses IDs)
-- [ ] Disco-only row (Gmail/extension-first, has googleCommentId) merges with suggestion-only partner (Docs-API-first, has googleSuggestionId) when both reference the same suggestion — one row remains, no duplicates
-- [ ] Partner merge happens on all three sync paths (Drive, Gmail, Extension) when that path runs first after the two rows exist
-- [ ] Gmail merge only fills `suggestionContentHash` when missing (does not overwrite a hash written by Drive or Extension, since Gmail text is a stale snapshot)
-- [ ] A suggestion with a missing/malformed disco ID is skipped rather than written to `googleCommentId` — no row is inserted, no partner row is deleted, and the suggestion merges normally on the next scrape that carries a real ID
+- [ ] Disco-only row (Gmail-first) and suggestion-only row (body-only sync) for the same suggestion are merged by the next thread sync — one row remains
+- [ ] Gmail merge only fills `suggestionContentHash` when missing (Gmail text is a stale snapshot)
 
 ---
 
@@ -583,11 +578,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Sharing invitation emails get "Open in Docreview" link
 - [ ] Links resolve doc URL at click time (Gmail changes content without reloading, so injection-time URLs go stale)
 
-### Extension Comment/Suggestion Fetching
-- [ ] `getComment(discoId)` finds comment in anchored view without opening pane
-- [ ] `getComment(discoId)` opens pane and retries when comment not in anchored view (resolved/unanchored)
-- [ ] `getSuggestion(discoId)` finds suggestion in anchored view without opening pane
-- [ ] `getSuggestion(discoId)` opens pane and retries when suggestion not in anchored view
+### Extension Thread Info Fetching
+- [ ] `getComment(discoId)` finds a comment or a suggestion in anchored view without opening pane
+- [ ] `getComment(discoId)` opens pane and retries when the item is not in anchored view (resolved/unanchored)
+- [ ] `getCommentsAndSuggestions()` returns only `{ id, originalContentDeleted, tabName }` for comments and suggestions
 - [ ] `getComments()` / `getSuggestions()` / `getCommentsAndSuggestions()` load all comments before returning
 - [ ] `getComment()` / `getSuggestion()` called with no ID return null and warn — they must not fall through to the unfiltered list and return an arbitrary item
 - [ ] `findCommentByDiscoId(null)` returns null — must not match an item whose disco ID couldn't be extracted (`getDiscoId()` returns null for those, which compared equal)
@@ -595,14 +589,9 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] `fetchCommentsAndSuggestions()` retries in-page and recovers items whose disco ID wasn't extractable on the first pass (e.g. scrape run before the pane's click handlers are wired up)
 - [ ] Partial scrape (`missingIdCount > 0`) auto-retries on a timer and recovers without a manual Refresh — including when the doc tab was already open (so `docReady` has already fired and won't fire again)
 - [ ] Partial-scrape retries are bounded — a doc that never yields disco IDs stops retrying instead of looping forever
-- [ ] Suggestions rejected by the server's `isDiscoId()` check (non-zero `skipped`) also mark the fetch partial and trigger a retry, even when the extension reported nothing missing
 - [ ] Extension reload with a doc tab already open: the version guard replaces the stale `window.__docreviewDisco`, so methods added by the new build are available without reloading the tab
 - [ ] Re-injecting a newer helper build calls the old `teardown()` — no duplicate comment-selection messages and no leaked polling interval afterwards
 - [ ] Partial-scrape retry budget resets after a complete scrape (a later unrelated partial gets a fresh set of retries)
-- [ ] Per-suggestion Refresh whose disco ID the server rejects shows an error toast instead of silently appearing to save
-- [ ] Server merge failing outright (5xx / network) is treated as partial and retried — the page must not mark extension suggestions loaded when nothing was persisted
-- [ ] Expired token during the merge does NOT trigger the retry loop (reauth toast fires once; no repeated attempts)
-- [ ] Per-suggestion Refresh does not broadcast a cross-tab change when the merge failed or was rejected (other tabs shouldn't re-fetch for a change that never landed)
 - [ ] A complete scrape disarms a retry armed by an earlier partial (no redundant extension round-trip fires afterwards)
 - [ ] Gmail notification whose `disco=` value is malformed (not merely absent) doesn't write it to `googleCommentId` — the comment is skipped, the suggestion stores null and stays eligible for hash merging
 - [ ] `loadAllComments()` short-circuits on subsequent calls after a successful settle, while items remain in the DOM
@@ -722,13 +711,13 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Partial refresh failure: summary shows error count, successful syncs still applied
 - [ ] Offline mode: all Drive/Docs/Gmail API calls gracefully skipped with logged warnings
 - [ ] View-only doc: comments page shows comments from Drive API (no extension data)
-- [ ] View-only doc: extension fetches (getComment, getSuggestion) return gracefully (no 5s hang)
+- [ ] View-only doc: extension fetches (getComment, getCommentsAndSuggestions) return gracefully (no 5s hang)
 - [ ] Doc with no comments *that the user can comment on*: comments page shows the ordinary empty state ("No comments yet")
 - [ ] View-only doc with genuinely no comments: shows "Comments not visible on this document.", not the ordinary empty state — the two are indistinguishable from Drive and this is the deliberate choice
 - [ ] No-comment-permission doc: comments page shows "Comments not visible on this document." (not "No comments") — covers both Drive shapes: `comments.list` refused with a 403, and it succeeding with an empty list while `capabilities.canComment` is false
 - [ ] Deleted/inaccessible doc (Drive 404): comments page shows "Comments not visible on this document." (not a load error)
 - [ ] Reply on a doc where comment access was revoked: shows the permission message, not a generic failure
-- [ ] Extension suggestion sync: the cross-tab event is recognized as a suggestion (re-scrapes the extension, no Drive thread fetch for a disco ID Drive doesn't know)
+- [ ] Extension suggestion sync: the cross-tab event is recognized as a suggestion (re-reads suggestion threads via /content, no Drive thread fetch for a disco ID Drive doesn't know)
 - [ ] Reply that posts but can't be re-read: message says it was posted (so the user doesn't post twice) and the thread stays on screen
 - [ ] Add by URL when Drive lookup fails transiently: shows an error instead of adding a doc titled "Unknown title"
 - [ ] No-comment-permission doc: Gmail-sourced comments appear in the comment list with placeholder suggestion details
@@ -754,7 +743,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] This all works on multi-level nested tabs too
 
 ### Chrome Extension
-- [ ] Extension suggestion scraping finds suggestions on all tabs
+- [ ] Extension thread info (orphaned flag, tab name) is found for suggestions on all tabs
 - [ ] Extension comment activity sync works for actions on non-first tabs
 - [ ] Comment navigation (Docreview → Google Docs) works for comments on non-first tabs
 - [ ] Comment selection sync works across tabs

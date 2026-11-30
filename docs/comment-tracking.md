@@ -300,8 +300,8 @@ the client that converts — in on the way to the panel, back out when a read-po
 writes — so `CommentThreadPanel` and `thread-fold.ts` do their index arithmetic entirely in
 render space and never learn that slots exist.
 
-Sources with no tombstone concept — extension-scraped suggestions, threads synthesized from
-Gmail notifications — have no deleted slots, so the two spaces coincide and every conversion is
+Sources with no tombstone concept — Docs API suggestion threads (which drop deleted replies),
+threads synthesized from Gmail notifications — have no deleted slots, so the two spaces coincide and every conversion is
 the identity (`noTombstones`).
 
 The boundary is still clamped to the current slot total. Slot counts are monotonic in every
@@ -377,22 +377,22 @@ thread you'd read shows only the new replies as unread.
 
 Suggestions are read-tracked exactly like comments once the Docs API suggestion-thread sync
 has linked them (`syncSuggestionThreads` in `sync-comments.ts`, see `docs/suggestions.md`):
-the thread's posts give per-reply authorship, the accept/reject post counts as a reply (the
-suggestion's "resolve"), and deleted posts keep their slot, so `replySlotCount`,
-`readSlotCount` and the render-space caches mean the same thing as for comments and go
-through the same `nextReadSlotCount` / `renderReadCount` helpers.
+the thread's posts give per-reply authorship, and the accept/reject post counts as a reply
+(the suggestion's "resolve"), so the counts go through the same `nextReadSlotCount` /
+`renderReadCount` helpers as comments. The one difference is that the Docs API drops a
+deleted reply rather than keeping a tombstone, so a suggestion's slot count is a live count
+and can go down — see ["Suggestions have no tombstones"](#suggestions-have-no-tombstones-and-what-that-costs).
 
-Two exceptions:
+Two further exceptions:
 
 - **The first link is a quiet baseline.** A row the body-only sync created before thread
   data existed holds zeros, not an earlier view of the thread, so diffing against it would
   mark every old reply unread. The first sync that links it to a thread (no disco ID before)
   marks the thread read and leaves status alone except for an Inbox→Archived move when it
   has closed.
-- **Rows the Docs API hasn't linked** (only Gmail or the extension has seen them, or the doc
-  is in the body-only fallback) get their counts from those sources, as described below. Of
-  those, only the extension has per-reply authorship; Gmail merges write the reply counts and
-  nothing else.
+- **Rows the Docs API hasn't linked** (only a Gmail notification has seen them, or the doc is
+  in the body-only fallback) get their counts from Gmail, as described below — reply counts
+  and nothing else.
 
 ### Gmail raises the total without moving the boundary
 
@@ -426,29 +426,21 @@ reply — see ["Suggestions have no tombstones"](#suggestions-have-no-tombstones
 below.) The two maxes also preserve the live-≤-slots ordering: both take the max against the
 same N, and `replySlotCount` starts at or above `replyCount`.
 
-The extension merge (`buildExtensionSuggestionUpdate`) takes the same max for the same
-reason: it scrapes the rendered thread, which hides deleted replies, so its count is a live
-one too. Only `replySlotCount` is guarded that way -- `replyCount` is a plain overwrite,
-since it is meant to track what the thread currently draws.
-
 `mergeCommentsFromGmail` has no such interaction: it only inserts threads Drive couldn't
 supply (docs where `comments.list` returns 403) and is a no-op when the row already exists,
 so Gmail never revises an existing comment's reply count. Inserted rows start fully unread.
 
 ### Suggestions have no tombstones, and what that costs
 
-*This now applies only to suggestion rows the Docs API thread sync hasn't linked — rows only
-Gmail or the extension has seen, and docs in the body-only fallback. Docs API suggestion
-threads report deleted posts (`Post.deleted`, kept in place with content and author
-stripped — per the API reference; not yet observed in testing), so a linked suggestion gets
-the same slot-space protection as a comment.*
-
 Comments are safe against a deleted reply because Drive hands back a tombstone in its
 original slot, so the read boundary is anchored to positions that never move. **No suggestion
-source has that signal.** The Docs API returns no reply data at all; Gmail notifications and
-the extension's DOM scrape both list only what Google currently *renders*, and Google hides
-deleted replies. So for suggestions the read boundary is a plain count against a live count,
-and two things can go wrong. Both are known and accepted — see the rationale below.
+source has that signal.** The Docs API suggestion thread simply omits a deleted reply
+(observed: `Post.deleted` is in the reference, but deleted posts aren't returned), and Gmail
+notifications list only what Google currently *renders*. So for suggestions the read boundary
+is a plain count against a live count. The thread sync writes that live count as
+`replySlotCount`, so after a deletion it goes down, and `nextReadSlotCount` clamps the stored
+boundary to it — which keeps a *later* reply detectable as new. Two things can still go wrong.
+Both are known and accepted — see the rationale below.
 
 **A deletion below the boundary slides it.** Delete a reply the user had already read and
 every later message shifts down one position, so the stored boundary now covers one message
@@ -456,37 +448,24 @@ more than it should and the first unread reply is silently credited as read. Thi
 the failure `readSlotCount` was introduced to stop for comments; there is no equivalent
 protection here.
 
-**A deletion can cancel out a new reply.** `replyCount` is stored as
-`max(source's live count, stored)`. If a reply is deleted and another is posted between two
-syncs, the live count is unchanged, the max writes nothing, and the new reply never becomes
-unread. This is the one case where the counts hide a reply rather than over-report — the
-"errs low, never hides one" guarantee above covers `replySlotCount`, not this.
+**A deletion can cancel out a new reply.** If a reply is deleted and another is posted between
+two syncs, the live count is unchanged, so the new reply isn't seen as a new slot and never
+becomes unread.
 
-There is a third, cosmetic consequence: because `replyCount` only ratchets up, a deleted reply
-leaves the total permanently inflated on a suggestion Gmail is the only source for, showing a
-phantom unread message. The Docs API never writes `replyCount`, so only an extension sync
-(which overwrites it outright) or a manual "mark read" clears it.
+On a row only Gmail has updated, `replyCount` is a high-water mark, so a deleted reply can
+also leave a phantom unread message until the thread sync links the row and writes the live
+count (or the user marks it read).
 
 **Why we live with it.** Most suggestions never get a reply thread at all, and a reply being
 *deleted* on one is rarer still; when it does happen the error is one message wide and clears
 the next time anything else happens in the thread.
 
-**Why not a timestamp watermark.** The obvious fix is to store the timestamp of the last read
-reply instead of a count: deletions at or below it wouldn't move the boundary, and anything
-newer would still read as unread. It fails on the timestamps we actually have. Extension
-timestamps are DOM-scraped strings like `"6:29 PM Feb 21"` — minute precision, no year (the
-year is inferred with a roll-back-if-future heuristic) and **no timezone**, so
-`parseExtensionTimestamp` resolves them in the runtime's zone, which on the merge path is the
-*server's*. Gmail's are minute precision and explicitly UTC. The Docs API supplies none. So
-for one physical reply, two sources can disagree by the server's whole UTC offset, and a
-watermark written by one and compared by the other would be hours off in a direction that
-either hides new replies or re-unreads old ones — strictly worse than counts, which at least
-agree on a single integer scale across sources. Minute-level collisions are a second, smaller
-problem: two replies in the same minute are indistinguishable to a `>` test, where counts
-handle ties fine. If this ever needs to be exact, the mechanism to reach for is identity, not
-time — have the extension emit a stable per-reply key (author plus a text hash) and store the
-key of the last read reply, which handles deletions precisely with no ordering or clock
-assumptions.
+**If it needs to be exact.** Identity is the mechanism: Docs API posts carry stable
+`postId`s, so storing the last-read post's ID (and finding its position in the current
+thread) would handle deletions precisely with no ordering or clock assumptions. A timestamp
+watermark is also workable now — Docs API `createTime`s are exact and zoned, unlike the
+DOM-scraped, zone-less extension times that ruled it out before — but Gmail-only rows would
+still have minute-precision times. Either needs a schema change.
 
 ### Display
 
@@ -546,8 +525,7 @@ past the stored size, the client first syncs that thread (the `POST` refresh, wh
 normal case.
 
 A linked suggestion syncs through the Docs API (`syncSingleSuggestion`) the same way; one only
-Gmail or the extension has seen syncs through the extension, and only when the extension is
-there to ask. Either kind can still come back short — the sync can fail, and a suggestion's stored
+Gmail has seen is linked by that same sync (by disco ID). Either kind can still come back short — the sync can fail, and a suggestion's stored
 count can exceed what the panel renders — and the clamp then puts the read point somewhere other
 than where the click asked for. The client says so rather than leaving rails that didn't move,
 except when the sync itself already reported a failure.
@@ -643,10 +621,11 @@ warrant moving the doc back to INBOX. An ARCHIVED doc moves back to INBOX when t
 is set.
 
 The `unarchiveDocIfNeeded()` helper in `sync-comments.ts` encapsulates this check and is
-called from three paths:
+called from these paths:
 1. **Bulk/single-doc refresh** (`refresh.ts`) — after `syncComments()` and Gmail suggestion merge
-2. **Extension comment sync** (`sync-comments/[googleDocId]/route.ts`) — after `syncComments()`
-3. **Extension suggestion merge** (`extension-suggestions/route.ts`) — after `mergeExtensionSuggestions()`
+2. **Extension sync hint** (`sync-comments/[googleDocId]/route.ts`) — after `syncComments()`
+3. **Per-thread sync and writes** (`threads` POST, `threads/reply`, `threads/edit`) — after
+   `syncSingleComment()` / `syncSingleSuggestion()`
 
 **Recency cutoff (bulk refresh only):** During bulk refresh, an additional check gates
 unarchive on the doc's `lastCommentActivity` being newer than a cutoff derived from the
@@ -668,8 +647,8 @@ in inbox when first synced. See [Phase 3.5 — Smart Unarchive](./refresh.md#pha
    flip to true), not on the standing resolved state: a thread that stays INBOX and
    resolved would otherwise re-unarchive its doc on every sync, and the doc could never
    be archived.
-5. **New suggestion with INBOX status** — a new suggestion (from Docs API, Gmail, or
-   extension) that gets INBOX status triggers unarchive.
+5. **New suggestion with INBOX status** — a new suggestion (from the Docs API or Gmail)
+   that gets INBOX status triggers unarchive.
 6. **Existing suggestion with new activity** — the suggestion mirror of comment rules
    2–4: a suggestion moving ARCHIVED → INBOX, a new non-self reply on an already-INBOX
    suggestion, or someone else accepting/rejecting it for the first time triggers unarchive.
@@ -686,20 +665,13 @@ in inbox when first synced. See [Phase 3.5 — Smart Unarchive](./refresh.md#pha
   as read and `ARCHIVED`, with no unarchive.
 - **Docs API body-only fallback** (threads unavailable): `status: "INBOX"` when
   `doc.role === "AUTHOR"`; otherwise `"ARCHIVED"`. No participation/mention data.
-- **Extension path**: applies comment-like rules — `@-mention → INBOX`, `resolved → ARCHIVED`,
-  `doc author or participant → INBOX`, otherwise `ARCHIVED`.
-- **Extension enrichment**: when the extension first enriches a Docs API-created suggestion
-  (adding the disco ID), both the initial status and `readSlotCount` are re-evaluated with
-  the now-available participation data. This corrects cases like "my suggestion on a REVIEWER
-  doc" from ARCHIVED to INBOX, and seeds the read count from the per-reply authorship flags.
 - **Gmail-first inserts**: always `"INBOX"` (notification = interesting activity).
 - Gmail merge promotes unresolved `ARCHIVED` suggestions to `INBOX`; already-resolved and `MUTED` rows stay unchanged.
-- Extension merge applies activity-based status transitions on existing suggestions
+- The Docs API thread sync applies activity-based status transitions on existing suggestions
   (same rules as comments: new reply @-mention breaks MUTED, new activity + relevance
   promotes ARCHIVED → INBOX).
 
-**Suggestion read state** (Docs API thread sync and extension merge — Gmail has no authorship
-data; the extension leaves rows linked to both IDs to the Docs API):
+**Suggestion read state** (Docs API thread sync — Gmail has no authorship data):
 - Seeded with `initialReadMessageCount`: messages through my last contribution, where the
   accept/reject action counts as a reply. Mirrors what `deriveCommentFlags` feeds comment sync.
 - Preserved across updates when there is no new activity (no new replies, no resolve-state
@@ -711,9 +683,8 @@ data; the extension leaves rows linked to both IDs to the Docs API):
   status to be INBOX — when silent-accept sends a suggestion to ARCHIVED, the doc is
   not resurfaced.
 
-**Suggestion resolution** (Docs API thread sync and extension merge, via the shared
-`computeSuggestionStatusUpdate` in `suggestion-status.ts`; the body-only fallback marks
-resolved with no authorship data):
+**Suggestion resolution** (Docs API thread sync, via `computeSuggestionStatusUpdate` in
+`suggestion-status.ts`; the body-only fallback marks resolved with no authorship data):
 - I accepted or rejected it (my own suggestion or someone else's) → `ARCHIVED`, like a
   comment I resolved myself.
 - My suggestion, accepted by someone else with no discussion replies → `ARCHIVED` (silent
@@ -888,31 +859,19 @@ Instead, each layer drops the item and treats it as a transient failure:
 |---|---|
 | `iterateItems` (`background-injected.js`) | Drops the item, counts it in `missing` |
 | `fetchCommentsAndSuggestions` (`background-injected.js`) | Retries the scrape in-page (3 attempts, 200ms apart, bounded by a deadline), then reports `missingIdCount` |
-| `getCommentsAndSuggestionsFromDoc` (`bridge-to-extension.ts`) | Passes `missingIdCount` through to the caller |
-| `doc-detail.tsx` | Merges what it got, leaves `extensionSuggestionsLoaded` clear, and schedules a re-fetch (3 retries, 2s apart; the budget resets once a scrape comes back complete, so it's per-episode rather than per-page-load) |
-| `mergeExtensionSuggestions` | Filters with `isDiscoId()` and reports `skipped` — backstop against a stale extension build |
+| `getThreadInfoFromDoc` (`bridge-to-extension.ts`) | Passes `missingIdCount` through to the caller |
+| `doc-detail.tsx` | Merges what it got, leaves `extensionInfoLoaded` clear, and schedules a re-fetch (3 retries, 2s apart; the budget resets once a scrape comes back complete, so it's per-episode rather than per-page-load) |
 
-Three subtleties in that chain:
+The extension no longer writes to the database (its suggestion merge was removed once the
+Docs API provided suggestion threads), so a missing ID now only costs the page a thread's
+"Deleted" badge or tab name until the re-fetch.
+
+One subtlety in that chain:
 
 - **The client can't rely on `docReady` to trigger the retry.** The extension fires
   `docReady` once per doc page load, so when the Google Doc tab was already open before the
   comments page mounted, it has already fired and the handler never runs. Hence the explicit
   timer in `doc-detail.tsx` — without it, the only recovery would be a manual Refresh.
-- **The extension's check and the server's `isDiscoId()` are not the same expression**, so a
-  suggestion can survive the scrape (not counted in `missingIdCount`) and still be rejected by
-  the server. `doc-detail.tsx` therefore treats a non-zero `skipped` in the merge response as a
-  partial result too, and retries on that signal as well.
-- **A merge that never happened counts as partial.** The client helper returns `null` (not
-  `0`) when the POST fails, so a 5xx or network blip can't be read as "nothing was skipped."
-  Without that distinction the most likely failure — the whole request failing — would mark
-  the load complete and switch off the retry path entirely. The exception is an expired
-  token: `apiFetch` throws `ApiAuthError` and the reauth toast has already fired, so that
-  case is guarded with `isAuthError` and deliberately does *not* retry.
-
-Merging a partial result is only safe because `mergeExtensionSuggestions` is purely
-additive — it never treats "absent from this payload" as resolved or deleted, so a short
-batch can't retract anything. Don't add deletion reconciliation there without revisiting
-this.
 
 The Gmail paths follow the same rule. `extractDiscoId` is an unvalidated regex capture off the
 notification URL, so it can return `""` *or* a non-empty malformed value from a mangled link —

@@ -335,7 +335,7 @@ via the Docs API (with `includeTabsContent: true` to capture suggestions from al
 Every suggestion thread — open, accepted or rejected — is stored as `type: "SUGGESTION"` with
 both its `suggest.xxx` ID and its disco ID, and synced like a comment thread: real
 timestamps, authorship, mentions, reply counts and read state, with status and unarchive
-rules shared with the extension merge. New rows are bulk-inserted with `createMany`; existing
+rules parallel to comments'. New rows are bulk-inserted with `createMany`; existing
 rows are written only when something changed. Rows whose suggestion is no longer in the list
 (withdrawn by its author) are marked resolved; rows with only a disco ID only on a full sync.
 When the Docs API won't return the threads (403), the sync falls back to the older body-only
@@ -396,12 +396,9 @@ with its comments array, plus thread details, suggestion content, document text,
 `docs/api-routes.md`), which lets a refresh both raise and clear the "Comments not visible"
 empty state. `DocDetail` destructures all of this from the response and updates state
 directly — no follow-up `/comments` or `/content` fetches needed. After applying the server
-response, the client also runs `fetchExtensionCommentsAndSuggestions()` to fetch both suggestion data and
-comment info from the Chrome extension (if available). For suggestions the Docs API thread
-data now takes precedence (it is keyed by `suggest.xxx`, the row's lookup key); extension data
-fills in suggestions the Docs API hasn't linked yet and the tab/orphan flags only the DOM has.
-Comment info
-merges `originalContentDeleted` flags into the thread map for orphaned comment detection. The owner and modified date in the header
+response, the client also runs `fetchExtensionThreadInfo()` to read the DOM-only thread flags
+(`originalContentDeleted`, `tabName`) for comments and suggestions from the Chrome extension
+(if available), and merges them into the thread map for orphan detection. The owner and modified date in the header
 reflect the latest Drive data without a page reload. Titles are fetched separately via the
 browser's title cache.
 

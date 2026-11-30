@@ -59,7 +59,8 @@ Easy:
 * we can't get comments incrementally.  we always scan all of them.
 * suggestions: the Docs API now has threads, replies, authors, status, accept/reject (see docs/suggestions.md). Remaining:
   * the suggestion itself (head post) can't be edited; withdrawing one (deleteSuggestion) isn't offered
-  * not yet verified: deleted replies as `deleted` placeholders, suggestions in headers/footers/footnotes, commenter/viewer behavior
+  * deleted replies are dropped from suggestion threads (no tombstones), so a delete + new reply between syncs can hide the reply; posts have IDs and exact createTimes now, so an ID-based read boundary could fix this (schema change)
+  * not yet verified: suggestions in headers/footers/footnotes, commenter/viewer behavior
   * the extension is still the only source for "original content deleted" on suggestions
 * for comments, the API can't tell us if they're attached to deleted text
   * the extension detects this from the doc's "Original content deleted" marker,
@@ -72,7 +73,7 @@ Easy:
 * *the quoted text we display for comments is always a snapshot from creation time*
 * other locales / languages - some parsing code for emails, times and dates, etc, won't work right
 * we match suggestions across drive/gmail/extension by hash on old/new text, but text is empty for format and spacing changes, so they'll have collisions
-  * now only a fallback: the Docs API thread sync gives every suggestion its disco ID, so Gmail and the extension join by ID
+  * now only a fallback: the Docs API thread sync gives every suggestion its disco ID, so Gmail joins by ID
 
 ## consider later
 * we fetch all comments with full reply text when opening the comments page

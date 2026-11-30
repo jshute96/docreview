@@ -60,11 +60,15 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
 - `author.me` is `true` for the signed-in user and **absent** (not `false`) for others.
 - @-mentions are `mailto:` links in `contentHtml` (and `@email` in `content`).
 - `addCommentReply` / `acceptSuggestion` / `rejectSuggestion` show up in an immediate re-read.
+- **Deleted replies are dropped, not returned as placeholders.** Despite `Post.deleted` in the
+  reference, a thread with a deleted reply simply lists the remaining ones, and there is no
+  `includeDeleted`-style option. The deletion does bump the head post's `updateTime`. So
+  suggestion threads have no tombstones — see
+  [Read tracking can't see deleted replies](#read-tracking-cant-see-deleted-replies). (The
+  parser still honors `deleted: true` if it ever appears.)
 
-**Not yet verified:** that deleted replies come back as `deleted: true` placeholders (the
-reference says so; the parser handles them like Drive tombstones), that suggestions in
-headers/footers/footnotes are in the list, and how a commenter (vs editor) or viewer is
-treated. A 403 on the threaded request falls back to the body-only sync below.
+**Not yet verified:** that suggestions in headers/footers/footnotes are in the list, and how a
+commenter (vs editor) or viewer is treated. A 403 on the threaded request falls back to the body-only sync below.
 
 ## Sync Approach
 
@@ -79,7 +83,7 @@ For each thread:
    the rare row with neither ID (a Gmail notification whose link had no usable disco ID) — by a
    unique content-hash match.
 2. **Merge** if both lookups found *different* rows (a body-only row with the suggestion ID and
-   a Gmail/extension row with the disco ID): the suggestion-ID row is deleted and its ID moved
+   a Gmail-created row with the disco ID): the suggestion-ID row is deleted and its ID moved
    onto the disco-ID row, which came from a live source and carries the user's read state.
    A star on either survives. A row claimed by an earlier thread in the same pass is skipped,
    so a row whose IDs were once paired wrongly can't be merged away or flip back and forth.
@@ -99,10 +103,9 @@ For each thread:
    time it was added to Docreview is the cutoff instead — so on a newly added doc, suggestions
    closed before it was added are history too.
 4. **Update** an existing row. Activity is new *live* reply slots or a change in resolved
-   state (not timestamps — the extension and Gmail write minute-precision times, so comparing
-   them would flap). Status uses `computeSuggestionStatusUpdate` and doc unarchive
-   `suggestionShouldUnarchive` (`src/lib/suggestion-status.ts`, shared with the extension
-   merge); the read boundary uses `nextReadSlotCount`, exactly as for comments.
+   state (not timestamps — Gmail writes minute-precision times, so comparing them would
+   flap). Status uses `computeSuggestionStatusUpdate` and doc unarchive
+   `suggestionShouldUnarchive` (`src/lib/suggestion-status.ts`); the read boundary uses `nextReadSlotCount`, exactly as for comments.
    - **Quiet baseline on first link.** A row without a disco ID has never been linked to a
      thread — it came from the body-only sync, which knew nothing of replies, so its counts
      are zeros rather than an earlier view of the thread. Diffing against them would report
@@ -231,11 +234,11 @@ Suggestions are stored with two separate ID fields:
 - **`googleSuggestionId`** — the Docs API ID (`suggest.xxx`). Used for every Docs API read
   and write and as the key for suggestion content and thread maps.
 - **`googleCommentId`** — the disco ID (`AAAB0xxx` or `doco.xxx`): the thread's
-  `headPost.postId`. Used for `?disco=` deep links and to join with Gmail notifications and
-  the extension.
+  `headPost.postId`. Used for `?disco=` deep links, to join with Gmail notifications, and to
+  key the extension's per-thread flags.
 
 The thread sync sets both on every suggestion it sees. A row can still have just one: a
-disco-only row that Gmail or the extension created before the next sync, or a
+disco-only row that a Gmail notification created before the next sync, or a
 suggestion-ID-only row from the body-only fallback.
 
 Comments use only `googleCommentId` (Drive comment ID). Both fields have unique indexes
@@ -244,26 +247,27 @@ in either field don't conflict.
 
 ## Cross-Source Merge (Docs API + Gmail)
 
-With thread data, the Docs API row carries the disco ID, so Gmail notifications and extension
-scrapes find it by `googleCommentId` directly. The content-hash machinery below is now the
-fallback: it pairs rows from sources that arrived before the thread sync linked them, and
-rows on docs in the body-only fallback.
+Suggestion rows come from two writers: the Docs API sync and Gmail notification merge
+(`suggestion-merge.ts`). With thread data, every Docs API row carries the disco ID, and a
+Gmail notification's `discussionId` is that same ID, so the two join on `googleCommentId`
+directly. A Gmail notification that arrives first inserts a disco-only row, which the next
+thread sync links by disco ID (merging it with a body-only row for the same suggestion if
+one exists — see [Thread sync](#thread-sync-normal-path)).
 
-A content hash (`suggestionContentHash`) enables matching across sources.
+The content hash (`suggestionContentHash`) is the fallback join, used only where an ID
+can't be: a Gmail row whose notification link had no usable disco ID, and docs in the
+body-only fallback, where Docs API rows have no disco ID.
 
-**Observed source behavior.** Each source exposes suggestion/comment text
-differently, and the normalizer rules below are driven by these observations:
+**Observed source behavior.** Each source exposes suggestion text differently, and the
+normalizer rules below are driven by these observations:
 
 | Source | Whitespace | Length | Truncation marker |
 |--------|------------|--------|-------------------|
-| Docs API (`documents.get`) | Verbatim, including paragraph-crossing newlines | Full | — |
-| Drive API (`comments.get`) | Verbatim | Full | — |
+| Docs API (`documents.get` body) | Verbatim, including paragraph-crossing newlines | Full | — |
 | Gmail notification body | Trimmed and whitespace runs collapsed to one space | ~100 chars | Single-character `…` glyph |
-| Docs UI (extension scrape) | Trimmed and collapsed | ~100 chars | Single-character `…` glyph |
 
-Because Gmail and the extension both ship pre-truncated + collapsed text while
-the Docs/Drive APIs ship full text, the hash can only match if we apply the
-strictest treatment of the three sources to every input.
+Because Gmail ships pre-truncated + collapsed text while the Docs API ships full text, the
+hash can only match if the stricter treatment is applied to every input.
 
 **Text Normalization:** To ensure the Docs API and Gmail hashes match, both strings are
 normalized before hashing:
@@ -280,299 +284,85 @@ paragraphs). This ensures that normalized whitespace exists between these fragme
 final hash. Only the final trailing newline of the fully concatenated suggestion is
 stripped before storage.
 
+### What Gmail merge writes
 
-### Column sources and merge rules
+| Column | Gmail notification | Rule |
+|--------|-------------------|------|
+| `googleCommentId` | `discussionId` (`AAA*` or `doco.*`) | Set on insert / hash match |
+| `suggestionContentHash` | from notification text | Only fills when missing (the notification is a truncated snapshot) |
+| `suggestionType` | from Add/Delete/Replace/Other | On insert |
+| `driveCreatedAt` / `driveModifiedAt` | `time` (minute precision) | On insert / hash match; the thread sync later writes exact times |
+| `replyCount` / `replySlotCount` | `replies.length` | High-water marks (below) |
+| `status` | — | Inserted as `INBOX`; an unresolved `ARCHIVED` hash match is promoted to `INBOX` |
 
-*"Docs API" in this table is the body-only fallback; with threads, the Docs API supplies
-every column (see [Thread sync](#thread-sync-normal-path)).*
-
-| Column | Docs API (Drive sync) | Gmail notification | Merge rule |
-|--------|----------------------|-------------------|------------|
-| `googleSuggestionId` | `suggest.xxx` | — | Drive only |
-| `googleCommentId` | — | `discussionId` (`AAA*` or `doco.*`) | Gmail / Extension |
-| `suggestionContentHash` | computed from text | computed from text | Drive & Extension refresh on each sync; Gmail only fills when missing |
-| `type` | SUGGESTION | SUGGESTION | Either |
-| `suggestionType` | INSERT/DELETE/EDIT/OTHER | mappable from Add/Delete/Replace/Other | Either |
-| `resolved` | lifecycle (false→true) | — | Drive authoritative |
-| `driveCreatedAt` | `doc.lastModifiedInDrive` (approx) | `time` (minute precision) | Gmail preferred (more accurate) |
-| `driveModifiedAt` | `doc.lastModifiedInDrive` (approx) | `time` (minute precision) | Gmail preferred; extension updates with last reply timestamp |
-| `replyCount` | 0 (always) | `replies.length` | High-water mark: `max(existing, replies.length)` |
-| `replySlotCount` | 0 (always) | `replies.length` (a lower bound) | High-water mark against the slot column. A notification lists only the messages Gmail shows, never deleted ones, so N replies proves there are *at least* N slots — see below. |
-| `isThreadAuthor` | false | — | false |
-| `isReplyAuthor` | false | — | false |
-| `mentionedMe` | false | — | false |
-| `readSlotCount` / `readMessageCount` | 0 (default) | 0 (default) | Extension authoritative (messages through my last contribution) |
-
-**Extension source:** When extension suggestions are merged into the DB, the merge also
-populates `isThreadAuthor` and `isReplyAuthor` from the `isMine` flag, `mentionedMe` and
-`mentionedMeUnreplied` by checking reply HTML for the user's email address, `resolved`
-from the accepted/rejected status, and `readSlotCount` from where my last action (reply
-or accept/reject) falls in the thread — see docs/comment-tracking.md#read-tracking. The extension merge also applies comment-like inbox status
-rules (see docs/inbox-states.md): new suggestions get status based on mention, doc
-role, and participation; existing suggestions are promoted to INBOX on new activity
-when relevant (e.g., new replies mentioning me, or new activity on a suggestion I'm
-involved in). MUTED suggestions are only promoted when a new reply @-mentions me.
-`replySlotCount` takes a high-water mark against its stored value, exactly as the Gmail
-path does and for the same reason: the extension scrapes the rendered thread, which hides
-deleted replies, so its count is a live one and only a lower bound on slots. Writing it
-straight through would undo a higher value Gmail had already established, and the next
-Drive sync would read the difference as new replies. `replyCount` is a plain overwrite --
-it is what the thread draws now.
-The `suggestionContentHash` is refreshed in case the formula or suggestion content
-changed — the extension reads live content, so two snapshots taken at different
-times may yield different hashes, and refreshing lets a later match succeed once
-all sources are caught up. The Docs API path refreshes the hash on the same
-grounds. Gmail merge, by contrast, only fills the hash when it is missing: Gmail
-notification text is a point-in-time snapshot (often truncated with an ellipsis),
-so it should not override a fresh hash written by Drive or Extension.
-Doc-level unarchive is gated on the thread being unread, so my own last action (typing a
-reply, accepting/rejecting) won't resurface an archived doc.
+When Gmail finds the row by disco ID (the normal case once the thread sync has linked it),
+it only fills a missing hash — the thread sync owns everything else.
 
 **Gmail reply counts:** A notification carries no read state and never lists deleted
 replies, so the merge takes each count as a high-water mark against its own column and
 leaves the read boundary alone. Because the boundary is a *read* count, raising the total
-is by itself what makes the new replies unread. Raising `replySlotCount` matters for what
-happens next: if it lagged, the following Drive sync would see the true slot count exceed
-it, read that as new replies, and mark the thread unread a second time — including replies
-the user had already read through the notification. On a thread that has a tombstone the
-bound is loose (Gmail can't see the deleted reply), so the slot count can still lag; it
-only ever errs low, which over-reports later but never hides a reply.
+is by itself what makes the new replies unread. Raising `replySlotCount` keeps the next sync
+from counting the same replies as new a second time.
 
-That guarantee covers `replySlotCount` only — `replyCount` is a live count and *can* hide a
-reply. See [Read tracking can't see deleted replies](#read-tracking-cant-see-deleted-replies).
+### Resolution in the body-only fallback
 
-**Future:** `isThreadAuthor`, `isReplyAuthor`, `mentionedMe`, and `resolved` could
-potentially be derived from parsed Gmail notifications but are left for later.
+*The thread sync reads accepted/rejected status directly and closes a missing row only
+because the suggestion no longer exists — see [Thread sync](#thread-sync-normal-path). This
+section is the body-only fallback.*
 
-### Merge scenarios
+Only pending suggestions appear in the document body. After upserting live suggestions, any
+row **with a `googleSuggestionId`** that is not in the live set is marked `resolved: true`
+(and `INBOX → ARCHIVED`; other statuses such as `MUTED` are kept). Absence is the only signal
+the body gives, so accepted, rejected and withdrawn look the same.
 
-**Drive syncs first (typical):** Creates row with `googleSuggestionId` + content hash.
-Gmail merge later finds by content hash, fills in `googleCommentId`, raises both reply
-counts to their high-water marks,
-overwrites `driveCreatedAt` with the Gmail notification timestamp (more accurate than
-Drive's `doc.lastModifiedInDrive` approximation), and updates `driveModifiedAt` from
-the last reply timestamp if newer. If the suggestion is unresolved and `ARCHIVED`, Gmail
-merge promotes it to `INBOX` (a notification means interesting activity). Already-resolved
-and `MUTED` suggestions are left alone. Both promotion and insertion set `shouldUnarchive`,
-which moves the parent doc from ARCHIVED to INBOX via `unarchiveDocIfNeeded()`.
+Rows without a `googleSuggestionId` (Gmail-first rows) are **not resolved while any
+suggestion is still live**: hash matching is too fragile to prove an individual one is gone.
+The exception is an empty live set on a full sync, which closes every unresolved row —
+there's no live suggestion a row could have failed to match. Hint-driven syncs (run seconds
+after the user acted in the doc, where a lagging read could look empty) leave those rows for
+the next full sync. The `fields` mask covers tab bodies, tables and tables of contents only,
+so a doc whose only open suggestions are in headers/footers/footnotes can look empty here.
 
-**Gmail arrives first:** Inserts row with `googleCommentId`, content hash, `suggestionType`,
-`driveCreatedAt` from Gmail time, both reply counts, and `status: "INBOX"`. Drive sync later finds by content hash
-and fills in `googleSuggestionId`. The Gmail timestamp is preserved as `driveCreatedAt`.
-
-**Disco-only / Suggestion-only merge:** If a sync path (Extension, Gmail, or Docs API) finds
-an existing record by one ID (e.g., disco ID) but that record is missing the other ID (e.g.,
-suggestion ID), it looks for a "partner" record with the same content hash that has the
-missing ID but no disco ID. If exactly one such partner is found, the two records are merged
-into one, and the partner record is deleted. This handles cases where different sources
-initially created separate records for the same suggestion.
-
-**No unique hash match:** If content hash matches zero or multiple rows, Drive sync inserts
-a new record. This may create duplicates for the same suggestion — see below.
-
-### Resolution and cleanup
-
-*This describes the body-only fallback. The thread sync reads accepted/rejected status
-directly and closes a missing row only because the suggestion no longer exists — see
-[Thread sync](#thread-sync-normal-path).*
-
-When the Docs API is scanned, only pending (unresolved) suggestions appear in the document
-body. After upserting live suggestions, any suggestion row **with a `googleSuggestionId`**
-that is not in the live set is marked `resolved: true` and archived.
-
-Rows without a `googleSuggestionId` (extension-only or Gmail-first rows) are **not
-resolved by the Docs API sync while any suggestion is still live**. The Docs API cannot
-reliably determine whether an individual one of these suggestions is gone — content hash
-matching is too fragile (normalization differences, formatting suggestions with colliding
-hashes), so absence from a non-empty live set proves nothing. Normally these rows are
-resolved when the Chrome extension reports `accepted`/`rejected` status from the DOM.
-
-**Exception — an empty live set closes everything.** When an authoritative read on a full
-sync returns *zero* suggestions, there is no live suggestion a row could have failed to
-match, so a hash mismatch can't explain the absence either. Every unresolved suggestion row
-is then closed regardless of which IDs it carries.
-
-Two limits on that "zero":
-
-- **Only full syncs.** Hint-driven syncs from the extension run seconds after the user acted
-  in the doc, where a lagging Docs read can report an empty document that isn't (the same
-  read-after-write lag `syncSingleComment` retries around). They're partial by design — they
-  don't stamp `commentsLastSyncedAt` either — so they leave ID-less rows to the next full
-  sync.
-- **Only where we look.** The `fields` mask covers tab bodies, tables (two levels of
-  nesting) and tables of contents, and within those only text runs and their style changes.
-  A suggestion that lives *only* in a header, footer or footnote, or that is purely an
-  inline-object or paragraph-level change, is invisible to `documents.get` as we call it,
-  and would make the live set look empty. Those suggestions never produce a
-  `googleSuggestionId` row, but the extension and Gmail *do* see them, so a doc whose only
-  open suggestions are of that kind will have its disco-only rows closed on each refresh
-  and re-opened by the next extension scrape. Widening the mask to headers/footers/footnotes
-  would close most of that gap. Without this, a
-suggestion accepted or rejected while neither Docreview nor the extension was watching
-leaves a disco-only row stuck open forever — refresh alone could never clear it, and the
-only cure was opening the doc with the extension running.
-
-Disco-only rows get exactly the same treatment as ID-tracked ones: `resolved: true`, with
-`INBOX → ARCHIVED` and any other status (e.g. `MUTED`) left as-is. Nothing else is
-considered — not the doc role, not who authored the suggestion, not whether it was
-accepted, rejected, or deleted. We don't distinguish those for `googleSuggestionId` rows
-either; absence is the only signal the Docs API gives, and it means closed.
-
-Recovery from a wrong close is partial, not guaranteed: a later extension scrape that still
-sees the suggestion open can unarchive it (`suggestionShouldUnarchive()`, plus the ARCHIVED
-re-evaluation in `extension-suggestion-merge.ts`), but only for a row it can re-match by
-disco ID — and a user without the extension has no recovery path at all. That is the real
-cost of the rule, weighed against rows that would otherwise stay open forever.
-
-### Event ordering
-
-The merge is designed to reach a clean final state regardless of the order that Drive
-syncs and Gmail notifications arrive.
-
-**Drive first → resolved → Gmail arrives:** Drive creates the row. Next refresh resolves
-and archives it (gone from doc). Gmail merge finds the resolved row by hash (hash lookup
-doesn't filter by resolved), merges in the comment ID without promoting `ARCHIVED` back to
-`INBOX`. Final state: one resolved, archived row with both IDs.
-
-**Gmail first → Drive matches:** Gmail inserts a row. Drive sync finds it by hash fallback,
-fills in `googleSuggestionId`. Resolution check sees the ID in the live set — not resolved.
-When the suggestion is later accepted, the next refresh resolves it normally. Clean.
-
-**Gmail first → suggestion already resolved before Drive syncs:** Gmail inserts a row
-with `resolved: false`. Drive sync doesn't find the suggestion in the doc, so the hash
-lookup is never attempted. The row has no `googleSuggestionId`, so the Docs API sync
-leaves it alone while other suggestions are still live; it is resolved when the extension
-reports accepted/rejected status, or by the next sync that finds the doc has no live
-suggestions at all.
-
-### Hash mismatch scenarios
-
-If text normalization differences prevent a hash match, duplicate rows can occur:
-
-**Drive first, Gmail can't match:** Drive row A has `googleSuggestionId`. Gmail inserts
-row B with `googleCommentId` and a different hash. Row B has no `googleSuggestionId`, so
-the Docs API sync never resolves it. It will be resolved when the extension reports
-accepted/rejected status, or remain as a stale duplicate if the extension never sees it.
-Row A is resolved normally when the suggestion leaves the document.
-
-**Gmail first, Drive can't match:** Gmail inserts row B. Drive creates row A with
-`googleSuggestionId`. Row B remains unresolved by the Docs API sync (no
-`googleSuggestionId`). Same outcome as above.
-
-**Consequence of hash mismatch:** The Drive row never gets a `googleCommentId`, so it
-won't have a `?disco=` deep link. This is inherent — we can't merge what we can't
-correlate. The user may see a duplicate suggestion. Without the extension, the
-Gmail/extension-only row isn't auto-resolved while other suggestions are live — this is
-acceptable because incorrectly resolving live suggestions (the behavior before that rule)
-was worse than leaving stale duplicates. Once the doc has no live suggestions left, the
-empty-live-set rule clears it.
+If hash matching fails, a Gmail row and a Docs API row can stay separate for the same
+suggestion. With the thread sync available both get linked by ID; in the fallback the
+Gmail row may linger as a duplicate until the doc has no live suggestions left.
 
 ---
 
-## Extension Source (DOM Scraping)
+## Chrome Extension
 
-When the Chrome extension is installed and a Google Docs tab is open for the document,
-the comments page can fetch suggestion data directly from the DOM via `getSuggestions()`.
+Suggestions use the extension exactly the way comments do: for the DOM-only state Google's
+APIs don't expose, nothing else. Threads, content, status and read state all come from the
+Docs API; the extension never writes suggestion rows.
 
-**Rows linked to both IDs belong to the Docs API.** `mergeExtensionSuggestions` leaves any row
-that already has both a disco ID and a `suggest.xxx` ID alone: the thread sync reads the
-same thread with exact timestamps, tombstones and post IDs, and writing the scraped copy
-over it would flap timestamps (the DOM only has minute-precision relative times) and could
-disagree on counts. The extension still creates rows for suggestions the Docs API hasn't
-linked yet and enriches disco-only rows, and its thread data is still shown for those. On the
-page, Docs API threads (keyed by `suggest.xxx`) take precedence over extension threads (keyed
-by disco ID); the extension's `tabName` / `originalContentDeleted` are laid over the Docs
-thread when it lacks them.
-
-Before suggestion threads existed, the table below was the reason to use the extension:
-
-| Data | Docs API (threads) | Docs API (body only) | Gmail | Extension |
-|------|----------|----------|-------|-----------|
-| Suggestion type + text | Yes (+ summary) | Yes | Yes | Yes |
-| Author name | Yes | No | No | Yes |
-| isMine flag | Yes (`author.me`) | No | No | Yes |
-| Status (open/accepted/rejected) | Yes | Pending only | No | Yes |
-| Reply threads with content | Yes (with HTML, post IDs, deleted flags) | No | Count only | Yes (with HTML) |
-| Timestamps | Exact | Approximate | Minute precision | Relative from DOM |
-| Tab name | Yes (multi-tab docs) | No | No | Yes |
-| Disco ID (for navigation) | Yes | No | Yes | Yes |
-| Orphaned ("original content deleted") | No | No | No | Yes |
-
-**Display flow:** On the comments page, after pinging the extension, `fetchExtensionCommentsAndSuggestions()`
-calls `getCommentsAndSuggestionsFromDoc(docId)` via the bridge. This makes a single call to
-the extension which executes both `getSuggestions()` and `getComments()` in the doc tab's
-MAIN world. For suggestions, the full data is returned; for comments, only `id` and
-`originalContentDeleted` are returned (since the Drive API provides everything else).
-If the doc isn't open yet (no data returned), the extension will send a `docReady` event
-when the doc's stream view appears later, triggering an automatic one-time fetch without
-requiring a manual Refresh. The suggestion results are then:
-1. Converted to `CommentThread` and `SuggestionContent` entries for thread panel display
-   (reply text, HTML content, author info, tab name — data not available from the DB)
-2. POSTed to `POST /api/docs/[docId]/extension-suggestions` for DB merge via content-hash
-   matching (same algorithm as Gmail merge). The returned DB records replace the suggestion
-   entries in the comments list.
-
-The comment `originalContentDeleted` flags are merged into the existing thread map entries
-so the "Original content deleted" warning appears for orphaned comments (see
-docs/comment-tracking.md).
+- **Thread flags.** `getThreadInfoFromDoc()` (the extension's `getCommentsAndSuggestions`
+  message) returns `{ id, originalContentDeleted, tabName }` for every comment and suggestion
+  in the open doc tab. The comments page merges them into its thread map by disco ID — for
+  a suggestion, laid over the Docs API thread (keyed by `suggest.xxx`) — on page load, when
+  the doc tab becomes ready (`docReady`), and after a page Refresh. A per-thread Refresh asks
+  for one item with `getCommentFromDoc()`, which finds suggestions as well as comments.
+- **Sync hints.** When the user acts in the doc, the extension posts a hint to
+  `POST /api/docs/sync-comments/[googleDocId]`; for a suggestion that runs the thread sync
+  (`commentType: "suggestion"`).
+- **Navigation and selection** (`?disco=`, in-page scrolling, highlighting the selected
+  row) work the same for both kinds.
 
 **Partial scrapes:** Disco ID extraction can fail on list items whose Closure click handlers
 aren't wired up yet. Those items are **dropped, never given a placeholder ID** — see
-"Missing disco IDs are transient, never placeholders" in docs/comment-tracking.md for why a
-synthetic ID corrupts the row permanently. The extension retries the scrape in-page (3
-attempts, 200ms apart, bounded by a deadline so the retries can't push the round-trip past
-the bridge timeout) and reports any remaining drops as `missingIdCount`. When
-`missingIdCount > 0`, `fetchExtensionCommentsAndSuggestions()` merges the suggestions it did
-get but leaves `extensionSuggestionsLoaded` clear and schedules a re-fetch (3 retries, 2s
-apart) rather than freezing the page on incomplete data. As a backstop,
-`mergeExtensionSuggestions()` independently filters ids with `isDiscoId()` (`src/lib/disco-id.ts`)
-and reports the count as `skipped` in the response, so a stale extension build can't write a
-bad ID into `googleCommentId`; a non-zero `skipped` also marks the fetch partial and triggers
-the same retry.
-
-**Timestamps:** The extension returns relative timestamps from the DOM (e.g., "6:29 PM Feb 21",
-"5:06 AM Yesterday"). `parseExtensionTimestamp()` resolves these to real
-`Date`s (assuming the current year, rolling back a year if that lands in the future), used
-both for the created/modified columns and for the thread panel, so extension-sourced
-timestamps are formatted the same way as Drive-sourced ones. Unparseable strings (including any year-less
-format the parser doesn't recognize, which would otherwise land in year 2001) are shown
-verbatim in the thread panel; the created/modified columns show a dash for them.
-
-**Per-suggestion refresh:** The expanded suggestion panel has a Refresh button. For a
-suggestion with a `suggest.xxx` ID it re-syncs through the Docs API (`POST /threads`, which
-runs `syncSingleSuggestion`), with no extension needed. For a row only Gmail or the extension
-has seen, it re-scrapes the suggestion by disco ID from the doc tab via
-`getSuggestionFromDoc()`, and is disabled (greyed out with tooltip) when the row has no disco
-ID or the extension isn't available. On success, the thread and suggestion content update locally
-for immediate display, and the suggestion is pushed to the server for DB merge via
-`mergeExtensionSuggestions()` (same endpoint as the page-level extension sync).
-
-**Per-comment refresh:** When a comment thread is refreshed (via the Refresh button on
-an expanded comment), the Drive API thread data is fetched first. After that completes,
-`getCommentFromDoc()` checks the extension for the comment's `originalContentDeleted`
-status and `tabName`, and merges them into the thread data. These extension-sourced
-fields (`originalContentDeleted`, `tabName`) are preserved across Drive API refreshes
-(which don't carry them) to avoid flickering.
+"Missing disco IDs are transient, never placeholders" in docs/comment-tracking.md. The
+extension retries in-page and reports any remaining drops as `missingIdCount`; the page
+merges what it got and schedules a re-fetch (3 retries, 2s apart).
 
 **Orphaned suggestions:** When the text a suggestion was anchored to is deleted from the
-document, Google Docs marks it as orphaned — the Comments panel shows "Original content
-deleted" above these items. The extension detects this via the aria-label (which includes
-"The original content is deleted." for orphaned items) and sets `originalContentDeleted: true`
-on the suggestion. This propagates through `extensionToThread()` to `CommentThread` and is
-displayed as a warning on the comments page: "Original content deleted. This suggestion is
-not visible in the document." This takes priority over the weaker heuristic that compares
-`quotedFileContent` against the current document text. When the extension merge inserts a
-new suggestion row with `originalContentDeleted`, it is treated like a resolved suggestion
-for initial status — archived by default (unless @-mentioned).
+document, Google Docs shows "Original content deleted" above it. The extension detects this
+via the item's aria-label (which includes "The original content is deleted."); the
+`docos-docoview-tesla-conflict` CSS class and the orphaned header div appear on all
+stream-view items when the Comments panel is open, so they are unreliable. The flag shows as
+the "Deleted" badge and the "Original content deleted" warning, as for comments.
 
-Note: the `docos-docoview-tesla-conflict` CSS class and the orphaned header div appear on
-ALL stream-view items when the Comments panel is open, so they are unreliable for detection.
-The aria-label is the only reliable signal.
-
-**Limitations:** Only works when a doc tab is open. Only sees suggestions visible in the DOM
-(anchored sidebar for open suggestions; resolved ones require that the comments pane was
-opened at least once during the session — they remain loaded after the pane is closed).
-Extension suggestions are not persisted — they exist only for the current page session.
+An extension build from before this change still answers `getCommentsAndSuggestions` with
+full suggestion objects; the page reads only the three info fields, so it keeps working
+(it just can't look up a single suggestion's flags until updated).
 
 ---
 
@@ -606,37 +396,37 @@ Clicking a row always opens the doc using `window.open` with a named window
 When the Docs API won't return suggestion threads for a doc, the old limits apply to it:
 no disco ID (no `?disco=` navigation, no join with Gmail other than by content hash), no
 authorship, mention or reply data, timestamps approximated from `doc.lastModifiedInDrive`,
-closure inferred from absence, and no reply/accept/reject from Docreview. The extension and
-Gmail fill in what they can, as before.
+closure inferred from absence, and no reply/accept/reject from Docreview. Gmail
+notifications fill in what they can (disco ID, reply count, times).
 
-### Read tracking can't see deleted replies (unlinked rows only)
+### Read tracking can't see deleted replies
 
-This applies only to suggestion rows the Docs API thread sync hasn't linked. Docs API threads
-report deleted posts, so linked suggestions get the same tombstone protection as comments.
+Comments are protected against deleted replies by Drive's tombstones. Suggestions aren't:
+the Docs API drops a deleted reply from the thread outright (observed — see
+[Suggestion Threads](#suggestion-threads-docs-api)), and Gmail notifications likewise list
+only what Google renders. So a suggestion's read boundary is a count against the live
+replies, and `replySlotCount` from the thread sync is a live count that can go *down*. The
+boundary is clamped to the current total, so a later reply after a deletion is still
+detected as new.
 
-For the rest, no source reports deleted replies. The Docs API returns no reply data at all;
-Gmail notifications and the extension's DOM scrape list only what Google currently renders,
-and Google hides deletions. Comments are protected against this by Drive's tombstones, which
-hold a deleted reply's slot so the read boundary is anchored to positions that never move
-(see [comment-tracking.md](./comment-tracking.md#read-tracking)) — suggestions have no
-equivalent, so their boundary is a plain count against a live count. Two things follow:
+Two cases still go wrong:
 
 - **A deletion below the boundary slides it.** Deleting a reply the user had already read
   shifts every later message down one, so the boundary covers one message too many and the
   first unread reply is silently credited as read.
-- **A deletion can cancel out a new reply.** `replyCount` is stored as
-  `max(source's live count, stored)`. A deletion and a new reply between two syncs leave the
-  live count unchanged, so the max writes nothing and the new reply never becomes unread.
+- **A deletion can cancel out a new reply.** If a reply is deleted and another posted
+  between two syncs, the count is unchanged and the new reply isn't flagged as unread.
 
-A third effect is cosmetic: because `replyCount` only ratchets up, a deleted reply leaves the
-total inflated on a suggestion Gmail is the only source for, showing a phantom unread message
-until an extension sync overwrites the count or the user marks the thread read.
+A Gmail-only row also keeps a `replyCount` high-water mark, so a deleted reply can leave a
+phantom unread message until the thread sync links the row (it writes the live count).
 
-All three are known and accepted — most suggestions never get a reply thread, a reply being
-*deleted* on one is rarer still, and the error is one message wide and clears on the next
-activity in the thread. A timestamp-based read watermark was considered and rejected; the
-reasoning, and the identity-based mechanism to use if this ever needs to be exact, are in
-[comment-tracking.md](./comment-tracking.md#suggestions-have-no-tombstones-and-what-that-costs).
+Both are accepted: most suggestions never get a reply thread, a reply being *deleted* on one
+is rarer still, and the error is one message wide and clears on the next activity in the
+thread. An exact fix is possible now, since thread posts carry IDs and exact `createTime`s:
+store the read boundary as the last-read post's ID (or creation time) instead of a count —
+see [comment-tracking.md](./comment-tracking.md#suggestions-have-no-tombstones-and-what-that-costs)
+for the trade-offs of a timestamp watermark, which were about imprecise scraped times that
+the Docs API no longer has.
 
 ### Suggestion text content
 
@@ -654,14 +444,15 @@ Not all suggestions involve text changes. Formatting suggestions (bold, italic, 
 link additions/removals, and other style changes modify text properties without inserting or
 deleting text. These are detected via two paths:
 
-1. **Docs API**: `fetchDocData` requests `suggestedTextStyleChanges` on text runs. For
+1. **Docs API body**: `fetchDocData` requests `suggestedTextStyleChanges` on text runs. For
    suggestion IDs that appear only in style changes (not in `suggestedInsertionIds` or
    `suggestedDeletionIds`), a human-readable `description` is generated from the style
    change flags (e.g., "Bold", "Add link: https://...", "Font: Arial"). Note that
    `SUGGESTIONS_INLINE` mode represents formatting changes as delete + insert of identical
    text with different styling — these are detected by comparing inserted vs deleted text.
-2. **Chrome extension**: `getSuggestions()` captures the full description text from the DOM
-   for suggestions whose type is not Replace/Add/Delete (e.g., "Format: Bold, Italic").
+2. **Docs API thread summary**: `summaryText` gives Google's own label for every suggestion
+   (e.g., "Format: bold, font"). It is the description for closed suggestions, which have
+   nothing left in the body.
 
 The description flows through `SuggestionContent.description` and is displayed in the UI
 instead of the old/new text diff. The anchor text (the text being reformatted) is captured

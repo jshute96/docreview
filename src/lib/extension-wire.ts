@@ -34,20 +34,3 @@ export function parseCommentType(value: unknown): CommentType | undefined {
     ? (upper as CommentType)
     : undefined;
 }
-
-/** Narrows an untrusted suggestion status; unknown values are treated as open,
- *  since only a known accepted/rejected should mark a suggestion resolved. */
-export function parseExtSuggestionStatus(value: unknown): ExtSuggestionStatus {
-  return value === ExtSuggestionStatus.Accepted || value === ExtSuggestionStatus.Rejected
-    ? value
-    : ExtSuggestionStatus.Open;
-}
-
-/** State of a suggestion as the extension scrapes it from the open document. */
-export const ExtSuggestionStatus = {
-  Open: "open",
-  Accepted: "accepted",
-  Rejected: "rejected",
-} as const;
-
-export type ExtSuggestionStatus = (typeof ExtSuggestionStatus)[keyof typeof ExtSuggestionStatus];

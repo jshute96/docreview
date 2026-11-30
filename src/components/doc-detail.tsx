@@ -19,8 +19,7 @@ import { computeFilterCounts, matchesBadges, matchesShowMode, type BadgeFilters,
 import { deletedContentWarning } from "@/lib/deleted-content-warning";
 import { isThreadRead, liveThreadReplies, totalMessageCount, totalSlotCount } from "@/lib/read-state";
 import { CommentRow } from "@/components/comment-row";
-import { pingExtension, handleOpenDocClick, supportsCommentNavigation, selectCommentInDoc, setCommentSelectionHandler, setDocReadyHandler, getCommentsAndSuggestionsFromDoc, getSuggestionFromDoc, type ExtensionSuggestion, type ExtensionCommentInfo } from "@/lib/bridge-to-extension";
-import { extensionToThread, extensionToSuggestionContent } from "@/lib/extension-suggestions";
+import { pingExtension, handleOpenDocClick, supportsCommentNavigation, selectCommentInDoc, setCommentSelectionHandler, setDocReadyHandler, getThreadInfoFromDoc, type ExtensionCommentInfo } from "@/lib/bridge-to-extension";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -221,63 +220,6 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
     setSuggestionContent((prev) => ({ ...prev, ...content }));
   }, []);
 
-  // Push extension suggestions to the server for DB merge, then replace the
-  // matching entries in the local comments list with the updated DB records.
-  // Returns the server's `skipped` count — suggestions it refused to store
-  // because their disco ID didn't validate. The extension and the server apply
-  // slightly different checks, so a suggestion can pass the scrape (counted as
-  // present, not missing) and still be rejected here; treating that as a
-  // partial result keeps it eligible for a re-fetch.
-  //
-  // Returns null when the merge didn't happen at all (non-OK response). Callers
-  // must not read that as "0 skipped" — nothing was persisted, so the fetch is
-  // incomplete and needs retrying just as much as a partial scrape does.
-  async function mergeExtensionSuggestions(suggestions: ExtensionSuggestion[], contextId?: string): Promise<number | null> {
-    const cid = contextId ?? generateContextId();
-    const res = await apiFetch(`/api/docs/${doc.docId}/extension-suggestions`, {
-      method: "POST",
-      body: JSON.stringify({ suggestions }),
-      contextId: cid,
-    });
-    if (!res.ok) {
-      console.log("[doc-detail] extension suggestions: server merge failed", res.status); // eslint-disable-line no-console
-      return null;
-    }
-    const data = await res.json();
-    if (data.comments && Array.isArray(data.comments)) {
-      setComments(prev => {
-        const returnedIds = new Set((data.comments as Comment[]).map((c: Comment) => c.commentId));
-        const withoutReturned = prev.filter(c => !returnedIds.has(c.commentId));
-        return [...withoutReturned, ...(data.comments as Comment[])];
-      });
-    }
-    return typeof data.result?.skipped === "number" ? data.result.skipped : 0;
-  }
-
-  const handleSuggestionRefresh = useCallback((discoId: string, thread: CommentThread, content: SuggestionContent, raw: ExtensionSuggestion) => {
-    setThreadMap((prev) => ({ ...prev, [discoId]: thread }));
-    setSuggestionContent((prev) => ({ ...prev, [discoId]: content }));
-    const contextId = generateContextId();
-    mergeExtensionSuggestions([raw], contextId).then((skipped) => {
-      // null = the request failed outright; > 0 = the server rejected the disco
-      // ID. Either way nothing was persisted, so don't broadcast a change that
-      // didn't happen, and don't let the local panel update imply it synced.
-      if (skipped === null || skipped > 0) {
-        console.log("[doc-detail] suggestion refresh: not saved —", skipped === null ? "merge request failed" : "server rejected the disco ID"); // eslint-disable-line no-console
-        // Distinct causes deserve distinct advice: a rejected disco ID clears
-        // up once the doc's comment pane is fully wired, a failed request doesn't.
-        toast.error(skipped === null
-          ? "Couldn't save the refreshed suggestion"
-          : "Couldn't save the refreshed suggestion — try again once the doc finishes loading");
-        return;
-      }
-      broadcastChange({ type: "comments", docId: doc.docId, commentType: CommentType.SUGGESTION, googleCommentId: discoId }, contextId);
-    }).catch((err) => {
-      console.log("[doc-detail] suggestion refresh: server merge error", err); // eslint-disable-line no-console
-      if (!isAuthError(err)) toast.error("Couldn't save the refreshed suggestion");
-    });
-  }, [doc.docId]); // eslint-disable-line react-hooks/exhaustive-deps
-
   async function fetchThreads(contextId?: string) {
     try {
       const res = await apiFetch(`/api/docs/${doc.docId}/threads`, { contextId });
@@ -320,10 +262,10 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   // Ping extension on mount so supportsCommentNavigation() has cached status
   // before the user clicks "Open" on a comment. After ping completes, also
   // try to fetch suggestion data from an open doc tab.
-  const extensionSuggestionsLoaded = useRef(false);
+  const extensionInfoLoaded = useRef(false);
   useEffect(() => {
     void pingExtension().then(() => {
-      void fetchExtensionCommentsAndSuggestions();
+      void fetchExtensionThreadInfo();
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -352,110 +294,46 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
     partialScrapeRetries.current++;
     partialScrapeTimer.current = setTimeout(() => {
       partialScrapeTimer.current = null;
-      void fetchExtensionCommentsAndSuggestions();
+      void fetchExtensionThreadInfo();
     }, PARTIAL_SCRAPE_RETRY_MS);
   }
 
-  // Fetch suggestions and comment info from the Google Docs DOM via the extension:
-  //   1. Push suggestions to the server for DB merge (hash matching, insert/update)
-  //   2. Merge the returned DB records into the comments list
-  //   3. Keep extension thread/content data for reply display (not in DB)
-  //   4. Merge comment originalContentDeleted flags into the thread map
+  // Fetch the DOM-only thread state — originalContentDeleted and tabName — for
+  // every comment and suggestion in the open Google Docs tab, and merge it into
+  // the thread map (keyed by disco ID). Everything else about a thread, for
+  // suggestions as for comments, comes from Google's APIs.
   //
-  // A partial result is safe to merge because the merge is purely additive:
-  // `mergeExtensionSuggestions` never treats "absent from this payload" as
-  // resolved or deleted, so a short batch can't retract anything. Don't add
-  // deletion reconciliation there without revisiting this.
-  async function fetchExtensionCommentsAndSuggestions() {
-    const data = await getCommentsAndSuggestionsFromDoc(googleDocId);
+  // A partial scrape (items the extension couldn't assign a disco ID, even
+  // after retrying in-page) is transient: merge what we got, and schedule a
+  // re-fetch rather than marking the load complete.
+  async function fetchExtensionThreadInfo() {
+    const data = await getThreadInfoFromDoc(googleDocId);
     // null covers both "no extension / no doc tab open" (not transient — arming
     // a retry would just burn the budget every 2s for a doc the user never
     // opened) and "bridge timeout / torn-down frame" (transient). We can't tell
     // them apart here, so we deliberately don't retry: returning early preserves
-    // any timer and budget an earlier partial already armed, rather than
-    // cancelling them the way the complete-scrape branch below would.
+    // any timer and budget an earlier partial already armed.
     if (!data) return;
-    const { suggestions, comments: commentInfos, missingIdCount } = data;
+    const { items, missingIdCount } = data;
 
-    // A partial scrape (items the extension couldn't assign a disco ID, even
-    // after retrying in-page) is transient. Take what we got, but leave the
-    // "loaded" flag clear and schedule a re-fetch — marking it loaded here
-    // would freeze the page on incomplete data.
-    // Two independent questions, deliberately tracked separately:
-    //   partial   — should we try again? (incomplete data, or a transient error)
-    //   persisted — did anything actually reach the DB?
-    // An expired token answers "no" to both: retrying is pointless until the
-    // user re-auths, but the load is emphatically not complete, so the
-    // `extensionSuggestionsLoaded` gate must stay open for the next fetch.
-    let partial = missingIdCount > 0;
-    let persisted = true;
-    if (partial) {
+    if (items.length > 0) mergeCommentInfos(items);
+
+    if (missingIdCount > 0) {
       console.log("[doc-detail] extension: partial scrape —", missingIdCount, "item(s) had no disco ID; will retry"); // eslint-disable-line no-console
-    }
-
-    if (suggestions.length > 0) {
-      console.log("[doc-detail] extension: got", suggestions.length, "suggestions from doc tab"); // eslint-disable-line no-console
-
-      // Keep extension thread data and suggestion content for display —
-      // the DB doesn't store reply text, so we hold it in the thread map
-      const newThreads: ThreadMap = {};
-      const newSuggContent: Record<string, SuggestionContent> = {};
-      for (const s of suggestions) {
-        newThreads[s.id] = extensionToThread(s);
-        newSuggContent[s.id] = extensionToSuggestionContent(s);
-      }
-      setThreadMap(prev => ({ ...prev, ...newThreads }));
-      setSuggestionContent(prev => ({ ...prev, ...newSuggContent }));
-
-      // Push to server for DB merge and update the comments list
-      try {
-        // The server applies its own disco ID check; anything it rejects makes
-        // this scrape partial too, even when the extension reported none missing.
-        const skipped = await mergeExtensionSuggestions(suggestions);
-        if (skipped === null) {
-          console.log("[doc-detail] extension: server merge failed; nothing persisted, will retry"); // eslint-disable-line no-console
-          persisted = false;
-          partial = true;
-        } else if (skipped > 0) {
-          console.log("[doc-detail] extension: server skipped", skipped, "suggestion(s) with an invalid disco ID; will retry"); // eslint-disable-line no-console
-          partial = true;
-        }
-      } catch (err) {
-        // Nothing landed either way, so this is never a completed load.
-        persisted = false;
-        // Whether to *retry* is a separate question from whether it persisted.
-        // An expired token isn't transient — apiFetch already surfaced the
-        // reauth toast, and retrying would just repeat it until the budget runs
-        // out. Anything else (5xx, network blip) is worth another attempt.
-        if (!isAuthError(err)) partial = true;
-        console.log("[doc-detail] extension suggestions: server merge error", err); // eslint-disable-line no-console
-      }
-
-      if (!partial && persisted) extensionSuggestionsLoaded.current = true;
-    }
-
-    if (partial) {
       schedulePartialScrapeRetry();
-    } else if (persisted) {
-      // Complete scrape — disarm any pending retry before resetting the budget.
-      // A retry armed by an earlier partial is now redundant (this fetch got
-      // everything), and leaving it armed while zeroing the counter is what
-      // would let alternating partial/complete results re-arm a fresh budget
-      // indefinitely.
-      if (partialScrapeTimer.current) {
-        clearTimeout(partialScrapeTimer.current);
-        partialScrapeTimer.current = null;
-      }
-      // Reset so a later unrelated partial (a cross-tab event, the doc reopened
-      // elsewhere) gets its own full set of retries instead of inheriting a
-      // spent counter from earlier in this page's lifetime.
-      partialScrapeRetries.current = 0;
+      return;
     }
-
-    // Merge originalContentDeleted from extension into comment thread entries
-    if (commentInfos.length > 0) {
-      mergeCommentInfos(commentInfos);
+    extensionInfoLoaded.current = true;
+    // Complete scrape — disarm any pending retry before resetting the budget.
+    // A retry armed by an earlier partial is now redundant, and leaving it armed
+    // while zeroing the counter is what would let alternating partial/complete
+    // results re-arm a fresh budget indefinitely.
+    if (partialScrapeTimer.current) {
+      clearTimeout(partialScrapeTimer.current);
+      partialScrapeTimer.current = null;
     }
+    // Reset so a later unrelated partial gets its own full set of retries.
+    partialScrapeRetries.current = 0;
   }
 
   /** Merge extension comment info (originalContentDeleted) into existing thread map entries. */
@@ -488,17 +366,17 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   }
 
   // When the extension reports that a Google Doc's stream view has appeared
-  // (meaning suggestions are scrapable), auto-fetch suggestions if we haven't
-  // successfully loaded them yet. This covers the case where the user clicks
+  // (meaning threads are scrapable), auto-fetch the thread info if we haven't
+  // successfully loaded it yet. This covers the case where the user clicks
   // "Open" to open the doc — by the time the doc is ready, this fires
   // automatically instead of requiring a manual Refresh.
   useEffect(() => {
     setDocReadyHandler((docId) => {
-      console.log("[doc-detail] docReady received for", docId, "| this doc:", googleDocId, "| already loaded:", extensionSuggestionsLoaded.current); // eslint-disable-line no-console
+      console.log("[doc-detail] docReady received for", docId, "| this doc:", googleDocId, "| already loaded:", extensionInfoLoaded.current); // eslint-disable-line no-console
       if (docId !== googleDocId) return;
-      if (extensionSuggestionsLoaded.current) return;
-      console.log("[doc-detail] docReady: auto-fetching suggestions"); // eslint-disable-line no-console
-      void fetchExtensionCommentsAndSuggestions();
+      if (extensionInfoLoaded.current) return;
+      console.log("[doc-detail] docReady: auto-fetching thread info"); // eslint-disable-line no-console
+      void fetchExtensionThreadInfo();
     });
     return () => setDocReadyHandler(null);
   }, [googleDocId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -577,9 +455,8 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
         // staleness check sees the new driveModifiedAt. Also freezes sort order
         // so updated comments don't jump (same as in-app reply).
         //
-        // Suggestion events skip the Drive thread fetch — thread data comes
-        // from the extension's DOM scrape. After the doc fetch, the extension
-        // is re-scraped for richer data (replies, author, accepted/rejected).
+        // Suggestion events skip the Drive thread fetch — suggestion threads
+        // come from the Docs API via /content, re-read after the doc fetch.
         const docPromise = apiFetch(`/api/docs/${initialDoc.docId}`, { contextId, reason });
         const threadsPromise = inlineThreads || isSuggestionEvent
           ? Promise.resolve(null)
@@ -617,43 +494,9 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
           setDoc(updated);
           setComments(updated.comments);
           setSortActive(false);
-          // After updating DB records, re-scrape the extension for richer data
-          // (replies, author, accepted/rejected status) — fire-and-forget so the
-          // cross-tab handler isn't blocked by the extension round-trip.
-          // Suggestion threads now come from the Docs API — re-read them. The
-          // extension re-scrape below still runs for rows the Docs API hasn't
-          // linked yet (and for the tab/orphan flags only it can see).
+          // One documents.get refreshes every suggestion thread and its content
+          // (there's no per-suggestion read), so a targeted event costs the same.
           if (isSuggestionEvent) void fetchDocContent(contextId);
-          if (isSuggestionEvent && googleCommentId) {
-            void (async () => {
-              try {
-                const raw = await getSuggestionFromDoc(googleDocId, googleCommentId);
-                if (!raw) return;
-                // Thread and suggestion content are display-only — the DB never
-                // stores reply text — so showing them doesn't depend on the merge.
-                setThreadMap(prev => ({ ...prev, [googleCommentId]: extensionToThread(raw) }));
-                setSuggestionContent(prev => ({ ...prev, [googleCommentId]: extensionToSuggestionContent(raw) }));
-                // The merge persists the metadata. Don't discard its outcome:
-                // null (request failed) or a non-zero skip means the row wasn't
-                // updated, and the panel would otherwise imply it was.
-                const skipped = await mergeExtensionSuggestions([raw]);
-                if (skipped === null || skipped > 0) {
-                  console.log("[cross-tab] doc-detail: suggestion re-scrape not persisted —", // eslint-disable-line no-console
-                    skipped === null ? "merge request failed" : "server rejected the disco ID");
-                }
-              } catch (err) {
-                // Background refresh triggered by another tab — log rather than
-                // toast, since the user didn't initiate this here.
-                console.log("[cross-tab] doc-detail: suggestion re-scrape failed", err); // eslint-disable-line no-console
-              }
-            })();
-          } else if (isSuggestionEvent) {
-            // Unexpected — suggestion events should always carry a disco ID
-            // (extracted by the extension on mousedown, or included in the
-            // per-suggestion refresh broadcast). Fall back to scraping all.
-            console.warn("[cross-tab] doc-detail: suggestion event without disco ID, fetching all"); // eslint-disable-line no-console
-            void fetchExtensionCommentsAndSuggestions();
-          }
         } else if (docRes.status === 404 || docRes.status === 410) {
           setNotFound(true);
         }
@@ -777,9 +620,8 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       setSortActive(true);
       // Use thread/content data returned by the refresh endpoint instead of
       // making separate /comments + /content fetches.
-      // Merge Drive data into existing maps — don't replace, because the extension
-      // provides richer suggestion threads and descriptions that Drive doesn't have.
-      // Extension sync runs right after and will refresh its entries too.
+      // Merge into the existing maps rather than replacing them, so the
+      // extension's DOM-only flags (originalContentDeleted, tabName) survive.
       if (threads !== undefined) setThreadMap(prev => mergeThreads(prev, threads));
       // Present only when the refresh learned something about comment access —
       // set either way, so regaining access clears the message too.
@@ -788,10 +630,8 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       if (suggestionContent !== undefined) setSuggestionContent(prev => ({ ...prev, ...suggestionContent }));
       if (documentText !== undefined) setDocumentText(documentText);
       broadcastChange({ type: "comments", docId: doc.docId }, contextId);
-      // Refresh suggestions from the extension after the server data is applied,
-      // so the richer extension data (replies, author, status) overwrites the
-      // server's Docs API data. This also merges extension records into the DB.
-      await fetchExtensionCommentsAndSuggestions();
+      // Re-read the DOM-only thread flags from the extension, if it's there.
+      await fetchExtensionThreadInfo();
       toast.success("Comments synced");
     } catch (err) {
       if (!isAuthError(err)) toast.error("Failed to sync comments");
@@ -1515,7 +1355,6 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
                   onSelectInDoc={supportsCommentNavigation() && comment.googleCommentId
                     ? () => selectCommentInDoc(googleDocId, comment.googleCommentId!)
                     : undefined}
-                  onSuggestionRefresh={comment.type === CommentType.SUGGESTION ? handleSuggestionRefresh : undefined}
                   onSuggestionContentUpdate={comment.type === CommentType.SUGGESTION ? handleSuggestionContentUpdate : undefined}
                   userName={userName}
                   emptyMessage={threadsForbidden ? THREAD_LOAD_MESSAGES.forbidden : threadsLoadError ?? undefined}
