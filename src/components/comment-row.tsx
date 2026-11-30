@@ -47,6 +47,9 @@ interface CommentRowProps {
   onSuggestionContentUpdate?: (content: Record<string, SuggestionContent>) => void;
   userName?: string;
   emptyMessage?: string;
+  /** Whether the user can edit the doc, from Drive's `canEdit` capability;
+   *  undefined when not known yet. Gates Accept/Reject on suggestions. */
+  canEdit?: boolean;
 }
 
 function splitContent(raw: string): { author: string | null; text: string } {
@@ -55,7 +58,7 @@ function splitContent(raw: string): { author: string | null; text: string } {
   return { author: raw.slice(0, sep), text: raw.slice(sep + 2) };
 }
 
-export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionContentUpdate, userName, emptyMessage }: CommentRowProps) {
+export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionContentUpdate, userName, emptyMessage, canEdit }: CommentRowProps) {
   const isSuggestion = comment.type === CommentType.SUGGESTION;
   // A suggestion the Docs API has linked (it has its suggest.xxx ID): replies,
   // edits, accept and reject go through Docreview's routes like a comment's. A
@@ -954,6 +957,11 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   onReopen={isSuggestion ? undefined : handleReopen}
                   onAccept={isDocsSuggestion ? handleAccept : undefined}
                   onReject={isDocsSuggestion ? handleReject : undefined}
+                  // Accepting needs edit access. Rejecting needs edit access or
+                  // authorship of the suggestion. Unknown access leaves both on,
+                  // and the server's 403 message covers the rest.
+                  acceptDisabledReason={canEdit === false ? "Accepting a suggestion needs edit access to the document" : undefined}
+                  rejectDisabledReason={canEdit === false && !comment.isThreadAuthor ? "Only editors and the suggestion's author can reject it" : undefined}
                   onReplyAndArchive={!isSuggestion || isDocsSuggestion ? handleReplyAndArchive : undefined}
                   onEditEntry={!isSuggestion || isDocsSuggestion ? (t, r, c) => entryWrite(() => handleEditEntry(t, r, c)) : undefined}
                   onDeleteEntry={!isSuggestion || isDocsSuggestion ? (t, r) => entryWrite(() => handleDeleteEntry(t, r)) : undefined}

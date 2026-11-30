@@ -178,6 +178,10 @@ interface CommentThreadPanelProps {
    *  if there is any. Shown in place of Resolve/Reopen. */
   onAccept?: (content: string) => Promise<void>;
   onReject?: (content: string) => Promise<void>;
+  /** When set, Accept / Reject are shown disabled with this tooltip, because
+   *  the user doesn't have permission to do them. */
+  acceptDisabledReason?: string;
+  rejectDisabledReason?: string;
   /** Edit an entry the user wrote. `replyId` is null for the thread's first
    *  comment. Must not resolve until the new content has been read back, and
    *  must reject with a user-readable message on failure. Omit to hide the
@@ -319,6 +323,8 @@ export function CommentThreadPanel({
   onReplyAndArchive,
   onAccept,
   onReject,
+  acceptDisabledReason,
+  rejectDisabledReason,
   onEditEntry,
   onDeleteEntry,
   onArchive,
@@ -844,8 +850,8 @@ export function CommentThreadPanel({
                 variant="outline"
                 size="sm"
                 className="h-7 px-3 text-xs"
-                title={replyText.trim() ? "Post the reply and accept this suggestion in the document" : "Accept this suggestion in the document"}
-                disabled={submitting}
+                title={acceptDisabledReason ?? (replyText.trim() ? "Post the reply and accept this suggestion in the document" : "Accept this suggestion in the document")}
+                disabled={submitting || !!acceptDisabledReason}
                 onClick={() => handleSuggestionAction(onAccept)}
               >
                 Accept
@@ -856,8 +862,8 @@ export function CommentThreadPanel({
                 variant="outline"
                 size="sm"
                 className="h-7 px-3 text-xs"
-                title={replyText.trim() ? "Post the reply and reject this suggestion in the document" : "Reject this suggestion in the document"}
-                disabled={submitting}
+                title={rejectDisabledReason ?? (replyText.trim() ? "Post the reply and reject this suggestion in the document" : "Reject this suggestion in the document")}
+                disabled={submitting || !!rejectDisabledReason}
                 onClick={() => handleSuggestionAction(onReject)}
               >
                 Reject

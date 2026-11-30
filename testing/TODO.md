@@ -143,6 +143,7 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Expanded thread shows "Couldn't load comments..." (not "Comment thread not available") when the thread fetch fails, e.g. expired Google auth
 - [ ] A suggestion's first entry has no edit/delete menu; my own replies on a suggestion do
 - [ ] An open suggestion shows Reply, Accept, Reject and Reply & Archive (no Resolve/Reopen); a closed one shows Reply and Reply & Archive only
+- [ ] On a doc I can't edit, Accept is disabled on every suggestion and Reject is disabled except on my own suggestions, each with a tooltip saying why
 - [ ] Accept with text in the reply box sends one request (reply + accept); the panel then shows the reply, an "Accepted" post and the Resolved bar
 - [ ] Reject without a reply marks the suggestion resolved with a "Rejected" post
 - [ ] A refused Accept (no edit access) shows the route's message and keeps the reply text

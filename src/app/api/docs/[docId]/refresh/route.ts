@@ -45,6 +45,7 @@ export async function POST(
   let viewedByMeTime: string | null = null;
   // Undefined when the response carried no `capabilities` object.
   let canComment: boolean | null | undefined;
+  let canEdit: boolean | null | undefined;
   try {
     const drive = createDriveService(driveAuth);
     const fileRes = await drive.files.get({
@@ -55,6 +56,7 @@ export async function POST(
     const f = fileRes.data;
     viewedByMeTime = f.viewedByMeTime ?? null;
     canComment = f.capabilities?.canComment;
+    canEdit = f.capabilities?.canEdit;
     const isOwner = f.owners?.some((o) => o.me === true) ?? false;
     driveDoc = {
       googleDocId: f.id!,
@@ -195,6 +197,7 @@ export async function POST(
     // Extra fields so the client can skip separate /comments + /content fetches
     ...(threadMap !== undefined && { threads: threadMap }),
     ...(commentsForbidden !== undefined && { forbidden: commentsForbidden }),
+    ...(typeof canEdit === "boolean" && { canEdit }),
     viewedByMeTime,
     ...(uiContent && {
       suggestionContent: uiContent.suggestions,

@@ -132,6 +132,8 @@ export async function GET(
       threads,
       viewedByMeTime: fileRes.data.viewedByMeTime ?? null,
       ...(forbidden ? { forbidden: true } : {}),
+      // Lets the client disable Accept/Reject on suggestions ahead of a 403.
+      ...(typeof fileRes.data.capabilities?.canEdit === "boolean" ? { canEdit: fileRes.data.capabilities.canEdit } : {}),
     });
   } catch (err) {
     if (err instanceof OfflineModeError) {

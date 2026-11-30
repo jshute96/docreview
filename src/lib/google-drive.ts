@@ -429,8 +429,9 @@ export interface CommentDataResult {
   permissionDenied?: boolean;
 }
 
-/** `files.get` fields needed by {@link commentsAreHidden}. */
-export const COMMENT_VISIBILITY_FIELDS = "capabilities(canComment)";
+/** `files.get` capability fields: `canComment` for {@link commentsAreHidden},
+ *  and `canEdit`, which the client uses to disable Accept/Reject on suggestions. */
+export const COMMENT_VISIBILITY_FIELDS = "capabilities(canComment,canEdit)";
 
 /**
  * Whether Drive is withholding this doc's comments from the user, as opposed to

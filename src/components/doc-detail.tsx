@@ -147,6 +147,9 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   const [bulkMarkingUnread, setBulkMarkingUnread] = useState(false);
   const [threadMap, setThreadMap] = useState<ThreadMap>({});
   const [threadsForbidden, setThreadsForbidden] = useState(false);
+  // Drive's canEdit capability, from the last full thread load or refresh.
+  // Undefined until known, which leaves Accept/Reject enabled.
+  const [canEdit, setCanEdit] = useState<boolean | undefined>(undefined);
   // Set when the bulk thread fetch failed (expired auth, network, 5xx).
   // Expanded rows draw from threadMap, so without this they'd show
   // "Comment thread not available" for threads that simply didn't load.
@@ -228,6 +231,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
         setThreadMap(prev => mergeThreads(prev, data.threads ?? {}));
         if (data.viewedByMeTime !== undefined) setViewedByMeTime(data.viewedByMeTime);
         setThreadsForbidden(data.forbidden ?? false);
+        if (typeof data.canEdit === "boolean") setCanEdit(data.canEdit);
         setThreadsLoadError(null);
       } else {
         setThreadsLoadError(THREAD_LOAD_MESSAGES.failed);
@@ -490,6 +494,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
             // Only the full-list fetch speaks for the doc; a targeted fetch can be
             // refused for reasons specific to that one comment.
             if (!googleCommentId) setThreadsForbidden(threadData.forbidden ?? false);
+            if (!googleCommentId && typeof threadData.canEdit === "boolean") setCanEdit(threadData.canEdit);
           }
           setDoc(updated);
           setComments(updated.comments);
@@ -614,7 +619,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       const res = await apiFetch(`/api/docs/${doc.docId}/refresh`, { method: "POST", contextId });
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
-      const { threads, viewedByMeTime: vbmt, suggestionContent, documentText, forbidden, ...updated } = data;
+      const { threads, viewedByMeTime: vbmt, suggestionContent, documentText, forbidden, canEdit: refreshedCanEdit, ...updated } = data;
       setDoc(updated as DocWithComments);
       setComments(updated.comments);
       setSortActive(true);
@@ -626,6 +631,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       // Present only when the refresh learned something about comment access —
       // set either way, so regaining access clears the message too.
       if (forbidden !== undefined) setThreadsForbidden(forbidden);
+      if (typeof refreshedCanEdit === "boolean") setCanEdit(refreshedCanEdit);
       if (vbmt !== undefined) setViewedByMeTime(vbmt);
       if (suggestionContent !== undefined) setSuggestionContent(prev => ({ ...prev, ...suggestionContent }));
       if (documentText !== undefined) setDocumentText(documentText);
@@ -1358,6 +1364,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
                   onSuggestionContentUpdate={comment.type === CommentType.SUGGESTION ? handleSuggestionContentUpdate : undefined}
                   userName={userName}
                   emptyMessage={threadsForbidden ? THREAD_LOAD_MESSAGES.forbidden : threadsLoadError ?? undefined}
+                  canEdit={canEdit}
                 />
               ))}
           </table>

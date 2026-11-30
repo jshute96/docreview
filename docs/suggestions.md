@@ -109,11 +109,12 @@ For each thread:
      thread read, and changes status only as that sync would have (an Inbox row
      that has closed moves to Archived). This is what keeps the rollout from flooding
      Inboxes with old replies and old accepts.
-5. **Close** rows whose suggestion is missing from the list. With every open and closed
+5. **Resolve** rows whose suggestion is missing from the list. With every open and closed
    suggestion in the list, absence means the suggestion no longer exists (its author withdrew
-   it). Rows with a `suggest.xxx` ID close on any sync; rows with only a disco ID only on a
-   full sync, because hint-driven syncs run right after the user acted in the doc, where a
-   lagging read could omit a suggestion created moments ago.
+   it). The row is kept and marked resolved, and an Inbox row moves to Archived
+   (`resolveSuggestionRows`). Rows with a `suggest.xxx` ID are resolved on any sync. Rows with
+   only a disco ID are resolved only on a full sync, because hint-driven syncs run right after
+   the user acted in the doc, where a lagging read could omit a suggestion created moments ago.
 
 The suggestion type comes from the summary label (Add → INSERT, Delete → DELETE, Replace →
 EDIT, anything else → OTHER).
@@ -125,8 +126,15 @@ written or read and is marked for removal in the schema.)
 ### Single-suggestion sync
 
 There is no per-suggestion read, so `syncSingleSuggestion(doc, key)` reads the whole doc once
-and runs the thread sync over all of it as a partial sync (no disco-only closing, no sync
-timestamp), then returns the requested row, its display thread and content. It backs the
+and runs the thread sync over all of it, then returns the requested row, its display thread
+and content.
+
+**Caveat: it syncs every suggestion in the doc, not just the one asked for.** Any other
+suggestion's row can be created, updated or resolved, and the doc can be unarchived because of
+it. It is still a partial sync: rows with only a disco ID aren't resolved, and the doc's sync
+time isn't stamped. It doesn't touch comments, since it never reads Drive's comment API.
+
+`syncSingleSuggestion` backs the
 per-suggestion Refresh, the thread GET/POST for suggestions, and the re-read after every
 suggestion write. No freshness retry is needed: re-reads straight after writes have
 always included them.
@@ -183,6 +191,11 @@ Routes: `POST /threads/reply` (`content`, `suggestionAction`), `PATCH`/`DELETE /
 (replies only) — see `docs/api-routes.md`. The UI offers Reply, Accept, Reject and
 Reply & Archive on an open suggestion, Reply and Reply & Archive on a closed one, and the
 edit/delete menu on the user's own replies.
+
+When Drive's `canEdit` capability is false, Accept is disabled, and so is Reject unless the
+user wrote the suggestion. The capability comes from the `files.get` that the full `/threads`
+load and `/refresh` already make, so it is only as fresh as the last of those. Until it is
+known, both stay enabled, and the 403 messages above remain the backstop.
 
 ---
 

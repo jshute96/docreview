@@ -87,7 +87,7 @@ Suggestions (tracked changes) appear in the same table as comments. They show th
 Expand a suggestion to see its discussion thread, then:
 
 - **Reply** to it, or **Reply & Archive**.
-- **Accept** or **Reject** it. If you've typed a reply, it's posted first. Accepting needs edit access to the document; you can reject if you can edit it or if it's your own suggestion.
+- **Accept** or **Reject** it. If you've typed a reply, it's posted first. Accepting needs edit access to the document; you can reject if you can edit it or if it's your own suggestion. Without that access, the buttons are disabled.
 - Edit or delete your own replies from the menu next to them. The suggestion itself can't be edited or deleted from Docreview.
 - **Refresh** it to re-read its current state from Google Docs.
 

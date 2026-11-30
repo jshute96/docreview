@@ -229,7 +229,29 @@ describe("GET /api/docs/[docId]/threads", () => {
     expect(data.forbidden).toBeUndefined();
   });
 
-  it("asks Drive for the capability the hidden-comments check depends on", async () => {
+  it("returns Drive's canEdit capability so the client can gate Accept/Reject", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "u1" } });
+    mockDoc.findUnique.mockResolvedValue(docRecord);
+    mockGetDriveClient.mockResolvedValue({} as Awaited<ReturnType<typeof getDriveClient>>);
+    mockFetchCommentData.mockResolvedValue({ threads: [] });
+    mockFilesGet.mockResolvedValue({ data: { viewedByMeTime: null, capabilities: { canComment: true, canEdit: false } } });
+
+    const res = await GET(new NextRequest("http://localhost/api/docs/d1/threads"), makeParams("d1"));
+    expect((await res.json()).canEdit).toBe(false);
+  });
+
+  it("omits canEdit when Drive doesn't report it", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "u1" } });
+    mockDoc.findUnique.mockResolvedValue(docRecord);
+    mockGetDriveClient.mockResolvedValue({} as Awaited<ReturnType<typeof getDriveClient>>);
+    mockFetchCommentData.mockResolvedValue({ threads: [] });
+    mockFilesGet.mockResolvedValue({ data: { viewedByMeTime: null } });
+
+    const res = await GET(new NextRequest("http://localhost/api/docs/d1/threads"), makeParams("d1"));
+    expect((await res.json()).canEdit).toBeUndefined();
+  });
+
+  it("asks Drive for the capabilities the hidden-comments check and Accept/Reject depend on", async () => {
     // Dropping the field would silently disable the check, not fail loudly.
     mockAuth.mockResolvedValue({ user: { id: "u1" } });
     mockDoc.findUnique.mockResolvedValue(docRecord);
@@ -239,7 +261,7 @@ describe("GET /api/docs/[docId]/threads", () => {
 
     const req = new NextRequest("http://localhost/api/docs/d1/threads");
     await GET(req, makeParams("d1"));
-    expect(mockFilesGet.mock.calls[0][0].fields).toContain("capabilities(canComment)");
+    expect(mockFilesGet.mock.calls[0][0].fields).toContain("capabilities(canComment,canEdit)");
   });
 
   it("returns forbidden when the file is not found in Drive (404)", async () => {

@@ -157,6 +157,9 @@ No Google API (Prisma only).
 GET modes:
 - No params: fetches all comment threads + `viewedByMeTime` (page load, cross-tab).
   Suggestion threads aren't included — they come from `/content` and `/refresh`.
+  Also returns `canEdit`, Drive's capability from the same `files.get`, when Drive
+  reports it. `POST /refresh` returns it too. The client uses it to disable Accept
+  and Reject on suggestions (see `docs/suggestions.md`).
 - `?commentId=X`: fetches one thread. When X is a suggestion row's `suggest.xxx` or
   disco ID, the thread comes from the Docs API (one `documents.get`) and the response
   also carries its `suggestionContent`; `forbidden: true` when the Docs API won't
