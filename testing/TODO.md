@@ -126,7 +126,7 @@ Update this list when adding or changing user-facing behaviors.
 
 ### Thread Panel
 
-**Files:** `app-live/comments.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`
+**Files:** `app-live/comments.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/thread-actions.spec.ts`
 
 - [x] Shows original comment text
 - [x] Reply textarea and Reply button
@@ -145,10 +145,10 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] "Open in Google Docs" link
 - [ ] Refresh action
 - [ ] Edit/delete menu appears only on my own comments and replies
-- [ ] Editing a comment saves the new text and shows it after the save completes
+- [x] Editing a comment saves the new text and shows it after the save completes
 - [ ] A failed edit keeps the editor open with the typed text and shows the error
 - [ ] Deleting a reply removes just that reply, leaving the thread
-- [ ] Deleting my first comment removes the whole thread row from the list
+- [x] Deleting my first comment removes the whole thread row from the list
 - [ ] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
       (sync behaviour around deletions is covered under Comment Status & Sync Logic → Deleted Replies)
 - [ ] Expanded thread shows "Couldn't load comments..." (not "Comment thread not available") when the thread fetch fails, e.g. expired Google auth
@@ -156,7 +156,9 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] An open suggestion shows Reply, Accept, Reject and Reply & Archive (no Resolve/Reopen); a closed one shows Reply and Reply & Archive only
 - [x] On a doc I can't edit, Accept is disabled on every suggestion and Reject is disabled except on my own suggestions, each with a tooltip saying why
 - [x] Accept with text in the reply box sends one request (reply + accept); the panel then shows the reply, an "Accepted" post and the Resolved bar
-- [ ] Reject without a reply marks the suggestion resolved with a "Rejected" post
+- [x] Reject without a reply marks the suggestion resolved with a "Rejected" post
+- [x] Reply & Archive on a comment posts the reply, archives the thread and leaves it open in Google
+- [x] With edit access to someone else's doc, Accept and Reject are enabled on their suggestion, and Accept goes through
 - [ ] A refused Accept (no edit access) shows the route's message and keeps the reply text
 - [x] Editing and deleting my reply on a suggestion goes through and re-renders the thread
 - [ ] Deleting my own reply on a suggestion from Docreview, with an unread reply after it, leaves that later reply unread (the read point moves down with the deletion)
@@ -464,20 +466,24 @@ Drive keeps a tombstone for a deleted reply — same position, content and autho
 and Docreview counts read state against those stable slots. All of these need a reply deleted
 in Google Docs (or from Docreview) and then a sync, so they belong to the live suites.
 
-- [ ] A reply deleted in Docs disappears from the thread on the next refresh, and stays gone across repeated refreshes
+**Files:** `app-multiuser/deleted-replies.spec.ts`
+
+- [x] A reply deleted in Docs disappears from the thread on the next refresh, and stays gone across repeated refreshes
 - [ ] Deleting a reply *below* the read point doesn't change the unread count (the boundary holds its slot instead of sliding onto an unread message)
 - [ ] Deleting a reply *above* the read point leaves the already-read part read
-- [ ] Deleting the only unread reply leaves the thread fully read (0 unread), instead of bumping the message before it back to unread
-- [ ] Deleting an already-read reply doesn't resurface the thread — the surviving messages keep their read state
+- [x] Deleting the only unread reply leaves the thread fully read (0 unread), instead of bumping the message before it back to unread
+- [x] Deleting an already-read reply leaves the surviving messages read
+- [ ] Deleting an already-read reply doesn't resurface an archived thread
 - [ ] Deleting a reply on an archived doc doesn't move the comment to Inbox or unarchive the doc (even as doc author, where all activity is otherwise relevant)
 - [ ] A reply posted and deleted between two syncs (arrives as an already-dead slot) doesn't move the comment to Inbox or unarchive the doc
 - [ ] A deletion arriving in the same sync as a live new reply still moves the comment to Inbox and unarchives the doc
 - [ ] An edited reply still moves the comment to Inbox, unarchives the doc, and shows as unread
 - [ ] Someone else resolving a thread in the same window as a deleted reply still moves the doc to Inbox with the last live message unread
 - [ ] Re-opening a resolved thread in the same window as a deleted reply still moves the comment to Inbox
-- [ ] A reply deleted and another posted between two syncs: the new reply is still detected — thread to Inbox, one message unread, doc unarchived
+- [x] A reply posted and deleted, and another posted, between two syncs: the lasting reply is still detected, thread to Inbox, one message unread
+- [ ] The same on an archived doc unarchives the doc
 - [ ] An @mention in a reply posted after an earlier reply was deleted is still picked up (the "new replies" window isn't shifted by the deletion)
-- [ ] A reply that arrives already deleted (posted and deleted between syncs) does NOT move my own archived thread to Inbox as if a stranger replied
+- [x] A reply that arrives already deleted (posted and deleted between syncs) does NOT move my own archived thread to Inbox as if a stranger replied
 - [ ] A muted thread with a deleted reply stays muted through a refresh
 - [ ] Deleting the whole thread (first comment) removes the row, and refresh doesn't resurrect it — deleted threads come back from Drive now that deleted entries are requested
 - [ ] Per-message read-point controls land on the right message in a thread containing a deleted reply (the position drawn maps back to the right slot)
@@ -600,7 +606,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Gmail message view: idempotent — one bar per message on re-run
 
 ### Titlebar Badge (Google Docs/Sheets/Slides)
-- [ ] Click badge opens doc in Docreview (navigates to comments page if tracked, add page if not)
+
+**Files:** `extension-google/badge.spec.ts`, `extension-google/doc-tab.spec.ts`
+
+- [x] Click badge opens doc in Docreview (navigates to comments page if tracked, add page if not)
 - [ ] Badge links to correct Docreview URL based on tracking state
 
 ### Access-Denied Pages
@@ -784,16 +793,18 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ## Multi-Tab Documents (Google Docs with multiple tabs)
 
+**Files:** `app-multiuser/tabs.spec.ts`, `extension-google/tabs.spec.ts`
+
 ### Suggestions
-- [ ] Suggestions on non-first tabs are detected and synced
-- [ ] Suggestion text (inserted/deleted) is correct for each tab
-- [ ] Suggestion type (insert/delete/edit) is correct across tabs
+- [x] Suggestions on non-first tabs are detected and synced
+- [x] An inserted suggestion's text and type are correct in each tab, and the server labels the thread with its tab name
+- [ ] Deleted and edited suggestion text and type are correct across tabs
 - [ ] Resolved suggestions on non-first tabs are correctly marked resolved
 - [ ] Document text includes content from all tabs (for anchor matching)
 - [ ] This all works on multi-level nested tabs too
 
 ### Comments
-- [ ] Comments on non-first tabs appear in comments list
+- [x] Comments on non-first tabs appear in comments list
 - [ ] Comment quoted text is correct for comments on non-first tabs
 - [ ] Reply/resolve works for comments on non-first tabs
 - [ ] Comment deep links (?disco=) work for comments on non-first tabs
@@ -802,7 +813,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 ### Chrome Extension
 - [ ] Extension thread info (orphaned flag, tab name) is found for suggestions on all tabs
 - [ ] Extension comment activity sync works for actions on non-first tabs
-- [ ] Comment navigation (Docreview → Google Docs) works for comments on non-first tabs
+- [x] Comment navigation (Docreview → Google Docs) works for comments on non-first tabs
 - [ ] Comment selection sync works across tabs
 - [ ] This all works on multi-level nested tabs too
 - [ ] Refresh on the comments/ page syncs suggestions

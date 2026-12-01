@@ -23,7 +23,7 @@ import {
 import {
   createDoc, shareDoc, trashDoc, getDoc, batchUpdate, rangeOf,
   insertTextReq, deleteRangeReq, insertCommentReq, replyReq,
-  acceptSuggestionReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds,
+  acceptSuggestionReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds, addTabReq, createdTabId,
   type ApiDocument, type ApiPost,
 } from './shared/google-docs-api';
 
@@ -31,11 +31,11 @@ const USAGE = `Usage: npx tsx testing/setup-fixtures.ts [--recreate <name>]...
 
 Creates the fixture docs that aren't recorded in testing/fixtures.json yet.
 
-  --recreate <name>   Trash the recorded doc (threads, viewer or scratch) and
+  --recreate <name>   Trash the recorded doc (threads, viewer, scratch or tabs) and
                       create it again.
 `;
 
-const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch'];
+const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs'];
 
 type Auths = Record<FixtureRole, OAuth2Client>;
 type Emails = Record<FixtureRole, string>;
@@ -158,6 +158,54 @@ async function createScratchDoc(auths: Auths, emails: Emails): Promise<FixtureDo
   return { docId, title, reviewerRole: 'commenter', threads: {} };
 }
 
+// ── "tabs": a comment and a suggestion in each of two doc tabs ──
+//
+// Two open threads per tab on purpose: with exactly one open thread in view the
+// extension can't read any comment IDs (see the known failure in
+// extension-google/scratch-doc.spec.ts).
+
+const SECOND_TAB = 'Second tab';
+const FIRST_TAB_TEXT =
+  'Fixture document with two tabs. Do not edit by hand.\n' +
+  'First tab: the owner made a note about this part.\n' +
+  'First tab: the reviewer proposes extra words.\n';
+const SECOND_TAB_TEXT =
+  'Second tab: the owner made a note about that part.\n' +
+  'Second tab: the reviewer proposes more words.\n';
+
+async function createTabsDoc(auths: Auths, emails: Emails): Promise<FixtureDoc> {
+  const title = 'Docreview fixture: tabs';
+  const { owner, reviewer } = auths;
+  const docId = await createDoc(owner, title);
+  console.log(`  new doc ${docId}`);
+  await batchUpdate(owner, docId, [insertTextReq(1, FIRST_TAB_TEXT)]);
+  const tabId = createdTabId(await batchUpdate(owner, docId, [addTabReq(SECOND_TAB)]));
+  await batchUpdate(owner, docId, [insertTextReq(1, SECOND_TAB_TEXT, tabId)]);
+  await shareDoc(owner, docId, emails.reviewer, 'commenter');
+
+  const [firstComment, secondComment] = createdCommentIds(await batchUpdate(owner, docId, [
+    insertCommentReq(rangeOf(FIRST_TAB_TEXT, 'this part'), 'Owner comment in the first tab.'),
+    insertCommentReq(rangeOf(SECOND_TAB_TEXT, 'that part', 1, tabId), 'Owner comment in the second tab.'),
+  ]));
+  const [firstSuggestion, secondSuggestion] = createdSuggestionIds(await batchUpdate(reviewer, docId, [
+    insertTextReq(rangeOf(FIRST_TAB_TEXT, 'extra words').endIndex, ' in tab one'),
+    insertTextReq(rangeOf(SECOND_TAB_TEXT, 'more words').endIndex, ' in tab two', tabId),
+  ], { suggest: true }));
+
+  const doc = await getDoc(owner, docId);
+  const firstTab = doc.tabs?.[0]?.tabProperties?.title;
+  if (!firstTab) throw new Error('the first tab has no title');
+  return {
+    docId, title, reviewerRole: 'commenter',
+    threads: {
+      commentFirstTab: { ...comment(doc, firstComment, 'owner', 'Owner comment in the first tab.'), tab: firstTab },
+      commentSecondTab: { ...comment(doc, secondComment, 'owner', 'Owner comment in the second tab.'), tab: SECOND_TAB },
+      suggestionFirstTab: { ...suggestion(doc, firstSuggestion, 'reviewer', 'in tab one'), tab: firstTab },
+      suggestionSecondTab: { ...suggestion(doc, secondSuggestion, 'reviewer', 'in tab two'), tab: SECOND_TAB },
+    },
+  };
+}
+
 // ── Recording thread state from what Google returns ──
 
 function repliedBy(replies: ApiPost[] | undefined): FixtureRole[] {
@@ -194,6 +242,7 @@ const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<Fi
   threads: createThreadsDoc,
   viewer: createViewerDoc,
   scratch: createScratchDoc,
+  tabs: createTabsDoc,
 };
 
 async function main() {

@@ -178,9 +178,11 @@ testing/
     README.md                      — how the tests attach to a signed-in browser
     playwright.config.ts           — Next.js in online mode; launches no browser
     fixtures.ts                    — attach over CDP, configure the extension
+    badge.spec.ts                  — titlebar badge click opens the doc in docreview
     doc-tab.spec.ts                — badge, extension detection, thread info, comment navigation
     scratch-doc.spec.ts            — Deleted badge, auto-sync from the Docs sidebar
     selection.spec.ts              — selection sync both ways, navigation to a resolved comment
+    tabs.spec.ts                   — navigation to a comment in a doc's second tab
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -194,6 +196,9 @@ testing/
     comments-page.spec.ts          — show modes, filters, search, bulk actions
     doc-list.spec.ts               — doc list row: title, counts, archive
     suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
+    thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
+    deleted-replies.spec.ts        — read state when replies are deleted
+    tabs.spec.ts                   — threads in both tabs of a two-tab doc
     scratch.ts                     — setup and cleanup for the scratch doc
   gmail_notifications/
     README.md                      — notification testing guide

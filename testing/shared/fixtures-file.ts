@@ -25,6 +25,8 @@ export interface FixtureThread {
   repliedBy: FixtureRole[];
   /** Text that identifies the thread's row: the comment text, or the suggested text. */
   text: string;
+  /** The title of the doc tab the thread is in, recorded for docs with more than one tab. */
+  tab?: string;
 }
 
 export interface FixtureDoc {
@@ -35,8 +37,11 @@ export interface FixtureDoc {
   threads: Record<string, FixtureThread>;
 }
 
-/** `threads`: static threads in many states. `viewer`: reviewer can only view. `scratch`: for write tests. */
-export type FixtureName = 'threads' | 'viewer' | 'scratch';
+/**
+ * `threads`: static threads in many states. `viewer`: reviewer can only view.
+ * `scratch`: for write tests. `tabs`: static threads in two doc tabs.
+ */
+export type FixtureName = 'threads' | 'viewer' | 'scratch' | 'tabs';
 
 export interface FixturesFile {
   docs: Partial<Record<FixtureName, FixtureDoc>>;

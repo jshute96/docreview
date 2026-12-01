@@ -36,19 +36,22 @@ scripts/run-test.sh testing/app-multiuser/                             # whole s
 scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only: each thread's state
 scripts/run-test.sh testing/app-multiuser/comments-page.spec.ts        # read-only: filters, bulk actions
 scripts/run-test.sh testing/app-multiuser/doc-list.spec.ts             # read-only: doc list row
+scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # read-only: two-tab doc
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
 scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
 scripts/run-test.sh testing/app-multiuser/mentions.spec.ts             # @-mentions
 scripts/run-test.sh testing/app-multiuser/access.spec.ts               # reviewer loses and regains access
 scripts/run-test.sh testing/app-multiuser/suggestion-kinds.spec.ts     # deletion, replacement, formatting
+scripts/run-test.sh testing/app-multiuser/thread-actions.spec.ts       # edit, delete, Reply & Archive, editor
+scripts/run-test.sh testing/app-multiuser/deleted-replies.spec.ts      # read state when replies are deleted
 ```
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.
 
 ## Fixture docs
 
-`testing/setup-fixtures.ts` creates three docs in the owner's Drive and records
+`testing/setup-fixtures.ts` creates four docs in the owner's Drive and records
 their IDs and thread states in `testing/fixtures.json` (gitignored). It creates
 only the docs that aren't recorded yet.
 
@@ -57,6 +60,7 @@ only the docs that aren't recorded yet.
 | `threads` | commenter | Comments and suggestions by both users in each state: open, replied to, resolved, accepted, rejected |
 | `viewer` | viewer | One comment and one suggestion, which a viewer can't read |
 | `scratch` | commenter | Nearly empty; write tests add and close their own comments and suggestions here |
+| `tabs` | commenter | Two doc tabs, each with a comment by the owner and a suggestion by the reviewer |
 
 To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
 old doc is moved to the owner's trash. The `scratch` doc gains closed comment
@@ -98,6 +102,7 @@ docreview `page`, an `api` request context for docreview's own routes, and a
 Write tests on the scratch doc use `scratch.ts`: `suggestWord` and `addComment`
 add a thread as either user, and `tidyScratchDoc(owner)` in an `afterEach`
 closes whatever is still open and returns the doc to the owner's Inbox.
+`addReply` and `deleteReply` post and remove a reply on a comment.
 
 A comment or reply whose text has `+<email>` is stored by Google as a mention of
 that user. Google may email the mentioned account, so `mentions.spec.ts` sends
@@ -105,7 +110,9 @@ the reviewer's test account a few notifications on each run.
 
 `access.spec.ts` removes the reviewer's share of the scratch doc and puts it
 back, before and after its test. If a run is killed in between, run that spec
-again to restore the share.
+again to restore the share. `thread-actions.spec.ts` gives the reviewer edit
+access for one test and restores comment access afterwards. If a run is killed
+during that test, run it or `access.spec.ts` again to restore the share.
 
 After a write through a Google API, use `refreshCommentsUntil` when the next
 step depends on docreview having synced it: the write isn't always visible to

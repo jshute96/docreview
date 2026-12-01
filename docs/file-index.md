@@ -329,8 +329,10 @@ Shadcn/ui components:
 | `extension-google/README.md` | How the extension tests attach to a signed-in browser, and their prerequisites |
 | `extension-google/playwright.config.ts` | Config for extension tests against real Google Docs (Next.js on port 3010; launches no browser) |
 | `extension-google/fixtures.ts` | Attaches to the running extension browser, points the extension at the test server (reloading it if its worker is stale), provides the Docs and docreview tabs |
+| `extension-google/badge.spec.ts` | Clicking the titlebar badge opens the comments page for a tracked doc and the Add page for an untracked one |
 | `extension-google/doc-tab.spec.ts` | Extension with a Google Doc open: titlebar badge, detection by docreview, thread info, comment navigation |
 | `extension-google/scratch-doc.spec.ts` | Extension on the scratch doc: the Deleted badge for a comment whose text was removed, and activity in the Docs sidebar reaching docreview |
+| `extension-google/tabs.spec.ts` | Comment navigation into the second tab of the two-tab fixture doc |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
@@ -344,5 +346,8 @@ Shadcn/ui components:
 | `app-multiuser/comments-page.spec.ts` | Show modes, filters, search and bulk actions on the comments page, against the static fixture threads |
 | `app-multiuser/doc-list.spec.ts` | Doc list row for a doc with real threads: title, counts, archive and unarchive |
 | `app-multiuser/suggestion-kinds.spec.ts` | How deletion, replacement and formatting suggestions are shown |
+| `app-multiuser/thread-actions.spec.ts` | Thread actions from docreview that change the doc: edit and delete my comment, Reply & Archive, Accept with edit access |
+| `app-multiuser/deleted-replies.spec.ts` | Read state and Inbox state when replies are deleted in the doc |
+| `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc |
 | `app-multiuser/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |
