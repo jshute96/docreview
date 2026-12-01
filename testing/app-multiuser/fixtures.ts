@@ -165,14 +165,19 @@ export async function refreshComments(page: Page): Promise<void> {
   await expect(page.locator('button[title="Refresh comments"] svg.animate-spin')).toBeHidden();
 }
 
-/** Open a doc's comments page, refresh it from Google and show all threads, closed ones included. */
-export async function openComments(user: TestUser, docId: string): Promise<void> {
+/** Open a doc's comments page in `page` and wait until it can be used. */
+export async function gotoComments(page: Page, docId: string): Promise<void> {
   // The page fetches the doc's threads from an effect, so that response shows
   // the page has hydrated. A click before hydration does nothing.
   await Promise.all([
-    user.page.waitForResponse((r) => new URL(r.url()).pathname === `/api/docs/${docId}/threads`, { timeout: 60_000 }),
-    user.page.goto(`/comments/${docId}`),
+    page.waitForResponse((r) => new URL(r.url()).pathname === `/api/docs/${docId}/threads`, { timeout: 60_000 }),
+    page.goto(`/comments/${docId}`),
   ]);
+}
+
+/** Open a doc's comments page, refresh it from Google and show all threads, closed ones included. */
+export async function openComments(user: TestUser, docId: string): Promise<void> {
+  await gotoComments(user.page, docId);
   await refreshComments(user.page);
   await showAllThreads(user.page);
 }
@@ -197,6 +202,11 @@ export function threadRow(page: Page, text: string): Locator {
 export async function expandThread(row: Locator): Promise<void> {
   await row.locator('tr').first().locator('td').first().click();
   await expect(row.locator('textarea[placeholder="Reply..."]')).toBeVisible();
+}
+
+/** A word no other thread in the doc contains, so it identifies one test's thread. */
+export function uniqueWord(prefix: string): string {
+  return `${prefix}${Date.now().toString(36)}`;
 }
 
 // ── Database ──

@@ -74,6 +74,7 @@ using different APIs and different IDs.  See `docs/comment-tracking.md` and
   pnpm test:e2e                                                    # all suites
   ```
   See `testing/README.md` for setup and details.
+- **Live Google tests**: `testing/app-live/` and `testing/app-multiuser/` call real Google APIs as real test accounts, so they are not part of `pnpm test:e2e`. Run them on demand, one file at a time while iterating. Never script the Google sign-in: sessions come from a manual login (see `testing/app-multiuser/README.md`). Reuse the fixture docs from `testing/setup-fixtures.ts` instead of creating documents.
 - **Test coverage tracking**: `testing/TODO.md` lists user-facing behaviors that need e2e coverage. When adding or changing user-facing behaviors that don't yet have e2e tests, add an entry to this list.
 
 ### UI Controls

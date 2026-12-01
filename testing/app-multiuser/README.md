@@ -34,7 +34,8 @@ No test signs in to Google or opens the Google Docs editor.
 ```bash
 scripts/run-test.sh testing/app-multiuser/                             # whole suite
 scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only tests
-scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # write tests
+scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
+scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
 ```
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.
@@ -49,11 +50,12 @@ only the docs that aren't recorded yet.
 |------|-----------------------------|----------|
 | `threads` | commenter | Comments and suggestions by both users in each state: open, replied to, resolved, accepted, rejected |
 | `viewer` | viewer | One comment and one suggestion, which a viewer can't read |
-| `scratch` | commenter | Nearly empty; write tests add and close their own suggestions here |
+| `scratch` | commenter | Nearly empty; write tests add and close their own comments and suggestions here |
 
 To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
-old doc is moved to the owner's trash. The `scratch` doc gains a few closed
-suggestion threads on each run of the write tests, so recreate it now and then.
+old doc is moved to the owner's trash. The `scratch` doc gains closed comment
+and suggestion threads on each run of the write tests, so recreate it now and
+then. `app-live/comments.spec.ts` uses the `scratch` doc too.
 
 Don't edit the fixture docs by hand. The read-only tests compare docreview with
 the states recorded in `fixtures.json`.
@@ -91,9 +93,12 @@ Suggestions and anchored comments are made with `batchUpdate()` and the request
 builders in `shared/google-docs-api.ts`. Pass `{ suggest: true }` to make the
 edits in a batch as suggestions.
 
-Two things to know about the Docs API:
+Three things to know about the Docs API:
 
 - An insertion next to an open suggestion by the same author is merged into
   that suggestion, and no new suggestion is reported.
 - Inserted suggestion text shifts the document indexes after it, so make
   multiple suggestions from the bottom of the doc up, or read the doc again.
+- A read just after a post is edited or deleted can still return the old post
+  for a second or two. Poll with a few spaced reads (see `GOOGLE_POLL` in
+  `suggestion-roundtrip.spec.ts`) when checking Google after such a write.

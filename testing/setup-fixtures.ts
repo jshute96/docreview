@@ -152,7 +152,7 @@ async function createScratchDoc(auths: Auths, emails: Emails): Promise<FixtureDo
   const docId = await createDoc(auths.owner, title);
   console.log(`  new doc ${docId}`);
   await batchUpdate(auths.owner, docId, [
-    insertTextReq(1, 'Scratch document for write tests. Tests add and close their own suggestions below.\n'),
+    insertTextReq(1, 'Scratch document for write tests. Tests add and close their own comments and suggestions here.\n'),
   ]);
   await shareDoc(auths.owner, docId, emails.reviewer, 'commenter');
   return { docId, title, reviewerRole: 'commenter', threads: {} };

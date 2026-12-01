@@ -322,10 +322,11 @@ Shadcn/ui components:
 | `app-live/auth.setup.ts` | Setup project: reads session from test DB, sets cookie, saves auth state |
 | `app-live/login.spec.ts` | Bootstrap login test — run first to establish auth state |
 | `app-live/docs.spec.ts` | Doc list: verifies documents show real titles |
-| `app-live/comments.spec.ts` | Comment lifecycle: create, refresh, reply, resolve, reopen, resolve-with-text |
+| `app-live/comments.spec.ts` | Comment lifecycle on the scratch fixture doc: create, refresh, reply, resolve, reopen, resolve-with-text |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
 | `app-multiuser/fixtures.ts` | `owner` and `reviewer` test fixtures (docreview session + Google client each), page helpers and the per-test request budget |
 | `app-multiuser/fixture-threads.spec.ts` | Read-only tests: each user's view of the static fixture docs, including view-only access |
-| `app-multiuser/suggestion-roundtrip.spec.ts` | Suggestion round trips between two users: accept, reply and reject, withdrawn suggestion |
+| `app-multiuser/suggestion-roundtrip.spec.ts` | Suggestion round trips between two users: accept, reject, replies, edit access, withdrawn suggestion, cross-tab refresh |
+| `app-multiuser/comment-roundtrip.spec.ts` | Comment round trips between two users: reply, resolve, and a reply returning an archived comment to the Inbox |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |

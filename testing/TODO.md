@@ -115,7 +115,7 @@ Update this list when adding or changing user-facing behaviors.
 
 ### Thread Panel
 
-**Files:** `app-live/comments.spec.ts`
+**Files:** `app-live/comments.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`
 
 - [x] Shows original comment text
 - [x] Reply textarea and Reply button
@@ -143,11 +143,11 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Expanded thread shows "Couldn't load comments..." (not "Comment thread not available") when the thread fetch fails, e.g. expired Google auth
 - [ ] A suggestion's first entry has no edit/delete menu; my own replies on a suggestion do
 - [ ] An open suggestion shows Reply, Accept, Reject and Reply & Archive (no Resolve/Reopen); a closed one shows Reply and Reply & Archive only
-- [ ] On a doc I can't edit, Accept is disabled on every suggestion and Reject is disabled except on my own suggestions, each with a tooltip saying why
-- [ ] Accept with text in the reply box sends one request (reply + accept); the panel then shows the reply, an "Accepted" post and the Resolved bar
+- [x] On a doc I can't edit, Accept is disabled on every suggestion and Reject is disabled except on my own suggestions, each with a tooltip saying why
+- [x] Accept with text in the reply box sends one request (reply + accept); the panel then shows the reply, an "Accepted" post and the Resolved bar
 - [ ] Reject without a reply marks the suggestion resolved with a "Rejected" post
 - [ ] A refused Accept (no edit access) shows the route's message and keeps the reply text
-- [ ] Editing and deleting my reply on a suggestion goes through and re-renders the thread
+- [x] Editing and deleting my reply on a suggestion goes through and re-renders the thread
 - [ ] Deleting my own reply on a suggestion from Docreview, with an unread reply after it, leaves that later reply unread (the read point moves down with the deletion)
 - [ ] A suggestion only a Gmail notification has seen (no suggest.* ID): expanding it (or its Refresh) loads the thread through the Docs API and links the row, after which reply/Accept/Reject appear; on a doc whose suggestions can't be read, expanding it says comments aren't visible
 
@@ -172,7 +172,7 @@ suggestion threads can be covered there.
 - [*] A Gmail notification for a suggestion that was withdrawn before the refresh doesn't add an Inbox row or unarchive the doc
 - [ ] Suggestions in a child tab show the tab name when the doc has only one top-level tab
 - [ ] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
-- [ ] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
+- [x] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
 - [x] A suggestion withdrawn by its author is resolved on the next refresh
 - [*] Docs API threads refused (403, no comment access): refresh skips suggestions, resolves nothing, and still shows the doc text
 - [ ] Suggestion threads (with reply text and authors) appear in the panel without the Chrome extension, and the Open button jumps to the suggestion
@@ -468,8 +468,11 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Accepting or rejecting a suggestion myself archives it, whoever wrote it
 
 ### Reply & Resolve
-- [ ] Reply posts to Google Drive, syncs back
-- [ ] Resolve posts to Drive, syncs back
+
+**Files:** `app-live/comments.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`
+
+- [x] Reply posts to Google Drive, syncs back
+- [x] Resolve posts to Drive, syncs back
 - [ ] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive)
 
 ---
@@ -699,15 +702,15 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ## Multi-User Flows
 
-**Files:** `app-multiuser/fixture-threads.spec.ts`
+**Files:** `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`
 
 - [x] Two users, each with tracked docs: docs owned by User A appear with role=Author for A, role=Reviewer for B (if B tracks them)
 - [ ] User A comments on doc → appears in User B's inbox (if B tracks it)
-- [ ] User A resolves comment → User B sees it resolved after refresh
+- [x] User A resolves comment → User B sees it resolved after refresh
 - [ ] User A shares doc with User B → B discovers it via Gmail scan with share notes
 - [ ] User A @mentions User B → comment goes to B's inbox with @Mentioned badge
 - [ ] User A assigns comment to User B → appears with Assigned badge in B's view
-- [ ] User A replies to User B's archived comment → User B's comment unarchives
+- [x] User A replies to User B's archived comment → User B's comment unarchives
 - [ ] Doc ownership affects default role assignment on import
 - [ ] User B loses access to doc → access state updates to DENIED on next refresh
 - [ ] User B regains access → auto-recovers to OK state

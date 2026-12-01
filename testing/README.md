@@ -166,13 +166,14 @@ testing/
     auth.setup.ts                  — reads session from test DB, saves auth state
     login.spec.ts                  — bootstrap login + basic verification
     docs.spec.ts                   — doc list with real titles
-    comments.spec.ts               — comment lifecycle: create, reply, resolve, reopen
+    comments.spec.ts               — comment lifecycle on the scratch fixture doc: create, reply, resolve, reopen
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
     fixtures.ts                    — owner and reviewer fixtures, page helpers, request budget
     fixture-threads.spec.ts        — each user's view of the static fixture docs
-    suggestion-roundtrip.spec.ts   — accept, reply and reject, withdrawn suggestion
+    suggestion-roundtrip.spec.ts   — suggestions: accept, reject, replies, edit access, cross-tab
+    comment-roundtrip.spec.ts      — comments: reply, resolve, return to Inbox
   gmail_notifications/
     README.md                      — notification testing guide
     *.eml / *.json                 — sample emails and parsed structures

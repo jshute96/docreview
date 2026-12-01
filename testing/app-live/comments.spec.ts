@@ -7,11 +7,16 @@
  *
  * Uses the first test user's OAuth tokens from the test database to create
  * comments programmatically (Playwright can't interact with Google Docs UI).
+ *
+ * Runs on the `scratch` fixture doc (see testing/setup-fixtures.ts), so the
+ * comment it adds never lands on a doc whose threads another test counts.
  */
 
 import { test, expect, type Page } from '@playwright/test';
 import { getTestDriveClient, createTestDriveService } from '../shared/test-drive';
-import { disconnectTestDb } from '../shared/test-db';
+import { getTestDb, disconnectTestDb } from '../shared/test-db';
+import { getFixtureDoc } from '../shared/fixtures-file';
+import { getFirstTestUser } from '../shared/test-env';
 
 const COMMENT_TEXT = `Testing a comment ${Date.now()}`;
 const REPLY_TEXT = 'Testing a reply';
@@ -21,7 +26,11 @@ const RESOLVE_TEXT = 'Resolving today';
 /** Read the open-comments count from a doc row on the /docs page. */
 async function getOpenCount(docsPage: Page, docHref: string): Promise<number> {
   const row = docsPage.locator(`a[href="${docHref}"]`).locator('xpath=ancestor::tr');
+  // Without this, a doc missing from the list would read as a count of zero.
+  await expect(row).toBeVisible();
   const cell = row.locator('div[title="All unresolved comments in Google Drive"]');
+  // The cell only has its tooltip when the count is above zero.
+  if ((await cell.count()) === 0) return 0;
   const text = await cell.textContent();
   return text?.trim() ? parseInt(text.trim(), 10) : 0;
 }
@@ -65,17 +74,30 @@ test.describe('Comments page — full lifecycle', () => {
   });
 
   test('add comment, reply, resolve, reopen, resolve with text', async ({ page, context }) => {
-    // ── 1. Open docs page and pick a doc ──
+    // ── 1. Make sure the scratch doc is tracked, then find it on the docs page ──
+
+    googleDocId = getFixtureDoc('scratch').docId;
+    // The lookup uses the user the session belongs to (see auth.setup.ts).
+    const findDoc = () => getTestDb().doc.findFirst({
+      where: { googleDocId, user: { email: getFirstTestUser()!.user } },
+      select: { docId: true },
+    });
+    let doc = await findDoc();
+    if (!doc) {
+      // Add only when missing: adding a tracked doc again clears its labels and notes.
+      const added = await page.request.post('/api/docs/add', {
+        data: { url: `https://docs.google.com/document/d/${googleDocId}/edit` },
+      });
+      expect(added.ok()).toBe(true);
+      doc = await findDoc();
+    }
+    const docHref = `/comments/${doc!.docId}`;
 
     const docsPage = page;
     await docsPage.goto('/docs');
     const table = docsPage.locator('table');
     await expect(table).toBeVisible({ timeout: 10_000 });
-
-    // Pick the first doc that has a title link
-    const titleLink = docsPage.locator('a[href*="/comments/"]').first();
-    const docHref = await titleLink.getAttribute('href');
-    expect(docHref).toBeTruthy();
+    const titleLink = docsPage.locator(`a[href="${docHref}"]`).first();
 
     // ── 2. Open comments page in a new tab ──
 
@@ -95,7 +117,7 @@ test.describe('Comments page — full lifecycle', () => {
       commentsPage.locator('button[title="Refresh comments"] svg.animate-spin')
     ).toBeHidden({ timeout: 30_000 });
 
-    await commentsPage.locator('button[title="Show all comments including resolved"]').click();
+    await commentsPage.locator('button[title^="Show all comments including resolved"]').click();
     const commentTable = commentsPage.locator('table');
     await expect(commentTable).toBeVisible({ timeout: 10_000 });
     const initialCommentRows = await commentTable.locator('tbody tr').count();
@@ -103,18 +125,9 @@ test.describe('Comments page — full lifecycle', () => {
     // Re-read the docs page open count after the sync
     await docsPage.reload();
     await expect(docsPage.locator('table')).toBeVisible({ timeout: 10_000 });
-    const baselineOpenCount = await getOpenCount(docsPage, docHref!);
+    const baselineOpenCount = await getOpenCount(docsPage, docHref);
 
-    // ── 4. Get the googleDocId from the page metadata ──
-    // Structure: <span><span>DocId:</span> {googleDocId}</span>
-    // Get the outer span that contains "DocId:" as a child
-
-    const docIdSpan = commentsPage.locator('span:has(> span)', { hasText: 'DocId:' });
-    const docIdText = await docIdSpan.textContent();
-    googleDocId = docIdText?.replace('DocId:', '').trim();
-    expect(googleDocId).toBeTruthy();
-
-    // ── 5. Add a comment via the Drive API ──
+    // ── 4. Add a comment via the Drive API ──
 
     const auth = await getTestDriveClient();
     const drive = createTestDriveService(auth);
@@ -126,7 +139,7 @@ test.describe('Comments page — full lifecycle', () => {
     createdCommentId = createResult.data.id!;
     expect(createdCommentId).toBeTruthy();
 
-    // ── 6. Refresh the comments page ──
+    // ── 5. Refresh the comments page ──
 
     await commentsPage.locator('button[title="Refresh comments"]').click();
     // Wait for refresh to complete (spinner stops)
@@ -134,10 +147,10 @@ test.describe('Comments page — full lifecycle', () => {
       commentsPage.locator('button[title="Refresh comments"] svg.animate-spin')
     ).toBeHidden({ timeout: 30_000 });
 
-    // ── 7. Verify one more comment appeared, with our text ──
+    // ── 6. Verify one more comment appeared, with our text ──
 
     // Click "All" again (refresh may reset to Inbox mode)
-    await commentsPage.locator('button[title="Show all comments including resolved"]').click();
+    await commentsPage.locator('button[title^="Show all comments including resolved"]').click();
 
     const afterAddRows = await commentTable.locator('tbody tr').count();
     expect(afterAddRows).toBeGreaterThan(initialCommentRows);
@@ -146,11 +159,11 @@ test.describe('Comments page — full lifecycle', () => {
     const newComment = commentsPage.locator(`text=${COMMENT_TEXT}`);
     await expect(newComment).toBeVisible({ timeout: 5_000 });
 
-    // ── 8. Verify docs page open count increased ──
+    // ── 7. Verify docs page open count increased ──
 
-    await expectOpenCount(docsPage, docHref!, baselineOpenCount + 1);
+    await expectOpenCount(docsPage, docHref, baselineOpenCount + 1);
 
-    // ── 9. Click the new comment to expand the thread ──
+    // ── 8. Click the new comment to expand the thread ──
 
     // Find the row containing our comment text and click it
     const commentRow = commentsPage.locator('tr', { hasText: COMMENT_TEXT }).first();
@@ -161,7 +174,7 @@ test.describe('Comments page — full lifecycle', () => {
     await expect(threadPanel).toBeVisible({ timeout: 5_000 });
     await expect(threadPanel.locator(`text=${COMMENT_TEXT}`)).toBeVisible();
 
-    // ── 10. Reply to the comment ──
+    // ── 9. Reply to the comment ──
 
     const replyBox = threadPanel.locator('textarea[placeholder="Reply..."]');
     await replyBox.fill(REPLY_TEXT);
@@ -172,7 +185,7 @@ test.describe('Comments page — full lifecycle', () => {
 
     // (Reply text appearing in the thread panel confirms the reply succeeded.)
 
-    // ── 11. Resolve the comment ──
+    // ── 10. Resolve the comment ──
 
     await threadPanel.locator('button[title="Mark this comment as resolved"]').click();
 
@@ -180,9 +193,9 @@ test.describe('Comments page — full lifecycle', () => {
     await expect(threadPanel.locator('.ml-8 .bg-zinc-200', { hasText: 'Resolved' })).toBeVisible({ timeout: 15_000 });
 
     // Docs page: open count decreased by 1
-    await expectOpenCount(docsPage, docHref!, baselineOpenCount);
+    await expectOpenCount(docsPage, docHref, baselineOpenCount);
 
-    // ── 12. Reopen with reply text ──
+    // ── 11. Reopen with reply text ──
 
     const reopenBox = threadPanel.locator('textarea[placeholder="Reply..."]');
     await reopenBox.fill(REOPEN_TEXT);
@@ -194,9 +207,9 @@ test.describe('Comments page — full lifecycle', () => {
     await expect(reopenEntry.locator(`text=${REOPEN_TEXT}`)).toBeVisible();
 
     // Docs page: open count back up by 1
-    await expectOpenCount(docsPage, docHref!, baselineOpenCount + 1);
+    await expectOpenCount(docsPage, docHref, baselineOpenCount + 1);
 
-    // ── 13. Resolve with reply text ──
+    // ── 12. Resolve with reply text ──
 
     const resolveBox = threadPanel.locator('textarea[placeholder="Reply..."]');
     await resolveBox.fill(RESOLVE_TEXT);
@@ -208,6 +221,6 @@ test.describe('Comments page — full lifecycle', () => {
     await expect(lastReply.locator(`text=${RESOLVE_TEXT}`)).toBeVisible();
 
     // Docs page: open count back down
-    await expectOpenCount(docsPage, docHref!, baselineOpenCount);
+    await expectOpenCount(docsPage, docHref, baselineOpenCount);
   });
 });
