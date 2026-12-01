@@ -46,8 +46,9 @@ scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
 scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
+scripts/run-test.sh testing/app-multiuser/read-point.spec.ts           # unread counts, per-message read point, folds
 scripts/run-test.sh testing/app-multiuser/mentions.spec.ts             # @-mentions
-scripts/run-test.sh testing/app-multiuser/access.spec.ts               # reviewer loses and regains access
+scripts/run-test.sh testing/app-multiuser/access.spec.ts               # lost access, trash and restore
 scripts/run-test.sh testing/app-multiuser/suggestion-kinds.spec.ts     # deletion, replacement, formatting
 scripts/run-test.sh testing/app-multiuser/thread-actions.spec.ts       # edit, delete, Reply & Archive, editor
 scripts/run-test.sh testing/app-multiuser/deleted-replies.spec.ts      # read state when replies are deleted
@@ -125,6 +126,11 @@ back, before and after its test. If a run is killed in between, run that spec
 again to restore the share. `thread-actions.spec.ts` gives the reviewer edit
 access for one test and restores comment access afterwards. If a run is killed
 during that test, run it or `access.spec.ts` again to restore the share.
+
+`access.spec.ts` also moves the `slides` fixture file to the owner's trash and
+takes it back out, before and after its test. If a run is killed during that
+test, run `access.spec.ts` again before other specs or the extension suite:
+they can't use the file while it is in the trash.
 
 After a write through a Google API, use `refreshCommentsUntil` when the next
 step depends on docreview having synced it: the write isn't always visible to

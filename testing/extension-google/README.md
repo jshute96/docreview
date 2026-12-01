@@ -23,8 +23,9 @@ automation launches. So the tests attach, over the Chrome DevTools Protocol
    Sign in as the first test user (the owner of the fixture docs). The profile
    in `.chrome-test-extension-profile/` keeps the login, so later you only need
    to start the browser. Leave it running while the tests run.
-4. For `two-users.spec.ts` only, start a second extension browser and sign in
-   to Google in it as the second test user (the reviewer), once:
+4. For `two-users.spec.ts` and one test in `page-helper.spec.ts`, start a
+   second extension browser and sign in to Google in it as the second test
+   user (the reviewer), once:
 
    ```bash
    testing/open-browser-with-extension.sh --user 2 https://docs.google.com

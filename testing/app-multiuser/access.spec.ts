@@ -1,12 +1,14 @@
 /**
- * Changes to the reviewer's access to a doc, on the scratch doc. The owner
- * removes and restores the share through the Drive API.
+ * Changes to a user's access to a doc. On the scratch doc, the owner removes
+ * and restores the reviewer's share through the Drive API. The owner also moves
+ * the `slides` fixture file to the trash and takes it back out.
  */
 
 import { AccessState } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { shareDoc, setShareRole, unshareDoc } from '../shared/google-docs-api';
+import { shareDoc, setShareRole, unshareDoc, trashDoc, untrashDoc } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
+import { TEST_BASE_URL } from '../shared/test-env';
 import { test, expect, ensureTracked, openComments, refreshCommentsUntil, type TestUser } from './fixtures';
 
 async function accessState(docId: string): Promise<AccessState | undefined> {
@@ -35,10 +37,70 @@ test.describe('Access changes', () => {
     await refreshCommentsUntil(reviewer.page, async () => (await accessState(docId)) !== AccessState.OK);
     // Drive answers 404 for a private doc the user can't see, and 403 in some
     // cases, so either "not found" or "denied" is right. It must not stay OK.
-    expect([AccessState.NOT_FOUND, AccessState.DENIED]).toContain(await accessState(docId));
+    const state = await accessState(docId);
+    expect([AccessState.NOT_FOUND, AccessState.DENIED]).toContain(state);
+
+    // The comments page and the doc list both show that the doc can't be reached.
+    const page = reviewer.page;
+    const [banner, marker] = state === AccessState.DENIED
+      ? ['Permission denied', '(Permission denied)']
+      : ['This document is not accessible in Google Drive.', '(Not accessible)'];
+    await expect(page.locator('.bg-red-50', { hasText: banner })).toBeVisible();
+    await expect(page.getByTitle('Open document', { exact: true })).toHaveClass(/line-through/);
+    const list = await reviewer.context.newPage();
+    await list.goto(`${TEST_BASE_URL}/docs`);
+    await list.waitForLoadState('networkidle');
+    // Turn the Inbox filter off, so the doc is listed whatever its Inbox state.
+    await list.getByTitle('Inbox (unarchived) docs').click();
+    const link = list.locator(`a[href="/comments/${docId}"]`);
+    await expect(link).toHaveClass(/line-through/);
+    await expect(list.locator('tr', { has: link }).getByText(marker)).toBeVisible();
+    await list.close();
 
     await shareDoc(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
     await refreshCommentsUntil(reviewer.page, async () => (await accessState(docId)) === AccessState.OK);
     expect(await accessState(docId)).toBe(AccessState.OK);
+    await expect(page.locator('.bg-red-50')).toHaveCount(0);
+    await expect(page.getByTitle('Open document', { exact: true })).not.toHaveClass(/line-through/);
+  });
+});
+
+test.describe('A doc in the trash', () => {
+  const untrash = async ({ owner }: { owner: TestUser }) => {
+    await untrashDoc(owner.google, getFixtureDoc('slides').docId);
+  };
+  // Before as well as after: a run killed part way would leave the file in the
+  // trash, where the other specs can't use it and Drive deletes it after 30 days.
+  test.beforeEach(untrash);
+  test.afterEach(untrash);
+
+  test('a file its owner moves to the trash is marked as in the trash, and recovers when restored', async ({ owner }) => {
+    const fixture = getFixtureDoc('slides');
+    const page = owner.page;
+    const docId = await ensureTracked(owner, fixture.docId);
+    await openComments(owner, docId);
+    expect(await accessState(docId)).toBe(AccessState.OK);
+
+    await trashDoc(owner.google, fixture.docId);
+    await refreshCommentsUntil(page, async () => (await accessState(docId)) === AccessState.TRASHED);
+    expect(await accessState(docId)).toBe(AccessState.TRASHED);
+    await expect(page.locator('.bg-red-50', { hasText: 'This document is in the trash.' })).toBeVisible();
+    await expect(page.getByTitle('Open document', { exact: true })).toHaveClass(/line-through/);
+
+    // The doc list keeps the file, struck through and marked.
+    const list = await owner.context.newPage();
+    await list.goto(`${TEST_BASE_URL}/docs`);
+    await list.waitForLoadState('networkidle');
+    // Turn the Inbox filter off, so the file is listed whatever its Inbox state.
+    await list.getByTitle('Inbox (unarchived) docs').click();
+    const link = list.locator(`a[href="/comments/${docId}"]`);
+    await expect(link).toHaveClass(/line-through/);
+    await expect(list.locator('tr', { has: link }).getByText('(In trash)')).toBeVisible();
+    await list.close();
+
+    await untrashDoc(owner.google, fixture.docId);
+    await refreshCommentsUntil(page, async () => (await accessState(docId)) === AccessState.OK);
+    expect(await accessState(docId)).toBe(AccessState.OK);
+    await expect(page.locator('.bg-red-50')).toHaveCount(0);
   });
 });

@@ -135,6 +135,11 @@ export async function trashDoc(auth: OAuth2Client, docId: string): Promise<void>
   await call(auth, 'PATCH', `${DRIVE}/${docId}?fields=id`, { trashed: true });
 }
 
+/** Take a doc the caller owns back out of the trash. */
+export async function untrashDoc(auth: OAuth2Client, docId: string): Promise<void> {
+  await call(auth, 'PATCH', `${DRIVE}/${docId}?fields=id`, { trashed: false });
+}
+
 // ── Drive comments ──
 //
 // Sheets and Slides have no API for anchored comments, so tests add theirs

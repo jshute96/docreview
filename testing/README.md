@@ -203,6 +203,7 @@ testing/
     selection.spec.ts              — selection sync both ways, navigation to a resolved comment
     tabs.spec.ts                   — navigation to a comment in a doc's second tab
     two-users.spec.ts              — both test users signed in, each in their own browser
+    page-helper.spec.ts            — the helper that reads comments out of the Docs page
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -212,7 +213,7 @@ testing/
     comment-roundtrip.spec.ts      — comments: reply, resolve, return to Inbox
     read-state.spec.ts             — read state, archived doc returning to Inbox
     mentions.spec.ts               — @-mentions and muted threads
-    access.spec.ts                 — reviewer loses and regains access
+    access.spec.ts                 — reviewer loses and regains access; a file is trashed and restored
     comments-page.spec.ts          — show modes, filters, search, bulk actions
     doc-list.spec.ts               — doc list row: title, counts, archive
     doc-list-view.spec.ts          — doc list rows, sorting, filters, search, row actions, toolbar
@@ -222,6 +223,7 @@ testing/
     signed-out.spec.ts             — redirects to the login page, 401 from the API
     comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions
     comments-view.ts               — show-mode and filter helpers for the comments page specs
+    read-point.spec.ts             — unread counts, per-message read point, folded read messages
     suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
     thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
     deleted-replies.spec.ts        — read state when replies are deleted

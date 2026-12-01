@@ -334,6 +334,7 @@ Shadcn/ui components:
 | `extension-google/scratch-doc.spec.ts` | Extension on the scratch doc: the Deleted badge for a comment whose text was removed, and activity in the Docs sidebar reaching docreview |
 | `extension-google/tabs.spec.ts` | Comment navigation into the second tab of the two-tab fixture doc |
 | `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, and a resolve in the Docs sidebar reaching each user's docreview |
+| `extension-google/page-helper.spec.ts` | The extension's page helper in a Docs tab: listing threads, lookups by ID, loading all comments, and a view-only doc |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
@@ -343,7 +344,7 @@ Shadcn/ui components:
 | `app-multiuser/comment-roundtrip.spec.ts` | Comment round trips between two users: reply, resolve, and a reply returning an archived comment to the Inbox |
 | `app-multiuser/read-state.spec.ts` | Suggestion read state as each user acts, and an archived doc returning to the Inbox |
 | `app-multiuser/mentions.spec.ts` | @-mentions: Inbox placement, the Mentioned badge, muted threads, mentions on suggestion replies |
-| `app-multiuser/access.spec.ts` | The reviewer losing and regaining access to a doc |
+| `app-multiuser/access.spec.ts` | The reviewer losing and regaining access to a doc, and a file moved to the trash and restored |
 | `app-multiuser/comments-page.spec.ts` | Show modes, filters, search and bulk actions on the comments page, against the static fixture threads |
 | `app-multiuser/doc-list.spec.ts` | Doc list row for a doc with real threads: title, counts, archive and unarchive |
 | `app-multiuser/suggestion-kinds.spec.ts` | How deletion, replacement and formatting suggestions are shown |
@@ -356,6 +357,7 @@ Shadcn/ui components:
 | `app-multiuser/signed-out.spec.ts` | Without a session: app pages redirect to the login page and the API answers 401 |
 | `app-multiuser/comments-detail.spec.ts` | Comments page header, default view, muting, more filters, row contents, thread panel controls, bulk actions and sort freeze |
 | `app-multiuser/comments-view.ts` | Helpers that set the comments page's show mode and filters and check which fixture threads are shown |
+| `app-multiuser/read-point.spec.ts` | Read state inside a thread: unread counts after a sync, the per-message read point, and the fold over read messages |
 | `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc |
 | `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |
 | `app-multiuser/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads |

@@ -48,7 +48,8 @@ Update this list when adding or changing user-facing behaviors.
 - [x] Doc rows have action buttons (Open, Archive/Unarchive)
 - [x] Document rows show: type icon, title, role badge, star, comment counts (unread/inbox/open), label badges, truncated notes (full on hover), archive button, edit button
 - [ ] Row highlighting: red background for assigned comments, amber for unreplied @mentions
-- [ ] Access-denied docs show strikethrough title, gray text, red indicator ("In trash" / "Not accessible" / "Permission denied")
+- [x] Docs in the trash, and docs the user lost access to, show a strikethrough title and a red indicator ("In trash", and whichever of "Not accessible" / "Permission denied" Drive's answer gives)
+- [ ] Both lost-access indicators ("Not accessible" and "Permission denied") are seen
 - [ ] Empty state: "No docs yet" when no documents tracked
 - [x] Empty filter state: "No docs match filters" when filters exclude everything
 - [x] Page title updates based on active filters
@@ -94,7 +95,7 @@ Update this list when adding or changing user-facing behaviors.
 - [x] Back navigation (logo) returns to docs list
 - [ ] Displays title, role, status, star, labels, notes, owner, dates
 - [ ] Menu: untrack document, delete & re-add
-- [ ] Red warning banners for trashed / not accessible / permission denied docs
+- [x] Red warning banners for a trashed doc and for a doc the user lost access to (one of not accessible / permission denied)
 - [x] Star toggle from header
 - [x] Refresh this doc
 - [x] Archive/unarchive this doc
@@ -456,30 +457,36 @@ suggestion threads can be covered there.
 ## Comment Status & Sync Logic
 
 ### Auto-Status Assignment
-- [ ] Author docs: all new comments go to Inbox
-- [ ] Reviewer docs: only threads you participated in go to Inbox
+- [x] Author docs: all new comments go to Inbox
+- [x] Reviewer docs: only threads you participated in go to Inbox
 - [x] An @mention on a thread I'm not otherwise part of goes to Inbox
 - [ ] @mentions always go to Inbox (highest priority), including on a resolved thread
 - [x] Muted comments stay muted unless new @mention
 
 ### Comment Updates
-- [ ] New reply on archived comment → unarchives to Inbox
+
+**Files:** `app-multiuser/read-point.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/fixture-threads.spec.ts`
+- [x] New reply on archived comment → unarchives to Inbox
 - [x] New @mention on muted comment → breaks out to Inbox
-- [ ] Your own activity marks comment as read
-- [ ] Read count sticky: someone else's new replies never rewrite it, so a manual mark-unread survives
-- [ ] Partial read: a thread read at 3 replies that gains 2 more shows exactly 2 unread messages
-- [ ] New thread seeds partial read state through my last reply (my reply + 2 later replies from others = 2 unread)
-- [ ] Mark read/unread from the doc detail page sets the whole thread read / fully unread
+- [x] Your own activity marks comment as read
+- [x] Read count sticky: someone else's new replies never rewrite it, so a manual mark-unread survives
+- [x] Partial read: a thread read at 3 replies that gains 2 more shows exactly 2 unread messages
+- [x] A new thread of mine with later replies from others is read through my comment, and the replies are unread
+- [ ] A new thread seeds read state through my last reply when it is in the middle (my reply + 2 later replies from others = 2 unread)
+- [x] Mark read/unread from the doc detail page sets the whole thread read / fully unread
 - [ ] "Mark all read" sets each thread's own message count (the one raw-SQL write, whose
       column names aren't checked against the Prisma schema by any unit test)
-- [ ] Unread column reads "unread / total": "1 / 1" for an unread zero-reply thread, no count once read, entirely blank for a read single-message thread, and the three parts line up down the table
-- [ ] Expanded partially-read thread: "N unread" divider above the first unread message, blue rail + bold author on each unread message, no divider when the whole thread is unread
-- [ ] Per-message read-point control: hovering a message reveals "Mark read" on an unread one and "Mark unread" on a read one; clicking reads through that message, or makes it the first unread one
-- [ ] Read-point control on the head comment marks the thread fully unread; on the last message marks it fully read
+- [x] Unread column reads "unread / total": "1 / 1" for an unread zero-reply thread, no unread count once read, entirely blank for a read single-message thread
+- [ ] The three parts of the Unread column line up down the table
+- [x] Expanded partially-read thread: "N unread" divider above the first unread message, blue rail on each unread message, no divider when the whole thread is unread
+- [x] Per-message read-point control: hovering a message reveals "Mark read" on an unread one and "Mark unread" on a read one; clicking reads through that message, or makes it the first unread one
+- [x] Read-point control on the head comment marks the thread fully unread; on the last message marks it fully read
 - [ ] Read point past the stored reply count syncs the thread first, and warns when the stored count still comes back lower than asked
-- [ ] Folded read messages: a thread with two or more read messages between the head comment and the last read one, and something still unread, hides them behind an "N hidden" button; the head comment and last read message stay visible, and clicking shows the rest; the default click holds the unread messages at the same screen position (page scrolls to absorb the added height) while shift-click pushes them down
-- [ ] A single read message in the middle folds only when it's long (8+ display lines); a short one doesn't. No fold when the thread is fully read
-- [ ] Folding happens only on open: marking a message read, replying, refreshing in new replies, or clearing the search box while the thread is expanded never folds messages away
+- [x] Folded read messages: a thread opened with read messages between the head comment and the last read one, and something still unread, hides them behind an "N hidden" button, and the button shows them again
+- [ ] A single read message in the middle folds only when it's long (8+ display lines); a short one doesn't
+- [x] No fold when the thread is fully read
+- [x] Folding happens only on open: marking a message read while the thread is expanded doesn't fold messages away
+- [ ] Replying, refreshing in new replies, or clearing the search box while a thread is expanded never folds messages away
 - [ ] Marking a message unread inside a folded run shows the whole run again, not part of it
 - [ ] "Expand all" unfolds a thread that was already open and folded
 - [ ] "Expand all" opens threads with no fold; "Expand unread" and a row click fold; collapsing and re-opening folds again; an active search shows everything
@@ -651,16 +658,18 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Extension Thread Info Fetching
 
-**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/scratch-doc.spec.ts`
+**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/scratch-doc.spec.ts`, `extension-google/page-helper.spec.ts`
 
+- [x] After loading all comments, the page helper lists every comment of the doc (resolved ones too) and its open suggestions, with no missing IDs
+- [x] `getComment(discoId)` / `getSuggestion(discoId)` each find their own kind only, and return null for an unknown ID
 - [ ] Thread info is available while a doc has exactly one open thread with its text (test written, marked `fixme`: the scrape finds no IDs)
 - [x] With the doc open in a tab, the comments page detects the extension and gets a complete thread-info result from it on load
 - [ ] `getComment(discoId)` finds a comment or a suggestion in anchored view without opening pane
 - [ ] `getComment(discoId)` opens pane and retries when the item is not in anchored view (resolved/unanchored)
-- [ ] `getCommentsAndSuggestions()` returns only `{ id, originalContentDeleted, tabName }` for comments and suggestions
+- [x] `getCommentsAndSuggestions()` returns only `{ id, originalContentDeleted, tabName }` for comments and suggestions
 - [ ] `getComments()` / `getSuggestions()` / `getCommentsAndSuggestions()` load all comments before returning
-- [ ] `getComment()` / `getSuggestion()` called with no ID return null and warn — they must not fall through to the unfiltered list and return an arbitrary item
-- [ ] `findCommentByDiscoId(null)` returns null — must not match an item whose disco ID couldn't be extracted (`getDiscoId()` returns null for those, which compared equal)
+- [x] `getComment()` / `getSuggestion()` called with no ID return null — they must not fall through to the unfiltered list and return an arbitrary item
+- [x] `findCommentByDiscoId(null)` returns null — must not match an item whose disco ID couldn't be extracted (`getDiscoId()` returns null for those, which compared equal)
 - [ ] Items whose disco ID can't be extracted are dropped and counted in `missingIdCount` — never returned with a placeholder ID
 - [ ] `fetchCommentsAndSuggestions()` retries in-page and recovers items whose disco ID wasn't extractable on the first pass (e.g. scrape run before the pane's click handlers are wired up)
 - [ ] Partial scrape (`missingIdCount > 0`) auto-retries on a timer and recovers without a manual Refresh — including when the doc tab was already open (so `docReady` has already fired and won't fire again)
@@ -670,14 +679,14 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Partial-scrape retry budget resets after a complete scrape (a later unrelated partial gets a fresh set of retries)
 - [ ] A complete scrape disarms a retry armed by an earlier partial (no redundant extension round-trip fires afterwards)
 - [ ] Gmail notification whose `disco=` value is malformed (not merely absent) doesn't write it to `googleCommentId` — the comment is skipped, the suggestion is skipped too
-- [ ] `loadAllComments()` short-circuits on subsequent calls after a successful settle, while items remain in the DOM
+- [x] `loadAllComments()` short-circuits on subsequent calls after a successful settle, while items remain in the DOM
 - [ ] `loadAllComments()` opens pane, waits for pane stream view to stop mutating (250ms settle), closes pane when pane was closed
 - [ ] `loadAllComments()` returns full comment list on slow-loading docs (pane populates incrementally — no early close)
 - [ ] `loadAllComments()` recovers on second call if first call timed out mid-load (partial DOM state must not be treated as complete)
 - [ ] `loadAllComments()` waits without closing when pane was already open
 - [ ] `loadAllComments()` waits for the "Show all comments" button to appear before clicking (slow page loads)
 - [ ] `loadAllComments()` detects zero-state on doc with no comments (returns quickly, no 5s timeout)
-- [ ] `loadAllComments()` returns for view-only doc (bounded by 5s deadline; doesn't hang)
+- [x] `loadAllComments()` returns for view-only doc (bounded by 5s deadline; doesn't hang)
 - [ ] Refresh comment thread on comments/ page gets `originalContentDeleted` from extension
 
 ### Content Script Re-injection on Extension Reload
@@ -798,14 +807,15 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Expired OAuth token: toast "Your Google session has expired. Please sign out and sign back in."
 - [ ] Rate limiting / transient API errors: refresh can be retried, no data loss
 - [ ] Document permanently deleted: marked NOT_FOUND, preserved in list with metadata
-- [ ] Document trashed: marked TRASHED, removed from Inbox
+- [x] Document trashed: marked TRASHED, shown as in the trash, and back to OK when restored
 - [ ] Partial refresh failure: summary shows error count, successful syncs still applied
 - [ ] Offline mode: all Drive/Docs/Gmail API calls gracefully skipped with logged warnings
 - [ ] View-only doc: comments page shows comments from Drive API (no extension data)
-- [ ] View-only doc: extension fetches (getComment, getCommentsAndSuggestions) return gracefully (no 5s hang)
+- [x] View-only doc: extension fetches (getComment, getCommentsAndSuggestions) return gracefully (no 5s hang)
 - [ ] Doc with no comments *that the user can comment on*: comments page shows the ordinary empty state ("No comments yet")
 - [ ] View-only doc with genuinely no comments: shows "Comments not visible on this document.", not the ordinary empty state — the two are indistinguishable from Drive and this is the deliberate choice
-- [ ] No-comment-permission doc: comments page shows "Comments not visible on this document." (not "No comments") — covers both Drive shapes: `comments.list` refused with a 403, and it succeeding with an empty list while `capabilities.canComment` is false
+- [x] View-only doc: comments page shows "Comments not visible on this document." (not "No comments")
+- [ ] The same message for both Drive shapes: `comments.list` refused with a 403, and it succeeding with an empty list on a doc the user can't comment on
 - [ ] Deleted/inaccessible doc (Drive 404): comments page shows "Comments not visible on this document." (not a load error)
 - [ ] Reply on a doc where comment access was revoked: shows the permission message, not a generic failure
 - [ ] Extension suggestion sync: the cross-tab event is recognized as a suggestion (re-reads suggestion threads via /content, no Drive thread fetch for a disco ID Drive doesn't know)
