@@ -24,6 +24,13 @@ automation launches. So the tests attach, over the Chrome DevTools Protocol
    in `.chrome-test-extension-profile/` keeps the login, so later you only need
    to start the browser. Leave it running while the tests run.
 
+   In a new profile, turn on Developer mode in `chrome://extensions`. Without
+   it, Chromium soon disables the extension ("unsupported developer
+   extension"), and the tests report that the extension ID is missing.
+
+   To run a second browser alongside, for example from another checkout, set
+   `EXT_CDP_PORT` (default 9231) for both the launch script and the test run.
+
 ## Run
 
 ```bash

@@ -25,8 +25,12 @@ import { getFixtureUsers, PROJECT_ROOT, TEST_BASE_URL } from '../shared/test-env
 import { getSessionCookie } from '../shared/test-session';
 import { watchRequestBudget } from '../shared/request-budget';
 
-/** CDP port of the browser started by open-browser-with-extension.sh (for the first test user). */
-const CDP_PORT = 9231;
+/**
+ * CDP port of the browser started by open-browser-with-extension.sh (for the
+ * first test user). Set EXT_CDP_PORT to use a browser on another port, such as
+ * one started from a second checkout with the same variable.
+ */
+const CDP_PORT = Number(process.env.EXT_CDP_PORT) || 9231;
 const LAUNCH_SCRIPT = 'testing/open-browser-with-extension.sh';
 // Resolved, because Chrome derives the extension's ID from the real path.
 const EXTENSION_DIR = fs.realpathSync(path.join(PROJECT_ROOT, 'src', 'chrome-extension'));

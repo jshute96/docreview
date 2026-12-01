@@ -13,7 +13,8 @@
 #
 # The browser listens for the Chrome DevTools Protocol (CDP) on port 9231
 # (9232 for --user 2, and so on), so the extension-google tests can attach to
-# it. Log in to Google by hand in this window first: Google rejects sign-in
+# it. Set EXT_CDP_PORT to use another port (the tests read the same variable).
+# Log in to Google by hand in this window first: Google rejects sign-in
 # from a browser that automation started.
 #
 # Prerequisites:
@@ -36,7 +37,8 @@ if [[ "${1:-}" == "--user" ]]; then
   [[ "$USER_NUM" != "1" ]] && PROFILE_DIR="$PROJECT_DIR/.chrome-test-extension-profile-$USER_NUM"
   shift 2
 fi
-CDP_PORT=$((9230 + USER_NUM))
+# EXT_CDP_PORT overrides the port, for example to run browsers from two checkouts.
+CDP_PORT="${EXT_CDP_PORT:-$((9230 + USER_NUM))}"
 EXTENSION_DIR="$PROJECT_DIR/src/chrome-extension"
 URL="${1:-http://localhost:3009}"
 
