@@ -53,22 +53,28 @@ export interface ApiCommentThread {
 }
 
 interface ApiTextRun { startIndex?: number; textRun?: { content?: string } }
+interface ApiTabProperties { tabId?: string; title?: string }
 interface ApiBodyElement { paragraph?: { elements?: ApiTextRun[] } }
 
 export interface ApiDocument {
   documentId: string;
-  tabs?: { documentTab?: { body?: { content?: ApiBodyElement[] } } }[];
+  tabs?: { tabProperties?: ApiTabProperties; documentTab?: { body?: { content?: ApiBodyElement[] } } }[];
   suggestions?: ApiSuggestionThread[];
   comments?: ApiCommentThread[];
 }
 
 export interface BatchUpdateResponse {
-  replies?: { insertComment?: { commentThread?: ApiCommentThread } }[];
+  replies?: {
+    insertComment?: { commentThread?: ApiCommentThread };
+    addCommentReply?: { post?: ApiPost };
+    addDocumentTab?: { tabProperties?: ApiTabProperties };
+  }[];
   suggestionResponses?: { createdSuggestionIds?: string[] }[];
   commentUpdateState?: string;
 }
 
-export interface DocRange { startIndex: number; endIndex: number }
+/** A range of the body text. Without `tabId` it is in the doc's first tab. */
+export interface DocRange { startIndex: number; endIndex: number; tabId?: string }
 
 // ── Drive ──
 
@@ -88,6 +94,24 @@ export async function shareDoc(
   await call(auth, 'POST', `${DRIVE}/${docId}/permissions?sendNotificationEmail=false&fields=id`, {
     type: 'user', role, emailAddress: email,
   });
+}
+
+/**
+ * Give another user exactly this role on a doc the caller owns, whether or not
+ * the doc is shared with them now. Unlike sharing again, this also lowers a
+ * higher role. Google sends no notification email.
+ */
+export async function setShareRole(
+  auth: OAuth2Client, docId: string, email: string, role: 'reader' | 'commenter' | 'writer',
+): Promise<void> {
+  const { permissions } = await call<{ permissions?: { id: string; emailAddress?: string; role?: string }[] }>(
+    auth, 'GET', `${DRIVE}/${docId}/permissions?fields=permissions(id,emailAddress,role)`,
+  );
+  const permission = permissions?.find((p) => p.emailAddress?.toLowerCase() === email.toLowerCase());
+  if (!permission) return shareDoc(auth, docId, email, role);
+  if (permission.role !== role) {
+    await call(auth, 'PATCH', `${DRIVE}/${docId}/permissions/${permission.id}?fields=id`, { role });
+  }
 }
 
 /**
@@ -135,11 +159,14 @@ export function docText(doc: ApiDocument): { text: string; base: number } {
   };
 }
 
-/** The document range of the first occurrence of `needle` in `text`. */
-export function rangeOf(text: string, needle: string, base = 1): DocRange {
+/**
+ * The document range of the first occurrence of `needle` in `text`. Pass
+ * `tabId` when `text` is the text of a tab other than the first.
+ */
+export function rangeOf(text: string, needle: string, base = 1, tabId?: string): DocRange {
   const at = text.indexOf(needle);
   if (at < 0) throw new Error(`"${needle}" not found in the document text`);
-  return { startIndex: base + at, endIndex: base + at + needle.length };
+  return { startIndex: base + at, endIndex: base + at + needle.length, ...(tabId ? { tabId } : {}) };
 }
 
 // ── Docs: writing ──
@@ -164,8 +191,13 @@ export async function batchUpdate(
 
 // Request builders, to be passed to batchUpdate().
 
-export const insertTextReq = (index: number, text: string) =>
-  ({ insertText: { location: { index }, text } });
+/** Insert text at an index, in the first tab unless `tabId` is given. */
+export const insertTextReq = (index: number, text: string, tabId?: string) =>
+  ({ insertText: { location: { index, ...(tabId ? { tabId } : {}) }, text } });
+
+/** Add a tab to the doc. The response's reply has the new tab's ID (see `createdTabId`). */
+export const addTabReq = (title: string) =>
+  ({ addDocumentTab: { tabProperties: { title } } });
 
 export const deleteRangeReq = (range: DocRange) =>
   ({ deleteContentRange: { range } });
@@ -189,6 +221,10 @@ export const replyReq = (
   },
 });
 
+/** Delete a reply the caller wrote, on a comment thread or a suggestion thread. */
+export const deleteReplyReq = (thread: { commentId: string } | { suggestionId: string }, postId: string) =>
+  ({ deleteCommentReply: { ...thread, postId } });
+
 export const acceptSuggestionReq = (suggestionId: string) => ({ acceptSuggestion: { suggestionId } });
 export const rejectSuggestionReq = (suggestionId: string) => ({ rejectSuggestion: { suggestionId } });
 /** Withdraw a suggestion. Only its author can do this. */
@@ -210,6 +246,13 @@ export function createdSuggestionIds(res: BatchUpdateResponse): string[] {
  */
 export function allCreatedSuggestionIds(res: BatchUpdateResponse): string[] {
   return [...new Set((res.suggestionResponses ?? []).flatMap((r) => r.createdSuggestionIds ?? []))];
+}
+
+/** The ID of the tab a batch with one `addDocumentTab` request created. */
+export function createdTabId(res: BatchUpdateResponse): string {
+  const tabId = (res.replies ?? []).map((r) => r.addDocumentTab?.tabProperties?.tabId).find(Boolean);
+  if (!tabId) throw new Error('the batch created no tab');
+  return tabId;
 }
 
 /** The comment thread IDs a batch of `insertComment` requests created, in request order. */

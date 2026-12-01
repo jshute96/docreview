@@ -5,7 +5,7 @@
 
 import { AccessState } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { shareDoc, unshareDoc } from '../shared/google-docs-api';
+import { shareDoc, setShareRole, unshareDoc } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { test, expect, ensureTracked, openComments, refreshCommentsUntil, type TestUser } from './fixtures';
 
@@ -14,12 +14,12 @@ async function accessState(docId: string): Promise<AccessState | undefined> {
 }
 
 test.describe('Access changes', () => {
-  // Every other test needs the reviewer to have their usual access. Sharing
-  // again is harmless when the doc is already shared, so do it on both sides of
-  // the test: before, in case an earlier run was killed with the share removed.
+  // Every other test needs the reviewer to have their usual access, so set it
+  // on both sides of the test: before, in case an earlier run of this spec or
+  // of thread-actions.spec.ts was killed with the share removed or raised.
   const restoreShare = async ({ owner, reviewer }: { owner: TestUser; reviewer: TestUser }) => {
     const fixture = getFixtureDoc('scratch');
-    await shareDoc(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
+    await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
   };
   test.beforeEach(restoreShare);
   test.afterEach(restoreShare);

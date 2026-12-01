@@ -5,10 +5,11 @@
 
 import { DocStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, replyReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds } from '../shared/google-docs-api';
+import { getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, replyReq, deleteReplyReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import type { OAuth2Client } from 'google-auth-library';
+import type { ApiPost } from '../shared/google-docs-api';
 import type { AppUser } from '../shared/docreview-app';
 
 /** A user who can change the doc through the Google APIs. */
@@ -42,6 +43,45 @@ export async function suggestWord(user: DocUser, word: string): Promise<string> 
 /** As `user`, add a comment anchored to the start of the scratch doc. Returns the comment ID. */
 export async function addComment(user: DocUser, text: string): Promise<string> {
   return createdCommentIds(await batchUpdate(user.google, scratchDocId(), [insertCommentReq(COMMENT_ANCHOR, text)]))[0];
+}
+
+/** The posts after the head of a comment on the scratch doc, as the Docs API lists them now. */
+async function repliesOf(user: DocUser, commentId: string): Promise<ApiPost[]> {
+  const thread = (await getDoc(user.google, scratchDocId())).comments?.find((c) => c.commentId === commentId);
+  return thread?.replies ?? [];
+}
+
+/**
+ * As `user`, reply on a comment of the scratch doc. Returns the reply's post
+ * ID, which is what deleting it needs.
+ */
+export async function addReply(user: DocUser, commentId: string, text: string): Promise<string> {
+  const res = await batchUpdate(user.google, scratchDocId(), [replyReq({ commentId }, text)]);
+  const postId = res.replies?.[0]?.addCommentReply?.post?.postId;
+  if (postId) return postId;
+  // No ID in the response: find the reply on the thread by its text. A read
+  // just after a write can miss it, so look a few times.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1500));
+    const post = (await repliesOf(user, commentId)).find((p) => p.content === text);
+    if (post) return post.postId;
+  }
+  throw new Error(`The reply "${text}" did not appear on comment ${commentId}`);
+}
+
+/**
+ * As `user`, delete a reply they wrote on a comment of the scratch doc, and
+ * wait until Google no longer lists it as a live reply. A sync that ran before
+ * that would still see the reply and treat it as new.
+ */
+export async function deleteReply(user: DocUser, commentId: string, postId: string): Promise<void> {
+  await batchUpdate(user.google, scratchDocId(), [deleteReplyReq({ commentId }, postId)]);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const post = (await repliesOf(user, commentId)).find((p) => p.postId === postId);
+    if (!post || post.deleted) return;
+  }
+  throw new Error(`Reply ${postId} on comment ${commentId} is still listed after deleting it`);
 }
 
 /**
