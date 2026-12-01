@@ -361,6 +361,7 @@ Shadcn/ui components:
 | `app-multiuser/signed-out.spec.ts` | Without a session: app pages redirect to the login page and the API answers 401 |
 | `app-multiuser/comments-detail.spec.ts` | Comments page header, default view, muting, more filters, row contents, thread panel controls, bulk actions and sort freeze |
 | `app-multiuser/comments-misc.spec.ts` | Comments page count chips and row tint, the menu's Untrack and Delete & re-add, and a withdrawn suggestion |
+| `app-multiuser/cross-tab.spec.ts` | Edits, labels and synced threads from one browser tab showing up in another tab without a reload |
 | `app-multiuser/comments-view.ts` | Helpers that set the comments page's show mode and filters and check which fixture threads are shown |
 | `app-multiuser/read-point.spec.ts` | Read state inside a thread: unread counts after a sync, the per-message read point, and the fold over read messages |
 | `app-multiuser/load-dialog.spec.ts` | Load dialog: a Drive scan, the New and All views, and importing a selected file with label, notes and star |

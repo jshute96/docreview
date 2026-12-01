@@ -4,7 +4,7 @@
  * the reviewer. Nothing is written to Google.
  */
 
-import { AccessState, CommentType } from '@prisma/client';
+import { AccessState, CommentType, DocRole } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
@@ -85,5 +85,12 @@ test.describe('Synced attributes of the threads fixture doc', () => {
       const others = thread.replies.filter((r) => r.fromMe !== thread.fromMe);
       for (const reply of others) expect.soft(reply.author, `${name}: other user's name`).not.toBe(thread.author);
     }
+  });
+
+  test('a doc is added with the Author role for its owner and the Reviewer role for anyone else', async ({ owner, reviewer }) => {
+    const fixture = getFixtureDoc('viewer');
+    const role = async (docId: string) => (await getTestDb().doc.findUnique({ where: { docId }, select: { role: true } }))?.role;
+    expect(await role(await trackFresh(owner, fixture.docId))).toBe(DocRole.AUTHOR);
+    expect(await role(await trackFresh(reviewer, fixture.docId))).toBe(DocRole.REVIEWER);
   });
 });

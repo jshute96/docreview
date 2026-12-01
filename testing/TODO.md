@@ -47,7 +47,8 @@ Update this list when adding or changing user-facing behaviors.
 - [x] Document rows display with title links to /comments/
 - [x] Doc rows have action buttons (Open, Archive/Unarchive)
 - [x] Document rows show: type icon, title, role badge, star, comment counts (unread/inbox/open), label badges, truncated notes (full on hover), archive button, edit button
-- [ ] Row highlighting: red background for assigned comments, amber for unreplied @mentions
+- [x] Row highlighting: amber for a doc with an unanswered @mention
+- [ ] Row highlighting: red background for a doc with a comment assigned to me
 - [x] Docs in the trash, and docs the user lost access to, show a strikethrough title and a red indicator ("In trash", and whichever of "Not accessible" / "Permission denied" Drive's answer gives)
 - [ ] Both lost-access indicators ("Not accessible" and "Permission denied") are seen
 - [ ] Empty state: "No docs yet" when no documents tracked
@@ -411,14 +412,14 @@ suggestion threads can be covered there.
 
 ## Cross-Tab Sync
 
-**Files:** `app-offline/labels-crosstab.spec.ts` (label sync), `app-multiuser/doc-list-view.spec.ts`, `app-multiuser/doc-dialogs.spec.ts`, `app-multiuser/add-doc.spec.ts`
+**Files:** `app-offline/labels-crosstab.spec.ts` (label sync), `app-multiuser/doc-list-view.spec.ts`, `app-multiuser/doc-dialogs.spec.ts`, `app-multiuser/add-doc.spec.ts`, `app-multiuser/cross-tab.spec.ts`
 
 - [x] Label changes sync across all open tabs and dialogs (see Label Management above)
 - [x] Doc list updates when another tab stars, edits or archives a doc
 - [x] Doc list updates when another tab adds a doc
-- [ ] Comments page updates when another tab changes doc metadata
-- [ ] Comments page updates when another tab syncs comments
-- [ ] Add page label picker refreshes on label changes from other tabs
+- [x] Comments page updates when another tab changes doc metadata
+- [x] Comments page updates when another tab syncs comments
+- [x] Add page label picker refreshes on label changes from other tabs
 - [ ] Sign-out in one tab causes other tabs to redirect to login
 - [ ] Debouncing: rapid broadcasts consolidate (300ms)
 
@@ -834,13 +835,13 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 **Files:** `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/mentions.spec.ts`, `app-multiuser/access.spec.ts`
 
 - [x] Two users, each with tracked docs: docs owned by User A appear with role=Author for A, role=Reviewer for B (if B tracks them)
-- [ ] User A comments on doc → appears in User B's inbox (if B tracks it)
+- [x] User A comments on doc → appears in User B's inbox (if B tracks it)
 - [x] User A resolves comment → User B sees it resolved after refresh
 - [ ] User A shares doc with User B → B discovers it via Gmail scan with share notes
 - [x] User A @mentions User B → comment goes to B's inbox with @Mentioned badge
 - [ ] User A assigns comment to User B → appears with Assigned badge in B's view
 - [x] User A replies to User B's archived comment → User B's comment unarchives
-- [ ] Doc ownership affects default role assignment on import
+- [x] Doc ownership affects default role assignment on import
 - [x] User B loses access to doc → access state updates to NOT_FOUND or DENIED on next refresh (Drive answers 404 for a doc the user can no longer see)
 - [x] User B regains access → auto-recovers to OK state
 

@@ -7,6 +7,7 @@
 
 import { CommentStatus } from '@prisma/client';
 import { batchUpdate, replyReq } from '../shared/google-docs-api';
+import { TEST_BASE_URL } from '../shared/test-env';
 import {
   test, expect, ensureTracked, openComments, refreshCommentsUntil,
   threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,
@@ -40,6 +41,12 @@ test.describe('@-mentions', () => {
     // An unread mention that has no answer yet colors its row amber.
     await reviewer.page.mouse.move(0, 0); // a row under the mouse has another shade
     await expect(row.locator('tr').first()).toHaveClass(/bg-amber-100/);
+    // The doc's row in the doc list is amber too.
+    const list = await reviewer.context.newPage();
+    await list.goto(`${TEST_BASE_URL}/docs`);
+    const docRow = list.locator('tr', { has: list.locator(`a[href="/comments/${reviewerDocId}"]`) });
+    await expect(docRow).toHaveClass(/bg-amber-100/);
+    await list.close();
     // The @Mentioned filter keeps the thread when it includes, and drops it when it excludes.
     const filters = new Filters(reviewer.page);
     const plainRow = threadRow(reviewer.page, plainWord);
