@@ -10,8 +10,9 @@
 import { CommentStatus } from '@prisma/client';
 import type { Locator } from '@playwright/test';
 import { scratchDocId, addComment, addReply, tidyScratchDoc } from './scratch';
+import { getDriveComment } from '../shared/google-docs-api';
 import {
-  test, expect, ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, showOpenThreads, threadRow, expandThread, dbThread, uniqueWord,
+  test, expect, ensureTracked, gotoComments, refreshComments, refreshCommentsUntil, showAllThreads, showOpenThreads, threadRow, expandThread, dbThread, uniqueWord,
   type TestUser,
 } from './fixtures';
 
@@ -244,9 +245,14 @@ test.describe('Read state inside a thread', () => {
     await addReply(reviewer, commentId, `Reviewer reply ${word}`);
     for (const n of [1, 2]) await addReply(owner, commentId, `Owner reply ${n} ${word}`);
 
+    // Wait until Google lists all three replies, so that one sync sees the whole thread.
+    await expect.poll(async () => (await getDriveComment(reviewer.google, googleDocId, commentId)).replies?.length, {
+      intervals: [1000, 2000, 3000], timeout: 20_000,
+    }).toBe(3);
     // The reviewer's first sync of this thread.
+    expect(await dbThread(reviewer, googleDocId, commentId)).toBeNull();
     await gotoComments(page, await ensureTracked(reviewer, googleDocId));
-    await refreshCommentsUntil(page, async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount === 3);
+    await refreshComments(page);
     await showAllThreads(page);
     expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({
       isReplyAuthor: true, replyCount: 3, readMessageCount: 2, status: CommentStatus.INBOX,
@@ -275,7 +281,8 @@ test.describe('Read state inside a thread', () => {
     await refreshCommentsUntil(page, async () => (
       (await dbThread(reviewer, googleDocId, withLong))?.replyCount === 3 && (await dbThread(reviewer, googleDocId, withShort))?.replyCount === 3
     ));
-    await showAllThreads(page);
+    // The unresolved view: "Expand all" below then opens only the open threads.
+    await showOpenThreads(page);
     const long = threadRow(page, `Long thread ${word}`);
     const short = threadRow(page, `Short thread ${word}`);
     const fold = (row: Locator) => row.getByTitle(/^Show \d+ hidden read message/);

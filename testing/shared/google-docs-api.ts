@@ -130,6 +130,21 @@ export async function unshareDoc(auth: OAuth2Client, docId: string, email: strin
   return true;
 }
 
+/**
+ * As a user the doc is shared with, wait until Google reports that they can
+ * (or can't) comment on it. A change of role takes a moment to apply, and a
+ * write that comes before it is judged by the old role.
+ */
+export async function waitForCommentAccess(auth: OAuth2Client, docId: string, canComment: boolean): Promise<void> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const file = await call<{ capabilities?: { canComment?: boolean } }>(auth, 'GET', `${DRIVE}/${docId}?fields=capabilities(canComment)`)
+      .catch(() => ({ capabilities: { canComment: false } })); // no access at all
+    if ((file.capabilities?.canComment ?? false) === canComment) return;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error(`Google still reports canComment=${!canComment} for the doc after the role change`);
+}
+
 /** Move a doc the caller owns to the trash. */
 export async function trashDoc(auth: OAuth2Client, docId: string): Promise<void> {
   await call(auth, 'PATCH', `${DRIVE}/${docId}?fields=id`, { trashed: true });

@@ -42,7 +42,7 @@ export async function patchDoc(user: TestUser, docId: string, data: Record<strin
 export async function reset(user: TestUser): Promise<void> {
   // Label names are stored encoded, so match them here and not in the query.
   const labels = (await getTestDb().label.findMany({ where: { userId: user.userId } }))
-    .filter((label) => label.name === LABEL_A || label.name === LABEL_B);
+    .filter((label) => label.name.startsWith('Fixture-')); // every label these specs make has this prefix
   for (const label of labels) {
     const res = await user.api.delete(`${TEST_BASE_URL}/api/labels/${label.labelId}`);
     expect(res.ok(), `deleting label ${label.name} returned ${res.status()}`).toBe(true);

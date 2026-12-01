@@ -48,7 +48,7 @@ test.describe('Extension on a doc with two tabs', () => {
     await openGoogleDoc(docsPage, fixture.docId);
     await waitForDocScrape(docsPage);
     type Info = { id: string; tabName?: string };
-    const scrape = await docsPage.evaluate(async () => {
+    const read = () => docsPage.evaluate(async () => {
       const helper = (window as unknown as { __docreviewDisco: {
         loadAllComments(): Promise<void>;
         getCommentsAndSuggestions(): { comments: Info[]; suggestions: Info[]; missingIdCount: number };
@@ -56,6 +56,14 @@ test.describe('Extension on a doc with two tabs', () => {
       await helper.loadAllComments();
       return helper.getCommentsAndSuggestions();
     });
+    // The threads of the doc tab that isn't shown can take a moment to be listed.
+    const wanted = Object.values(fixture.threads).map((t) => t.discoId).sort();
+    await expect.poll(async () => {
+      const { comments, suggestions } = await read();
+      const listed = new Set([...comments, ...suggestions].map((item) => item.id));
+      return wanted.filter((id) => listed.has(id));
+    }, { message: 'each fixture thread is listed', timeout: 30_000 }).toEqual(wanted);
+    const scrape = await read();
     expect(scrape.missingIdCount).toBe(0);
     const byId = new Map([...scrape.comments, ...scrape.suggestions].map((item) => [item.id, item.tabName]));
     for (const [name, thread] of Object.entries(fixture.threads)) {

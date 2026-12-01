@@ -66,6 +66,10 @@ options page did not load, look at
 Closing the browser and starting it again with the launch script brings it
 back, and keeps the Google login.
 
+After many runs the browser gets slow: attaching to it takes 10 seconds or
+more (the tests then report that no browser is listening), and tabs open late.
+Close it and start it again with the launch script. The Google login stays.
+
 `google-pages.spec.ts` removes the reviewer's share of the scratch doc and puts
 it back, before and after its test. If a run is killed in between, run that
 spec or `../app-multiuser/access.spec.ts` again to restore the share.

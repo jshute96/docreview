@@ -11,6 +11,7 @@ import { CommentStatus, DocStatus } from '@prisma/client';
 import type { Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureThread } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
+import { TEST_BASE_URL } from '../shared/test-env';
 import {
   test, expect, trackFresh, gotoComments, openComments, refreshComments, showAllThreads, threadRow, expandThread, dbThread,
 } from './fixtures';
@@ -60,8 +61,23 @@ test.describe('Comments page in detail', () => {
     await expect.poll(async () => (await doc())?.status).toBe(DocStatus.INBOX);
     await expect(page.getByTitle('Archive this document')).toHaveCount(1);
 
-    // Refresh syncs the doc's threads from Google.
-    await refreshComments(page);
+    // Refresh syncs the doc's threads from Google. Its button spins and is off while the sync runs.
+    // The request is held back here until both have been seen.
+    const refresh = page.getByTitle('Refresh comments');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`${TEST_BASE_URL}/api/docs/${docId}/refresh`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await refresh.click();
+    await expect(refresh.locator('svg.animate-spin')).toBeVisible();
+    await expect(refresh).toBeDisabled();
+    release();
+    await expect(refresh.locator('svg.animate-spin')).toBeHidden({ timeout: 60_000 });
+    await expect(refresh).toBeEnabled();
+    await expect(page.getByText('Comments synced')).toBeVisible();
+    await page.unroute(`${TEST_BASE_URL}/api/docs/${docId}/refresh`);
     await showAllThreads(page);
     await expect(page.locator('tbody')).toHaveCount(Object.keys(fixture.threads).length);
   });

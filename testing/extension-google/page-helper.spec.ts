@@ -9,7 +9,7 @@
 
 import type { Page } from '@playwright/test';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { test, expect, openGoogleDoc, waitForDocScrape } from './fixtures';
+import { test, expect, openGoogleDoc, waitForDocScrape, recordConsole } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -109,21 +109,75 @@ test.describe('Extension page helper', () => {
     expect(result.paneAfter).toBe(result.paneBefore);
     expect(result.secondCallMs).toBeLessThan(1000);
   });
+});
 
-  test('loading all comments leaves an open comments pane open', async ({ docsPage }) => {
-    const result = await inDocs(docsPage, async (w) => {
-      const helper = w.__docreviewDisco as typeof w.__docreviewDisco & { openCommentsPane(): unknown; closeCommentsPane(): unknown; isCommentsPaneOpen(): boolean };
-      await helper.loadAllComments();
-      await helper.openCommentsPane();
-      // Give the pane a moment to draw before asking again.
-      await new Promise((r) => setTimeout(r, 1000));
-      const openBefore = helper.isCommentsPaneOpen();
-      await helper.loadAllComments();
-      const openAfter = helper.isCommentsPaneOpen();
-      await helper.closeCommentsPane();
-      return { openBefore, openAfter };
-    }, null);
-    expect(result).toEqual({ openBefore: true, openAfter: true });
+test.describe('Extension page helper loading all comments for the first time', () => {
+  // These tests need a page helper that has not loaded the comments yet: a
+  // later call answers from what the first one found and does nothing to the
+  // pane. So the doc is loaded without the wait that the tests above use.
+  interface PaneHelper {
+    loadAllComments(): Promise<void>;
+    isCommentsPaneOpen(): boolean;
+    openCommentsPane(): unknown;
+    closeCommentsPane(): unknown;
+  }
+  const helperIn = (w: unknown) => (w as { __docreviewDisco: PaneHelper }).__docreviewDisco;
+  const LOADED = /\[docreview\] loadAllComments: (opening comments pane|pane already open|already loaded)/;
+
+  /** Load the doc and wait for the helper and the sidebar, without loading all comments. */
+  async function freshDoc(docsPage: Page): Promise<void> {
+    await openGoogleDoc(docsPage, getFixtureDoc('threads').docId);
+    await expect.poll(() => docsPage.evaluate(() => '__docreviewDisco' in window && !!document.querySelector('#docos-stream-view')), {
+      timeout: 30_000,
+    }).toBe(true);
+  }
+
+  test('with the pane closed, it opens the pane to load and closes it again', async ({ docsPage }) => {
+    await freshDoc(docsPage);
+    const docConsole = recordConsole(docsPage);
+    try {
+      const result = await docsPage.evaluate(async (source) => {
+        const helper = (new Function(`return (${source})`)() as (w: unknown) => PaneHelper)(window);
+        if (helper.isCommentsPaneOpen()) {
+          await helper.closeCommentsPane();
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        const openBefore = helper.isCommentsPaneOpen();
+        await helper.loadAllComments();
+        return { openBefore, openAfter: helper.isCommentsPaneOpen() };
+      }, helperIn.toString());
+      expect(result).toEqual({ openBefore: false, openAfter: false });
+      // The log shows which path the call took: it opened the pane itself.
+      expect(docConsole.lines.filter((l) => LOADED.test(l)).map((l) => l.match(LOADED)![1])).toEqual(['opening comments pane']);
+    } finally {
+      docConsole.stop();
+    }
+  });
+
+  test('with the pane already open, it leaves the pane open', async ({ docsPage }) => {
+    await freshDoc(docsPage);
+    const docConsole = recordConsole(docsPage);
+    try {
+      const result = await docsPage.evaluate(async (source) => {
+        const helper = (new Function(`return (${source})`)() as (w: unknown) => PaneHelper)(window);
+        try {
+          if (!helper.isCommentsPaneOpen()) {
+            await helper.openCommentsPane();
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+          const openBefore = helper.isCommentsPaneOpen();
+          await helper.loadAllComments();
+          return { openBefore, openAfter: helper.isCommentsPaneOpen() };
+        } finally {
+          // Docs remembers the pane's state for the next load of the doc. Leave it closed.
+          await helper.closeCommentsPane();
+        }
+      }, helperIn.toString());
+      expect(result).toEqual({ openBefore: true, openAfter: true });
+      expect(docConsole.lines.filter((l) => LOADED.test(l)).map((l) => l.match(LOADED)![1])).toEqual(['pane already open']);
+    } finally {
+      docConsole.stop();
+    }
   });
 });
 

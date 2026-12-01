@@ -66,8 +66,14 @@ test.describe('@-mentions', () => {
     await row.getByTitle('Reply to this comment').click();
     await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.mentionedMeUnreplied, { timeout: 30_000 }).toBe(false);
     expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({ mentionedMe: true, isReplyAuthor: true });
-    // Answered and read, the row is no longer amber.
+    // Answered and read, the row is no longer amber, and neither is the doc's row in the doc list.
     await expect(row.locator('tr').first()).not.toHaveClass(/bg-amber/);
+    const listAfter = await reviewer.context.newPage();
+    await listAfter.goto(`${TEST_BASE_URL}/docs`);
+    const docRowAfter = listAfter.locator('tr', { has: listAfter.locator(`a[href="/comments/${reviewerDocId}"]`) });
+    await expect(docRowAfter).toHaveCount(1);
+    await expect(docRowAfter).not.toHaveClass(/bg-amber/);
+    await listAfter.close();
   });
 
   test('a muted thread stays muted on a plain reply and returns to the Inbox on a mention', async ({ owner, reviewer }) => {

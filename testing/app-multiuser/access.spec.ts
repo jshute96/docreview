@@ -6,7 +6,7 @@
 
 import { AccessState } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { shareDoc, setShareRole, unshareDoc, trashDoc, untrashDoc } from '../shared/google-docs-api';
+import { shareDoc, setShareRole, unshareDoc, trashDoc, untrashDoc, waitForCommentAccess } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import {
@@ -19,14 +19,19 @@ async function accessState(docId: string): Promise<AccessState | undefined> {
   return (await getTestDb().doc.findUnique({ where: { docId }, select: { accessState: true } }))?.accessState;
 }
 
+/**
+ * Give the reviewer their usual access to the scratch doc, and wait until
+ * Google applies it. Every other test needs that access, so the tests here set
+ * it on both sides: before, in case an earlier run of this spec or of
+ * thread-actions.spec.ts was killed with the share removed or changed.
+ */
+async function restoreShare({ owner, reviewer }: { owner: TestUser; reviewer: TestUser }): Promise<void> {
+  const fixture = getFixtureDoc('scratch');
+  await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
+  await waitForCommentAccess(reviewer.google, fixture.docId, true);
+}
+
 test.describe('Access changes', () => {
-  // Every other test needs the reviewer to have their usual access, so set it
-  // on both sides of the test: before, in case an earlier run of this spec or
-  // of thread-actions.spec.ts was killed with the share removed or raised.
-  const restoreShare = async ({ owner, reviewer }: { owner: TestUser; reviewer: TestUser }) => {
-    const fixture = getFixtureDoc('scratch');
-    await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
-  };
   test.beforeEach(restoreShare);
   test.afterEach(restoreShare);
 
@@ -70,10 +75,6 @@ test.describe('Access changes', () => {
 });
 
 test.describe('Access reduced to view-only', () => {
-  const restoreShare = async ({ owner, reviewer }: { owner: TestUser; reviewer: TestUser }) => {
-    const fixture = getFixtureDoc('scratch');
-    await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
-  };
   test.beforeEach(restoreShare);
   test.afterEach(async ({ owner, reviewer }) => {
     try {
@@ -96,6 +97,7 @@ test.describe('Access reduced to view-only', () => {
 
     // The owner reduces the reviewer to a viewer while the thread is open on the reviewer's page.
     await setShareRole(owner.google, fixture.docId, reviewer.email, 'reader');
+    await waitForCommentAccess(reviewer.google, fixture.docId, false);
     const box = row.locator('textarea[placeholder="Reply..."]');
     await box.fill(`Reviewer reply ${word}`);
     await row.getByTitle('Reply to this comment').click();

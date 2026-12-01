@@ -458,8 +458,8 @@ suggestion threads can be covered there.
 - [x] Only refreshes currently filtered/visible documents
 
 ### Single-Doc Refresh
-- [ ] Refresh button on comments page syncs metadata + comments + suggestions
-- [ ] Progress visible during sync
+- [x] Refresh button on comments page syncs comments and suggestions
+- [x] The Refresh button spins and is off during the sync, and a toast follows
 
 ### Smart Unarchive
 
@@ -720,14 +720,15 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] A complete scrape disarms a retry armed by an earlier partial (no redundant extension round-trip fires afterwards)
 - [ ] Gmail notification whose `disco=` value is malformed (not merely absent) doesn't write it to `googleCommentId` — the comment is skipped, the suggestion is skipped too
 - [x] `loadAllComments()` short-circuits on subsequent calls after a successful settle, while items remain in the DOM
-- [x] `loadAllComments()` leaves the comments pane as it found it when it had to open it
+- [x] `loadAllComments()` opens a closed comments pane to load, and closes it again
 - [ ] `loadAllComments()` returns full comment list on slow-loading docs (pane populates incrementally — no early close)
 - [ ] `loadAllComments()` recovers on second call if first call timed out mid-load (partial DOM state must not be treated as complete)
 - [x] `loadAllComments()` waits without closing when pane was already open
 - [ ] `loadAllComments()` waits for the "Show all comments" button to appear before clicking (slow page loads)
 - [ ] `loadAllComments()` detects zero-state on doc with no comments (returns quickly, no 5s timeout)
 - [x] `loadAllComments()` returns for view-only doc (bounded by 5s deadline; doesn't hang)
-- [x] Refresh comment thread on comments/ page gets `originalContentDeleted` from extension
+- [x] A thread's deleted-text warning survives a refresh of that thread
+- [ ] Refresh comment thread on comments/ page gets `originalContentDeleted` from extension
 
 ### Content Script Re-injection on Extension Reload
 - [ ] After extension reload, content scripts are re-injected into existing Google Docs tabs (comment activity detection resumes without manual tab reload)
@@ -775,7 +776,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Falls back to page reload if navigation script fails
 - [ ] Doesn't trample diff/version-history views in Google Docs (from recent changes button or view activity menu) — opens another tab instead
 - [ ] When the tracked tab is in diff view but another tab already has the doc open in non-diff view (e.g., user duplicated the diff tab via Chrome's Duplicate Tab), reuses that sibling tab instead of opening a third one
-- [x] When tracked tab navigates away to a different doc (or non-Docs page), tracking is dropped so the next Open creates a fresh tab instead of hijacking the navigated-away tab
+- [x] When the tracked tab navigates away to a different doc, the next Open creates a fresh tab instead of taking over the navigated-away tab
+- [ ] The same when the tracked tab navigates to a non-Docs page
 - [x] When tracked tab is closed, mapping is cleaned up so the next Open opens a new tab rather than targeting the stale tabId
 - [ ] After the diff-view fallback creates an adjacent non-diff tab and the original diff tab is later closed, the next Open reuses the surviving non-diff tab (via URL scan) instead of opening another one
 - [ ] Navigation works on doc with no comments (no error from loadAllComments)
@@ -842,7 +844,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] User A @mentions User B → comment goes to B's inbox with @Mentioned badge
 - [ ] User A assigns comment to User B → appears with Assigned badge in B's view
 - [x] User A replies to User B's archived comment → User B's comment unarchives
-- [x] Doc ownership affects default role assignment on import
+- [x] Doc ownership sets the default role when a doc is added by URL
+- [ ] Doc ownership sets the default role on import through the Load dialog
 - [x] User B loses access to doc → access state updates to NOT_FOUND or DENIED on next refresh (Drive answers 404 for a doc the user can no longer see)
 - [x] User B regains access → auto-recovers to OK state
 
@@ -909,7 +912,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 **Files:** `app-multiuser/sheets-slides.spec.ts`, `extension-google/badge.spec.ts`
 
 ### Google Sheets
-- [ ] Adding a Google Sheet by URL works (validation, title, owner)
+- [x] Adding a Google Sheet by URL works (validation, title)
 - [x] Refresh syncs comments on Sheets
 - [ ] Comments from multiple sheets appear in comments list
 - [x] Reply/resolve works for Sheet comments
@@ -917,7 +920,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Sheet type icon displays correctly in doc list
 
 ### Google Slides
-- [ ] Adding a Google Slides presentation by URL works (validation, title, owner)
+- [x] Adding a Google Slides presentation by URL works (validation, title)
 - [x] Refresh syncs comments on Slides
 - [ ] Comments from multiple slides appear in comments list
 - [x] Reply/resolve works for Slides comments

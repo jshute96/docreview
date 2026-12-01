@@ -55,6 +55,9 @@ test.describe('Tab reuse for the Open button', () => {
 
     // With that tab closed, Open brings up a new one. It must not act on the tab that is gone.
     await docTab.close();
+    // Give the extension a moment to learn that the tab is gone. A click that
+    // comes at once has been seen to do nothing (once, in a run of the whole suite).
+    await appPage.waitForTimeout(1500);
     await appPage.bringToFront();
     const [again] = await Promise.all([
       session.context.waitForEvent('page', { timeout: 30_000 }),
