@@ -6,20 +6,16 @@
  * earlier test left open, so any of them can also be run alone.
  */
 
-import type { Page } from '@playwright/test';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
-import { test, expect, openGoogleDoc, ensureGoogleDocOpen, recordConsole } from './fixtures';
+import {
+  test, expect, openGoogleDoc, ensureGoogleDocOpen, ensureCommentsOpen, activeCommentId, recordConsole,
+} from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
 /** A complete thread-info result logged by docreview: a count, and no items dropped. */
 const THREAD_INFO = /^\[extension\] getThreadInfo: (\d+) items(?!.*dropped)/;
-
-/** Open the doc's comments page in the docreview tab, unless it is already showing it. */
-async function ensureCommentsOpen(appPage: Page, docId: string): Promise<void> {
-  if (!appPage.url().endsWith(`/comments/${docId}`)) await gotoComments(appPage, docId);
-}
 
 test.describe('Extension with a Google Doc open', () => {
   test('the doc titlebar gets the docreview badge', async ({ docsPage }) => {
@@ -79,9 +75,9 @@ test.describe('Extension with a Google Doc open', () => {
     // Ask the extension's page helper which comment is selected now. A log line
     // wouldn't do: the doc tab only logs a selection when it changes, and the
     // comment may still be selected from an earlier run.
-    await expect.poll(() => docsPage.evaluate(() => (
-      (window as unknown as { __docreviewDisco: { getActiveCommentId(): string | null } }).__docreviewDisco.getActiveCommentId()
-    )), { message: 'the comment is the selected one in the doc tab', timeout: 30_000 }).toBe(thread.discoId);
+    await expect.poll(() => activeCommentId(docsPage), {
+      message: 'the comment is the selected one in the doc tab', timeout: 30_000,
+    }).toBe(thread.discoId);
     docConsole.stop();
 
     expect(docConsole.lines.filter((l) => l.includes('comment not found'))).toEqual([]);

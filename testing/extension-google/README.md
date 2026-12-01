@@ -32,9 +32,19 @@ scripts/run-test.sh testing/extension-google/
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.
 
-The tests drive the tabs of the browser window you started, and one of them
-makes the extension bring the Google Docs tab to the front. Don't use that
-window for anything else during a run.
+The tests drive the tabs of the browser window you started, and some of them
+bring the Google Docs tab to the front. Don't use that window for anything else
+during a run.
+
+Run the suite from one checkout at a time, the one the browser was started
+from. Every checkout attaches to the same port, and the extension's ID depends
+on the directory it was loaded from.
+
+If setup hangs, or reports that no bridge script was registered or that the
+options page did not load, look at
+`chrome://extensions` in that window: Chrome may have disabled the extension.
+Closing the browser and starting it again with the launch script brings it
+back, and keeps the Google login.
 
 ## What the fixtures do
 
@@ -42,13 +52,22 @@ window for anything else during a run.
 
 - Attaches to the browser on port 9231, and fails with instructions if it isn't
   running or isn't signed in to Google.
-- Reloads the extension, so the browser runs the code now in
-  `src/chrome-extension/`. Before the reload was added, the extension's service
-  worker in this profile answered `ping` but ignored `getComments` and
+- Checks that the extension's service worker answers a message the current
+  code handles, and reloads the extension if it doesn't. A worker in this
+  profile has been seen that answered `ping` but ignored
   `getCommentsAndSuggestions` until the extension was reloaded. The likely
   cause is a worker left over from an older copy of the code, but that wasn't
   confirmed.
-- Points the extension at the test server (port 3010) before the reload, waits
+- Doesn't reload otherwise. Chrome disables an extension that reloads itself
+  many times in a short while, and a reload on every run got there quickly.
+  After changing the extension's code, run once with `RELOAD_EXTENSION=1`, or
+  restart the browser.
+- If the extension is already pointed at the test server when a run starts, an
+  earlier run died before restoring the setting. The fixture then reloads the
+  extension and clears the setting at the end, which returns it to its default
+  (`http://localhost:3000`). Set it again in the extension's options if this
+  profile used another URL.
+- Points the extension at the test server (port 3010) before any reload, waits
   until the extension has registered its bridge script for that URL, and puts
   the previous URL back at the end, also when setup fails part way.
 - Signs the browser in to docreview with the owner's session cookie from the
@@ -66,14 +85,22 @@ the test ends, and the run stops.
 - `openGoogleDoc(docsPage, googleDocId)` opens a doc and waits for the editor
   and the extension's badge. Google Docs never goes network-idle, so wait for
   specific elements.
+- `activeCommentId(docsPage)` gives the comment selected in the Docs tab, and
+  `docTabIsShown(session, googleDocId)` whether that tab is the one in front. A page's own
+  `document.visibilityState` reads "visible" in every tab of an attached
+  browser, so it can't tell which tab is in front.
+- Clicks in the Docs comment sidebar need real mouse input with the Docs tab in
+  front: call `docsPage.bringToFront()` first.
 - `recordConsole(page)` collects a page's console lines. The extension and
   docreview both log what they do (`[extension] ...` in the docreview tab,
   `[docreview] ...` in the Docs tab), which is often the only sign that a
   message arrived.
 - The docreview page helpers in `shared/docreview-app.ts` work here too.
 - Tests share the browser and run in order (`mode: 'serial'`). Each test should
-  put the tabs in the state it needs (`ensureGoogleDocOpen`), so it also passes
-  when run alone.
+  put the tabs in the state it needs, so it also passes when run alone:
+  `ensureGoogleDocOpen` when any state of the doc tab will do, `openGoogleDoc`
+  to load the doc again when the test needs the comments pane closed or a known
+  selection.
 - State in the Docs tab outlives a run. For example a comment stays selected,
   and the tab logs a selection only when it changes. Check current state
   through the extension's page helpers (`window.__docreviewDisco`) rather than

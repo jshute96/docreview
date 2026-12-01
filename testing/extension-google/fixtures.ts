@@ -24,6 +24,7 @@ import { getTestAuthClient } from '../shared/test-drive';
 import { getFixtureUsers, PROJECT_ROOT, TEST_BASE_URL } from '../shared/test-env';
 import { getSessionCookie } from '../shared/test-session';
 import { watchRequestBudget } from '../shared/request-budget';
+import { gotoComments } from '../shared/docreview-app';
 
 /** CDP port of the browser started by open-browser-with-extension.sh (for the first test user). */
 const CDP_PORT = 9231;
@@ -32,7 +33,7 @@ const LAUNCH_SCRIPT = 'testing/open-browser-with-extension.sh';
 const EXTENSION_DIR = fs.realpathSync(path.join(PROJECT_ROOT, 'src', 'chrome-extension'));
 
 /** The browser the tests attach to, set up once per worker. */
-interface ExtensionSession {
+export interface ExtensionSession {
   context: BrowserContext;
   extensionId: string;
   /** Tab used for Google Docs. */
@@ -94,12 +95,27 @@ async function gotoOptionsPage(page: Page, extensionId: string): Promise<void> {
 }
 
 /**
+ * Whether the extension's service worker handles the messages the current code
+ * handles. In this profile a worker has been seen that answered `ping` but
+ * ignored `getCommentsAndSuggestions`, as if it were an older copy of the code.
+ * The current code answers that message, here with "Doc tab not open".
+ */
+async function extensionIsCurrent(page: Page, extensionId: string): Promise<boolean> {
+  await gotoOptionsPage(page, extensionId);
+  // A worker with no listener for the message makes the call reject instead.
+  const answer = await page.evaluate(() => chrome.runtime.sendMessage({ type: 'getCommentsAndSuggestions', docId: 'capability-check' }))
+    .catch(() => undefined);
+  return answer !== undefined;
+}
+
+/**
  * Reload the extension, so the browser runs the code that is in
- * src/chrome-extension now. Without the reload, this profile's service worker
- * answered `ping` but silently ignored `getCommentsAndSuggestions`, as if it
- * were an older copy of the code. On startup the reloaded extension registers
- * its bridge script for the server URL in its settings and re-injects its
- * content scripts into Google tabs that are already open.
+ * src/chrome-extension now. On startup the reloaded extension registers its
+ * bridge script for the server URL in its settings and re-injects its content
+ * scripts into Google tabs that are already open.
+ *
+ * Only done when needed. Chrome disables an extension that reloads itself many
+ * times in a short while, which happens fast when every test run reloads.
  */
 async function reloadExtension(context: BrowserContext, page: Page, extensionId: string): Promise<void> {
   const isOurs = (w: Worker) => w.url().includes(extensionId);
@@ -121,13 +137,26 @@ async function reloadExtension(context: BrowserContext, page: Page, extensionId:
   await restarted;
 }
 
-/** Wait until the extension has registered its bridge script for `baseUrl`, through its options page in `page`. */
+/**
+ * Wait until the extension has registered its bridge script for `baseUrl`,
+ * asking through its options page in `page`. The page is loaded again for each
+ * check: one loaded right after a reload can keep reporting no scripts, and the
+ * first load after a reload can take several seconds.
+ */
 async function waitForBridge(page: Page, extensionId: string, baseUrl: string): Promise<void> {
-  await gotoOptionsPage(page, extensionId);
-  await expect.poll(
-    () => page.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).flatMap((s) => s.matches ?? [])),
-    { message: `the extension registers its bridge script for ${baseUrl}`, timeout: 15_000 },
-  ).toContain(`${baseUrl}/*`);
+  await expect.poll(async () => {
+    // A check that throws would end the wait at once, so a failed load counts as "not yet".
+    try {
+      await gotoOptionsPage(page, extensionId);
+      return await page.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).flatMap((s) => s.matches ?? []));
+    } catch {
+      return ['the options page did not load'];
+    }
+  }, {
+    message: `the extension registers its bridge script for ${baseUrl}`,
+    intervals: [500, 1000, 2000],
+    timeout: 45_000,
+  }).toContain(`${baseUrl}/*`);
 }
 
 /**
@@ -148,6 +177,7 @@ async function setExtensionBaseUrl(page: Page, extensionId: string, baseUrl: str
 declare const chrome: {
   runtime: { reload(): void; sendMessage(message: unknown): Promise<unknown> };
   scripting: { getRegisteredContentScripts(): Promise<{ matches?: string[] }[]> };
+  tabs: { query(filter: { url: string }): Promise<{ url?: string; active: boolean }[]> };
   storage: { sync: {
     get(key: string): Promise<Record<string, unknown>>;
     set(items: Record<string, unknown>): Promise<void>;
@@ -179,11 +209,20 @@ export const test = base.extend<
       const appPage = open.find((p) => p !== docsPage) ?? await context.newPage();
 
       const extensionId = unpackedExtensionId(EXTENSION_DIR);
-      const previousBaseUrl = await setExtensionBaseUrl(appPage, extensionId, TEST_BASE_URL);
+      let previousBaseUrl = await setExtensionBaseUrl(appPage, extensionId, TEST_BASE_URL);
+      // Finding the test server's URL already there means an earlier run died
+      // before restoring the setting, so there is no real value to put back.
+      // Clear the setting instead, which returns the extension to its default.
+      // Setting the same URL again also fires no change event, so the extension
+      // is reloaded below to make sure its bridge script is registered.
+      const leftOver = previousBaseUrl === TEST_BASE_URL;
+      if (leftOver) previousBaseUrl = undefined;
       try {
-        // The URL is set before the reload, so the extension's startup registers
+        // The URL is set before any reload, so the extension's startup registers
         // its bridge script for the test server.
-        await reloadExtension(context, appPage, extensionId);
+        if (process.env.RELOAD_EXTENSION === '1' || leftOver || !(await extensionIsCurrent(appPage, extensionId))) {
+          await reloadExtension(context, appPage, extensionId);
+        }
         await waitForBridge(appPage, extensionId, TEST_BASE_URL);
 
         await use({
@@ -242,4 +281,33 @@ export function recordConsole(page: Page): { lines: string[]; stop(): void } {
   const onConsole = (msg: { text(): string }) => { lines.push(msg.text()); };
   page.on('console', onConsole);
   return { lines, stop: () => page.off('console', onConsole) };
+}
+
+/** The disco ID of the comment selected in the Docs tab right now, from the extension's page helper. */
+export function activeCommentId(docsPage: Page): Promise<string | null> {
+  // Null too while the helper isn't installed yet, so a poll keeps going.
+  return docsPage.evaluate(() => (
+    (window as unknown as { __docreviewDisco?: { getActiveCommentId(): string | null } }).__docreviewDisco?.getActiveCommentId() ?? null
+  ));
+}
+
+/** Show the doc's comments page in the docreview tab, loading it only if it isn't there already. */
+export async function ensureCommentsOpen(appPage: Page, docId: string): Promise<void> {
+  if (!appPage.url().endsWith(`/comments/${docId}`)) await gotoComments(appPage, docId);
+}
+
+/**
+ * Whether the tab with this Google Doc is the one its window is showing, asked
+ * of the extension's service worker. A page's own `document.visibilityState`
+ * can't answer this: it reads "visible" in every tab of a browser that tests
+ * are attached to. Call this right after the extension has handled a message,
+ * while its worker is awake.
+ */
+export async function docTabIsShown(session: ExtensionSession, googleDocId: string): Promise<boolean> {
+  const worker = session.context.serviceWorkers().find((w) => w.url().includes(session.extensionId));
+  if (!worker) throw new Error("The extension's service worker is not running");
+  const tabs = await worker.evaluate(() => chrome.tabs.query({ url: 'https://docs.google.com/*' }));
+  const tab = tabs.find((t) => t.url?.includes(googleDocId));
+  if (!tab) throw new Error('No tab has the doc open');
+  return tab.active;
 }
