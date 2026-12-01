@@ -9,7 +9,7 @@
  * headless using the saved auth state.
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test.describe('Login and basic verification', () => {
   test('doc list page shows docs', async ({ page }) => {

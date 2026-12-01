@@ -12,7 +12,7 @@
  * comment it adds never lands on a doc whose threads another test counts.
  */
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { getTestDriveClient, createTestDriveService } from '../shared/test-drive';
 import { getTestDb, disconnectTestDb } from '../shared/test-db';
 import { getFixtureDoc } from '../shared/fixtures-file';

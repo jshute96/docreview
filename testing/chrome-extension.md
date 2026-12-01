@@ -4,6 +4,10 @@
 > DOM snapshot tests in `content-script.spec.ts` (`pnpm test:e2e`). Cases marked
 > **[manual]** require the real extension loaded in Chrome and are not yet automated.
 > See `testing/README.md` for how the automated tests work.
+>
+> `testing/extension-google/` also runs the real extension against a real Google Doc
+> (titlebar badge, detection by Docreview, thread info, comment navigation). It needs a
+> browser you have signed in to Google by hand; see its README.
 
 Tests reference CSS selectors like `#dr-badge` and `.dr-link` — these are IDs and classes defined in the content script source code. Read the source files to understand what they are and how the idempotency guards work.
 

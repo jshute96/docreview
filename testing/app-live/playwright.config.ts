@@ -20,6 +20,9 @@ export default defineConfig({
   testDir: '.',
   timeout: 60_000, // longer timeout for Google API calls
   retries: 0,
+  // Stop at the first failure, so a test stopped by the request budget (see
+  // fixtures.ts) is not followed by more pages calling Google.
+  maxFailures: 1,
   workers: 1, // tests share DB state and Drive comments
   use: {
     baseURL: TEST_BASE_URL,

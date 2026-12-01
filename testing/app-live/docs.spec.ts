@@ -5,7 +5,7 @@
  * (not placeholder or "Untitled" text).
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test.describe('Docs list page', () => {
   test('documents show real titles', async ({ page }) => {
