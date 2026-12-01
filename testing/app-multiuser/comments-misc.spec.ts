@@ -8,7 +8,7 @@
  */
 
 import { getFixtureDoc, type FixtureThread } from '../shared/fixtures-file';
-import { batchUpdate, deleteSuggestionReq } from '../shared/google-docs-api';
+import { batchUpdate, deleteSuggestionReq, getDoc } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import { scratchDocId, suggestWord, tidyScratchDoc } from './scratch';
@@ -45,6 +45,7 @@ test.describe('Comments page counts and colors', () => {
 
     // A read thread's row is tinted green. An unread one is not.
     const read = threadRow(page, fixture.threads.commentReviewerOpen.text).locator('tr').first();
+    await page.mouse.move(0, 0); // a row under the mouse has another shade
     await expect(read).toHaveClass(/bg-green-50/);
     await threadRow(page, fixture.threads.commentReviewerOpen.text).getByTitle('Mark as unread', { exact: true }).click();
     await expect(read).not.toHaveClass(/bg-green/);
@@ -87,7 +88,7 @@ test.describe('Comments page menu', () => {
 test.describe('Withdrawn suggestion', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
 
-  test('opening a suggestion that its author withdrew says that it no longer exists', async ({ owner, reviewer }) => {
+  test('opening a suggestion that its author withdrew shows that it no longer exists', async ({ owner, reviewer }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('unsay');
     const page = owner.page;
@@ -99,11 +100,15 @@ test.describe('Withdrawn suggestion', () => {
     const row = threadRow(page, word);
     await expect(row).toHaveCount(1);
 
-    // The reviewer withdraws it. The owner's page still lists the row and now opens it.
+    // The reviewer withdraws it. Wait until Google no longer lists it as open.
     await batchUpdate(reviewer.google, googleDocId, [deleteSuggestionReq(suggestionId)]);
+    await expect.poll(async () => (
+      (await getDoc(owner.google, googleDocId)).suggestions?.some((s) => s.suggestionId === suggestionId && s.status === 'OPEN') ?? false
+    ), { intervals: [1000, 2000, 3000], timeout: 20_000 }).toBe(false);
+    // The owner's page still lists the row, and now opens it and reads the thread again.
     await expandThread(row);
     await row.getByTitle('Refresh this thread').click();
-    await expect(row.getByText(/no longer exists/i)).toBeVisible({ timeout: 30_000 });
+    await expect(row.getByText('This suggestion no longer exists in the document (it was withdrawn).')).toBeVisible({ timeout: 30_000 });
     await expect(row.getByText(/Click Refresh to load it/)).toHaveCount(0);
   });
 });

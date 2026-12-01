@@ -26,6 +26,9 @@ test.describe('@-mentions', () => {
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
     const commentId = await addComment(owner, `+${reviewer.email} please look at ${word}`);
+    // A second comment with no mention, for the filter check below.
+    const plainWord = uniqueWord('plain');
+    await addComment(owner, `Owner note ${plainWord}`);
 
     // Without the mention this comment would start archived for the reviewer.
     await openComments(reviewer, reviewerDocId);
@@ -35,13 +38,18 @@ test.describe('@-mentions', () => {
     });
     await expect(row.getByTitle(MENTIONED_BADGE)).toHaveCount(1);
     // An unread mention that has no answer yet colors its row amber.
+    await reviewer.page.mouse.move(0, 0); // a row under the mouse has another shade
     await expect(row.locator('tr').first()).toHaveClass(/bg-amber-100/);
     // The @Mentioned filter keeps the thread when it includes, and drops it when it excludes.
     const filters = new Filters(reviewer.page);
+    const plainRow = threadRow(reviewer.page, plainWord);
+    await expect(plainRow).toHaveCount(1);
     await filters.set(MENTIONED_FILTER, 'include');
+    await expect(plainRow).toHaveCount(0);
     await expect(row).toHaveCount(1);
     await filters.set(MENTIONED_FILTER, 'exclude');
     await expect(row).toHaveCount(0);
+    await expect(plainRow).toHaveCount(1);
     await filters.set(MENTIONED_FILTER, 'off');
     await expect(row).toHaveCount(1);
 

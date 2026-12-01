@@ -34,11 +34,33 @@ async function loadDocList(page: Page): Promise<void> {
 const cacheKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('docr:')));
 const titleKey = (user: TestUser, googleDocId: string) => `docr:${user.userId}:meta:${googleDocId}`;
 
-/** Whether the page is shown: the style that hides it until titles are in place is gone. */
+/**
+ * Record, in each page the context loads, how long the style that hides the
+ * page until titles are in place stayed in the document.
+ */
+async function recordHideTime(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __hiddenMs?: number };
+    let addedAt: number | undefined;
+    new MutationObserver(() => {
+      const present = !!document.getElementById('hide-until-titles');
+      if (present && addedAt === undefined) addedAt = performance.now();
+      if (!present && addedAt !== undefined && w.__hiddenMs === undefined) w.__hiddenMs = performance.now() - addedAt;
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+/**
+ * Check that the page was hidden and then shown by the code that puts the
+ * titles in place. The hiding style also removes itself after 2 seconds as a
+ * fallback, so the check is on the time: well under that.
+ */
 async function expectPageShown(page: Page): Promise<void> {
   await expect(page.locator('#hide-until-titles')).toHaveCount(0);
-  await expect(page.locator('body')).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.body).visibility)).toBe('visible');
+  const hiddenMs = await page.evaluate(() => (window as unknown as { __hiddenMs?: number }).__hiddenMs);
+  expect(hiddenMs, 'the page was hidden for a moment').toBeDefined();
+  expect(hiddenMs!, 'the page was shown before the 2 second fallback').toBeLessThan(1500);
 }
 
 test.describe('Doc title cache in the browser', () => {
@@ -47,6 +69,7 @@ test.describe('Doc title cache in the browser', () => {
     const fixture = getFixtureDoc('threads');
     const docId = await ensureTracked(reviewer, fixture.docId);
 
+    await recordHideTime(page);
     // A new browser has no cache: the first load asks for the title.
     const first = recordTitleRequests(page);
     await loadDocList(page);
@@ -99,10 +122,11 @@ test.describe('Doc title cache in the browser', () => {
     expect(reload.ids).toContain(fixture.docId);
   });
 
-  test('the page is shown when the title request fails', async ({ reviewer }) => {
+  test('the list is shown without titles when the title request fails', async ({ reviewer }) => {
     const page = reviewer.page;
     const fixture = getFixtureDoc('threads');
     const docId = await ensureTracked(reviewer, fixture.docId);
+    await recordHideTime(page);
     await page.route(`${TEST_BASE_URL}/api/docs/metadata`, (route) => route.abort());
 
     await loadDocList(page);

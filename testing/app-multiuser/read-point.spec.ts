@@ -195,7 +195,7 @@ test.describe('Read state inside a thread', () => {
     await expect(counts(row)).toHaveText(/^\s*$/);
   });
 
-  test('a reply from docreview keeps the rows in place, and a click on the sorted header moves the thread', async ({ owner }) => {
+  test('a reply from docreview keeps the rows in place until the header is clicked again', async ({ owner }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('order');
     const page = owner.page;
@@ -225,9 +225,92 @@ test.describe('Read state inside a thread', () => {
     await expect(modified).toContainText('↕');
     expect(await order()).toEqual(['newer', 'older']);
 
-    // A click on the header sorts again, and the replied thread moves to the top.
+    // A click on the header sorts again. The first click also reverses the
+    // direction (oldest change first), which here is the order already shown.
     await modified.click();
-    if (!(await modified.innerText()).includes('↓')) await modified.click();
+    await expect(modified).toContainText('↑');
+    await expect.poll(order).toEqual(['newer', 'older']);
+    // The next click gives most recent first: the replied thread moves to the top.
+    await modified.click();
+    await expect(modified).toContainText('↓');
     await expect.poll(order).toEqual(['older', 'newer']);
+  });
+
+  test('a new thread is read through my own reply, and the replies after it are unread', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('mid');
+    const page = reviewer.page;
+    const commentId = await addComment(owner, `Owner comment ${word}`);
+    await addReply(reviewer, commentId, `Reviewer reply ${word}`);
+    for (const n of [1, 2]) await addReply(owner, commentId, `Owner reply ${n} ${word}`);
+
+    // The reviewer's first sync of this thread.
+    await gotoComments(page, await ensureTracked(reviewer, googleDocId));
+    await refreshCommentsUntil(page, async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount === 3);
+    await showAllThreads(page);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({
+      isReplyAuthor: true, replyCount: 3, readMessageCount: 2, status: CommentStatus.INBOX,
+    });
+    const row = threadRow(page, `Owner comment ${word}`);
+    await expect(counts(row)).toHaveText(shows(2, 4));
+    await expandThread(row);
+    await expect(row.getByTitle('Messages below this line are unread')).toHaveText('2 unread');
+  });
+
+  test('one read message in the middle folds only when it is long, and Expand all or a search shows it again', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('long');
+    const page = reviewer.page;
+    const longText = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a long reply ${word}`).join('\n');
+    // Two threads of four messages. In one, the second message is long.
+    const withLong = await addComment(reviewer, `Long thread ${word}`);
+    await addReply(owner, withLong, longText);
+    const withShort = await addComment(reviewer, `Short thread ${word}`);
+    await addReply(owner, withShort, `A short reply ${word}`);
+    for (const id of [withLong, withShort]) {
+      for (const n of [1, 2]) await addReply(owner, id, `Later reply ${n} ${word}`);
+    }
+
+    await gotoComments(page, await ensureTracked(reviewer, googleDocId));
+    await refreshCommentsUntil(page, async () => (
+      (await dbThread(reviewer, googleDocId, withLong))?.replyCount === 3 && (await dbThread(reviewer, googleDocId, withShort))?.replyCount === 3
+    ));
+    await showAllThreads(page);
+    const long = threadRow(page, `Long thread ${word}`);
+    const short = threadRow(page, `Short thread ${word}`);
+    const fold = (row: Locator) => row.getByTitle(/^Show \d+ hidden read message/);
+    const toggle = (row: Locator) => row.locator('tr').first().locator('td').first().click();
+
+    // Read each thread through its third message, then close it.
+    for (const [row, id] of [[long, withLong], [short, withShort]] as const) {
+      await expandThread(row);
+      await setReadPoint(row, 'Mark read through', 3, 4);
+      await expect.poll(async () => (await dbThread(reviewer, googleDocId, id))?.readMessageCount).toBe(3);
+      await expect(row.getByTitle('Messages below this line are unread')).toHaveText('1 unread');
+      await toggle(row);
+      await expect(row.locator('p.truncate')).toHaveCount(1);
+    }
+
+    // Opened again, the long message is behind the fold. The short one is shown.
+    await expandThread(long);
+    await expect(fold(long)).toHaveText(/1 hidden/);
+    await expect(long.locator('.ml-8')).toHaveCount(2);
+    await expandThread(short);
+    await expect(short.locator('.ml-8')).toHaveCount(3);
+    await expect(fold(short)).toHaveCount(0);
+
+    // Expand all shows every message of a thread that is open and folded.
+    await page.getByTitle('Expand all comment threads').click();
+    await expect(fold(long)).toHaveCount(0);
+    await expect(long.locator('.ml-8')).toHaveCount(3);
+
+    // A search shows every message too: close the thread, open it folded, then search.
+    await toggle(long);
+    await expect(long.locator('p.truncate')).toHaveCount(1);
+    await expandThread(long);
+    await expect(fold(long)).toHaveText(/1 hidden/);
+    await page.getByTitle('Filter by regex or substring').fill(`Long thread ${word}`);
+    await expect(fold(long)).toHaveCount(0);
+    await expect(long.locator('.ml-8')).toHaveCount(3);
   });
 });

@@ -124,7 +124,9 @@ test.describe('Load dialog', () => {
     await ownership.click();
     await page.getByRole('option', { name: 'Only docs I own' }).click();
     await expect(dialog.getByText('Only documents where you are the owner.')).toBeVisible();
-    await dialog.getByTitle('Search Google Drive for documents').click();
+    const scanRequest = () => page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/docs/scan');
+    const [owned] = await Promise.all([scanRequest(), dialog.getByTitle('Search Google Drive for documents').click()]);
+    expect(owned.postDataJSON()).toMatchObject({ source: 'drive', ownership: 'owned' });
     await expect(scanned.or(dialog.getByText('No new documents found.')).first()).toBeVisible({ timeout: 60_000 });
     await expect(item).toHaveCount(0);
 
@@ -132,7 +134,8 @@ test.describe('Load dialog', () => {
     await ownership.click();
     await page.getByRole('option', { name: 'Only docs shared with me' }).click();
     await expect(dialog.getByText('Only documents that were explicitly shared with you.')).toBeVisible();
-    await dialog.getByRole('button', { name: /^(Rescan|Scan)$/ }).click();
+    const [shared] = await Promise.all([scanRequest(), dialog.getByRole('button', { name: /^(Rescan|Scan)$/ }).click()]);
+    expect(shared.postDataJSON()).toMatchObject({ source: 'drive', ownership: 'shared-with-me' });
     await expect(item).toHaveCount(1, { timeout: 60_000 });
 
     // Added with "Add to Inbox" off, the file starts archived.

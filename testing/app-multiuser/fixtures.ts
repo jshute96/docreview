@@ -76,5 +76,5 @@ async function makeUser(role: FixtureRole, context: BrowserContext): Promise<Tes
 
 export {
   trackFresh, ensureTracked, gotoComments, openComments, refreshComments, refreshCommentsUntil, showAllThreads, showOpenThreads,
-  threadRow, expandThread, uniqueWord, dbThread, dbSuggestion, docStatus, setDocStatus,
+  threadRow, expandThread, uniqueWord, dbThread, dbSuggestion, docStatus, setDocStatus, syncDocRecord, clickToExclude,
 } from '../shared/docreview-app';

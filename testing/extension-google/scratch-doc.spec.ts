@@ -12,7 +12,7 @@ import {
   getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, deleteRangeReq, replyReq, createdCommentIds,
 } from '../shared/google-docs-api';
 import {
-  ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, dbSuggestion, uniqueWord,
+  ensureTracked, clickToExclude, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, dbSuggestion, uniqueWord,
 } from '../shared/docreview-app';
 import { test, expect, openGoogleDoc, waitForDocScrape } from './fixtures';
 
@@ -73,15 +73,14 @@ test.describe('Extension on the scratch doc', () => {
     await appPage.waitForTimeout(1100);
     await deletedFilter.click();
     await expect(threadRow(appPage, intact)).toHaveCount(1);
-    await deletedFilter.click();
-    await deletedFilter.click();
+    await clickToExclude(deletedFilter);
     await expect(threadRow(appPage, word)).toHaveCount(0);
     await expect(threadRow(appPage, intact)).toHaveCount(1);
     await appPage.waitForTimeout(1100);
     await deletedFilter.click();
     await expect(threadRow(appPage, word)).toHaveCount(1);
 
-    // The expanded thread says that its text is gone from the doc.
+    // The expanded thread shows that its text is gone from the doc.
     const row = threadRow(appPage, word);
     await row.locator('tr').first().locator('td').first().click();
     await expect(row.locator('p.text-amber-600')).toHaveText(/^Original content deleted/, { timeout: 30_000 });

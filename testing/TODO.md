@@ -213,6 +213,7 @@ suggestion threads can be covered there.
 - [x] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
 - [x] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
 - [x] Filter badges and show-mode buttons show count chips after their labels (badge count = current show mode only)
+- [ ] A badge's count ignores the other filters that are on
 - [ ] Count chip tooltips add the filtered and per-mode counts when they differ
 - [x] "Deleted" filter appears when a thread is orphaned; include/exclude filters on that state
 - [ ] "Deleted" filter is absent when no thread is orphaned, and sits between Resolved and Unread
@@ -343,7 +344,8 @@ suggestion threads can be covered there.
 - [x] Remove docs from the list via X or Delete
 - [x] Backspace removes the selected docs too
 - [x] "N documents selected" count updates
-- [x] Tri-state controls for role, status, star, labels (off/set/clear)
+- [x] Tri-state controls for status and star (unchanged/set/clear), with their markers
+- [ ] The same full cycle and markers for role and labels
 - [x] A control shows "?" when the selected docs disagree, and no marker when they agree
 - [x] State can be + or - to add or remove the tag from all docs (excluded if that would be a no-op)
 - [x] Notes field appends to existing (doesn't replace), with smart newline insertion
@@ -362,7 +364,7 @@ suggestion threads can be covered there.
 - [ ] A Gmail scan lists docs
 - [x] Time window: the unit list offers days, months, years and "all", and "all" needs no number
 - [ ] Time window by days, months and years limits the scan
-- [x] Ownership filter (Drive only): all, only owned, only shared with me
+- [x] Ownership choice (Drive only) is sent with the scan: only owned leaves out a file shared with me, only shared with me lists it
 - [ ] Shared drives checkbox (Drive only)
 - [x] Scan lists the files found, with a "Found N documents" toast
 - [ ] Scan shows a progress toast while it runs
@@ -498,9 +500,9 @@ suggestion threads can be covered there.
 - [x] Read count sticky: someone else's new replies never rewrite it, so a manual mark-unread survives
 - [x] Partial read: a thread read at 3 replies that gains 2 more shows exactly 2 unread messages
 - [x] A new thread of mine with later replies from others is read through my comment, and the replies are unread
-- [ ] A new thread seeds read state through my last reply when it is in the middle (my reply + 2 later replies from others = 2 unread)
+- [x] A new thread seeds read state through my last reply when it is in the middle (my reply + 2 later replies from others = 2 unread)
 - [x] Mark read/unread from the doc detail page sets the whole thread read / fully unread
-- [ ] "Mark all read" sets each thread's own message count (the one raw-SQL write, whose
+- [x] "Mark all read" sets each thread's own message count (the one raw-SQL write, whose
       column names aren't checked against the Prisma schema by any unit test)
 - [x] Unread column reads "unread / total": "1 / 1" for an unread zero-reply thread, no unread count once read, entirely blank for a read single-message thread
 - [ ] The three parts of the Unread column line up down the table
@@ -509,12 +511,12 @@ suggestion threads can be covered there.
 - [x] Read-point control on the head comment marks the thread fully unread; on the last message marks it fully read
 - [ ] Read point past the stored reply count syncs the thread first, and warns when the stored count still comes back lower than asked
 - [x] Folded read messages: a thread opened with read messages between the head comment and the last read one, and something still unread, hides them behind an "N hidden" button, and the button shows them again
-- [ ] A single read message in the middle folds only when it's long (8+ display lines); a short one doesn't
+- [x] A single read message in the middle folds only when it's long (8+ display lines); a short one doesn't
 - [x] No fold when the thread is fully read
 - [x] Folding happens only on open: marking a message read while the thread is expanded doesn't fold messages away
 - [ ] Replying, refreshing in new replies, or clearing the search box while a thread is expanded never folds messages away
 - [ ] Marking a message unread inside a folded run shows the whole run again, not part of it
-- [ ] "Expand all" unfolds a thread that was already open and folded
+- [x] "Expand all" unfolds a thread that was already open and folded
 - [ ] "Expand all" opens threads with no fold; "Expand unread" and a row click fold; collapsing and re-opening folds again; an active search shows everything
 
 ### Deleted Replies (slot-based read tracking)
@@ -937,10 +939,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ## Rendering & Hydration
 
-**Files:** `app-offline/hydration.spec.ts`
+**Files:** `app-offline/hydration.spec.ts`, `app-multiuser/browser-cache.spec.ts`
 
 - [x] No React render errors when the client clock disagrees with the server's friendly-date formatting (e.g. SSR and hydration straddle midnight)
-- [x] The page is revealed after load, also when the metadata fetch fails
+- [x] The page is hidden and then revealed by the title code (well before the 2 second fallback), and the list renders without titles when the metadata fetch fails
 - [ ] The page body is hidden until cached titles render, and is revealed with no docs
 - [ ] Client-side navigation to a doc page (after adding a doc from `/add`) renders titles from the localStorage cache
 
@@ -952,5 +954,6 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 - [x] Document titles cached in localStorage: the next load doesn't ask for a cached title again
 - [x] Clear cache menu option removes cached data
-- [x] Stale cache entries evicted (not accessed in 30 days)
+- [x] Cache entries older than 30 days are evicted on load
+- [ ] An entry that is still in use is kept past 30 days (its time is renewed on use)
 - [ ] Real-time progress updates stream to the browser during long operations (refresh, load, scan)

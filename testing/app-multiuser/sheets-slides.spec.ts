@@ -12,12 +12,12 @@ import { CommentStatus, CommentType } from '@prisma/client';
 import type { Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
 import { addDriveComment, getDriveComment } from '../shared/google-docs-api';
-import { deleteUnrecordedComments } from './fixture-comments';
+import { deleteUnrecordedComments, TEST_COMMENT } from './fixture-comments';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import {
   test, expect, trackFresh, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads, showOpenThreads,
-  threadRow, expandThread, dbThread, uniqueWord,
+  threadRow, expandThread, dbThread, uniqueWord, syncDocRecord,
 } from './fixtures';
 
 type Kind = 'doc' | 'sheet' | 'slides';
@@ -70,8 +70,12 @@ for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
     });
 
     test.describe('writing', () => {
-      test.afterEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, kind.fixture, /^Owner comment cell/); });
-
+      test.afterEach(async ({ owner, reviewer }) => {
+        await deleteUnrecordedComments(owner.google, kind.fixture, TEST_COMMENT);
+        // The docreview records still have the deleted thread. Sync it away.
+        await syncDocRecord(owner, getFixtureDoc(kind.fixture).docId);
+        await syncDocRecord(reviewer, getFixtureDoc(kind.fixture).docId);
+      });
       test('a reply and a resolve from docreview reach Google', async ({ owner, reviewer }) => {
         const { docId: fileId } = getFixtureDoc(kind.fixture);
         const word = uniqueWord('cell');

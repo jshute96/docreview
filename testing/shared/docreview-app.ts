@@ -71,6 +71,31 @@ export async function setDocStatus(user: AppUser, docId: string, status: DocStat
   expect(res.ok(), `setting the doc's status as ${user.role ?? 'the test user'} returned ${res.status()}`).toBe(true);
 }
 
+/** Sync a user's docreview record of a doc with Google, if they track it. */
+export async function syncDocRecord(user: AppUser, googleDocId: string): Promise<void> {
+  const docId = await findDocId(user, googleDocId);
+  if (!docId) return;
+  const res = await user.api.post(`${TEST_BASE_URL}/api/docs/${docId}/refresh`);
+  expect(res.ok(), `refreshing the doc as ${user.role ?? 'the test user'} returned ${res.status()}`).toBe(true);
+  await res.body(); // the route answers as a stream, which ends when the sync is done
+}
+
+/**
+ * Take a filter button that is off to "exclude". That needs two clicks less
+ * than a second apart: a later second click turns the filter off instead. An
+ * excluded filter shows a strike across its button, so check for that, and
+ * click twice again if the pair came out too slow.
+ */
+export async function clickToExclude(button: Locator): Promise<void> {
+  const strike = button.locator('span[aria-hidden]');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await button.click();
+    await button.click();
+    if (await strike.count() > 0) return;
+  }
+  await expect(strike, 'the filter button shows its "exclude" strike').toHaveCount(1);
+}
+
 // ── Comments page ──
 
 /** Click Refresh on the comments page and wait for the refresh request to finish. */

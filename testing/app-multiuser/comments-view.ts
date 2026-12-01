@@ -5,7 +5,7 @@
 
 import type { Page } from '@playwright/test';
 import type { FixtureThread } from '../shared/fixtures-file';
-import { expect } from './fixtures';
+import { expect, clickToExclude } from './fixtures';
 
 export type Threads = Record<string, FixtureThread>;
 
@@ -63,10 +63,8 @@ export class Filters {
       if (sinceClick <= 1100) await this.page.waitForTimeout(1100 - sinceClick);
       await button.click();
     }
-    // Two separate clicks for "exclude": the button must re-render between
-    // them, because its handler reads the state from the last render.
-    if (wanted !== 'off') await button.click();
-    if (wanted === 'exclude') await button.click();
+    if (wanted === 'include') await button.click();
+    if (wanted === 'exclude') await clickToExclude(button);
     this.state.set(title, { value: wanted, clickedAt: Date.now() });
   }
 }

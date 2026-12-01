@@ -7,6 +7,9 @@ import type { OAuth2Client } from 'google-auth-library';
 import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
 import { deleteDriveComment, listDriveComments } from '../shared/google-docs-api';
 
+/** The text that the Sheet and Slides write tests of both suites start their comments with. */
+export const TEST_COMMENT = /^Owner comment (pane|cell)/;
+
 /**
  * As the owner, delete the comments on a fixture file that its record doesn't
  * list and whose text matches `written`: the pattern of the comments the tests
