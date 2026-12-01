@@ -6,22 +6,12 @@
 
 import { CommentStatus, DocStatus } from '@prisma/client';
 import { batchUpdate, replyReq, acceptSuggestionReq, deleteSuggestionReq } from '../shared/google-docs-api';
-import { getTestDb } from '../shared/test-db';
-import { TEST_BASE_URL } from '../shared/test-env';
 import { scratchDocId, addComment, addReply, suggestWord, tidyScratchDoc, returnToInbox } from './scratch';
 import {
   test, expect, ensureTracked, gotoComments, refreshComments, refreshCommentsUntil, showAllThreads, threadRow,
-  dbThread, dbSuggestion, uniqueWord, type TestUser,
+  dbThread, dbSuggestion, docStatus, setDocStatus, uniqueWord,
 } from './fixtures';
-
-async function docStatus(docId: string): Promise<DocStatus | undefined> {
-  return (await getTestDb().doc.findUnique({ where: { docId }, select: { status: true } }))?.status;
-}
-
-async function setDocStatus(user: TestUser, docId: string, status: DocStatus): Promise<void> {
-  const res = await user.api.patch(`${TEST_BASE_URL}/api/docs/${docId}`, { data: { status } });
-  expect(res.ok()).toBe(true);
-}
+import { getTestDb } from '../shared/test-db';
 
 test.describe('Archived doc returning to the Inbox', () => {
   test.afterEach(async ({ owner, reviewer }) => {
@@ -38,6 +28,10 @@ test.describe('Archived doc returning to the Inbox', () => {
     const docId = await ensureTracked(reviewer, googleDocId);
     await gotoComments(page, docId);
     const row = (suggestionId: string) => dbSuggestion(reviewer, googleDocId, suggestionId);
+    // Sync first, until this record has no open thread. The cleanup after an
+    // earlier test closes threads as the owner, and the sync that first sees
+    // that could return the doc to the Inbox by itself.
+    await refreshCommentsUntil(page, async () => (await getTestDb().comment.count({ where: { docId, resolved: false } })) === 0);
 
     // I make a suggestion while the doc is archived. That is my own activity.
     await setDocStatus(reviewer, docId, DocStatus.ARCHIVED);
@@ -83,7 +77,8 @@ test.describe('Archived doc returning to the Inbox', () => {
     // The owner resolves it. The sync that first sees that keeps the doc in the Inbox.
     await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, undefined, 'RESOLVE')]);
     await refreshCommentsUntil(page, async () => (await thread())?.resolved === true);
-    expect(await docStatus(docId)).toBe(DocStatus.INBOX);
+    // The thread stays in the Inbox, so only the "already seen" rule can keep the doc archived below.
+    expect(await thread()).toMatchObject({ resolved: true, status: CommentStatus.INBOX });
 
     // Archived now, the doc stays archived: the resolve is not news a second time.
     await setDocStatus(reviewer, docId, DocStatus.ARCHIVED);

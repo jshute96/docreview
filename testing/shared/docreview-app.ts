@@ -7,6 +7,7 @@
  */
 
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import type { DocStatus } from '@prisma/client';
 import { getTestDb } from './test-db';
 import { TEST_BASE_URL } from './test-env';
 
@@ -57,6 +58,17 @@ export async function trackFresh(user: AppUser, googleDocId: string): Promise<st
 /** Track a Google Doc in docreview, keeping the user's existing record if there is one. */
 export async function ensureTracked(user: AppUser, googleDocId: string): Promise<string> {
   return (await findDocId(user, googleDocId)) ?? addDoc(user, googleDocId);
+}
+
+/** The Inbox status of a user's docreview record of a doc. */
+export async function docStatus(docId: string): Promise<DocStatus | undefined> {
+  return (await getTestDb().doc.findUnique({ where: { docId }, select: { status: true } }))?.status;
+}
+
+/** Move a user's docreview record of a doc to the Inbox or out of it. */
+export async function setDocStatus(user: AppUser, docId: string, status: DocStatus): Promise<void> {
+  const res = await user.api.patch(`${TEST_BASE_URL}/api/docs/${docId}`, { data: { status } });
+  expect(res.ok(), `setting the doc's status as ${user.role ?? 'the test user'} returned ${res.status()}`).toBe(true);
 }
 
 // ── Comments page ──

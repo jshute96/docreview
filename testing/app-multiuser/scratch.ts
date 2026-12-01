@@ -92,14 +92,16 @@ export async function deleteReply(user: DocUser, commentId: string, postId: stri
  */
 export async function tidyScratchDoc(owner: OwnerUser): Promise<void> {
   const googleDocId = scratchDocId();
-  const doc = await getDoc(owner.google, googleDocId);
-  const requests = [
-    ...(doc.suggestions ?? []).filter((s) => s.status === 'OPEN').map((s) => rejectSuggestionReq(s.suggestionId)),
-    ...(doc.comments ?? []).filter((c) => c.status === 'OPEN').map((c) => replyReq({ commentId: c.commentId }, undefined, 'RESOLVE')),
-  ];
-  if (requests.length > 0) await batchUpdate(owner.google, googleDocId, requests);
-
-  await returnToInbox(owner);
+  try {
+    const doc = await getDoc(owner.google, googleDocId);
+    const requests = [
+      ...(doc.suggestions ?? []).filter((s) => s.status === 'OPEN').map((s) => rejectSuggestionReq(s.suggestionId)),
+      ...(doc.comments ?? []).filter((c) => c.status === 'OPEN').map((c) => replyReq({ commentId: c.commentId }, undefined, 'RESOLVE')),
+    ];
+    if (requests.length > 0) await batchUpdate(owner.google, googleDocId, requests);
+  } finally {
+    await returnToInbox(owner);
+  }
 }
 
 /** Put the scratch doc back in a user's docreview Inbox, if they track it and it isn't there. */

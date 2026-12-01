@@ -7,23 +7,14 @@
 
 import { CommentStatus, DocStatus } from '@prisma/client';
 import { deleteDriveComment, editDriveReply } from '../shared/google-docs-api';
-import { getTestDb } from '../shared/test-db';
-import { TEST_BASE_URL } from '../shared/test-env';
 import {
   test, expect, ensureTracked, openComments, refreshComments, refreshCommentsUntil, showAllThreads,
-  threadRow, expandThread, dbThread, uniqueWord, type TestUser,
+  threadRow, expandThread, dbThread, docStatus, setDocStatus, uniqueWord, type TestUser,
 } from './fixtures';
 import { scratchDocId, addComment, addReply, deleteReply, tidyScratchDoc } from './scratch';
 
-async function docStatus(docId: string): Promise<DocStatus | undefined> {
-  return (await getTestDb().doc.findUnique({ where: { docId }, select: { status: true } }))?.status;
-}
-
 /** Archive the user's docreview record of a doc. `tidyScratchDoc` returns the scratch doc to the owner's Inbox. */
-async function archiveDoc(user: TestUser, docId: string): Promise<void> {
-  const res = await user.api.patch(`${TEST_BASE_URL}/api/docs/${docId}`, { data: { status: DocStatus.ARCHIVED } });
-  expect(res.ok()).toBe(true);
-}
+const archiveDoc = (user: TestUser, docId: string) => setDocStatus(user, docId, DocStatus.ARCHIVED);
 
 test.describe('Deleted replies', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
@@ -106,47 +97,67 @@ test.describe('Deleted replies', () => {
     expect(after!.readMessageCount).toBe(1);
   });
 
-  test('deleting a read reply leaves an archived thread and an archived doc archived, and a muted thread muted', async ({ owner, reviewer }) => {
+  test('a deleted reply is not new activity: an archived thread and its archived doc stay archived, and a muted thread stays muted', async ({ owner, reviewer }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('quiet');
     const page = owner.page;
     const ownerDocId = await ensureTracked(owner, googleDocId);
     const row = () => dbThread(owner, googleDocId, commentId);
-    const syncTo = (slots: number) => refreshCommentsUntil(page, async () => (await row())?.replySlotCount === slots);
+    /** Refresh until the owner's row has this many reply positions, of which this many are live. */
+    const syncTo = (slots: number, live: number) => refreshCommentsUntil(page, async () => {
+      const r = await row();
+      return r?.replySlotCount === slots && r.replyCount === live;
+    });
 
+    // Two replies from the reviewer. The second one stays, so someone else
+    // wrote the thread's last message: the state in which new activity would
+    // return the thread and the doc to the Inbox.
     const commentId = await addComment(owner, `Owner comment ${word}`);
     const first = await addReply(reviewer, commentId, `Zebra${word} reply`);
+    await addReply(reviewer, commentId, `Lasting reply ${word}`);
     await openComments(owner, ownerDocId);
-    await syncTo(1);
+    await syncTo(2, 2);
     const uiRow = threadRow(page, `Owner comment ${word}`);
     await uiRow.getByTitle('Mark as read', { exact: true }).click();
-    await expect.poll(async () => (await row())?.readMessageCount).toBe(2);
+    await expect.poll(async () => (await row())?.readMessageCount).toBe(3);
+    // The search finds the thread by a reply's text.
+    const search = page.getByTitle('Filter by regex or substring');
+    await search.fill(`Zebra${word}`);
+    await expect(uiRow).toHaveCount(1);
+    await search.fill('');
     await uiRow.getByTitle('Hide this comment', { exact: true }).click();
     await expect.poll(async () => (await row())?.status).toBe(CommentStatus.ARCHIVED);
     await archiveDoc(owner, ownerDocId);
 
-    // The read reply is deleted. That is not new activity: nothing returns to the Inbox.
+    // A read reply is deleted. Nothing returns to the Inbox.
     await deleteReply(reviewer, commentId, first);
-    await refreshCommentsUntil(page, async () => (await row())?.replyCount === 0);
-    expect(await row()).toMatchObject({ replyCount: 0, replySlotCount: 1, status: CommentStatus.ARCHIVED });
+    await syncTo(2, 1);
+    expect(await row()).toMatchObject({ status: CommentStatus.ARCHIVED, readMessageCount: 2 });
     expect(await docStatus(ownerDocId)).toBe(DocStatus.ARCHIVED);
 
-    // The search doesn't find the thread by the deleted reply's text.
-    const search = page.getByTitle('Filter by regex or substring');
+    // A reply that is posted and deleted before the next sync doesn't either.
+    const blip = await addReply(reviewer, commentId, `Short-lived reply ${word}`);
+    await deleteReply(reviewer, commentId, blip);
+    await syncTo(3, 1);
+    expect(await row()).toMatchObject({ status: CommentStatus.ARCHIVED });
+    expect(await docStatus(ownerDocId)).toBe(DocStatus.ARCHIVED);
+
+    // The search no longer finds the thread by the deleted reply's text, nor by
+    // the stand-in author name that Google gives a deleted reply.
     await search.fill(`Zebra${word}`);
-    await expect(page.locator('tbody')).toHaveCount(0);
-    await expect(page.getByText('No comments match the current filters.')).toBeVisible();
+    await expect(uiRow).toHaveCount(0);
+    await search.fill('Unknown');
+    await expect(uiRow).toHaveCount(0);
     await search.fill('');
     await expect(uiRow).toHaveCount(1);
 
     // A muted thread stays muted when a reply comes and goes.
     await uiRow.getByTitle('Permanently hide this comment').click();
     await expect.poll(async () => (await row())?.status).toBe(CommentStatus.MUTED);
-    const second = await addReply(reviewer, commentId, `Short-lived reply ${word}`);
-    await deleteReply(reviewer, commentId, second);
-    await syncTo(2);
-    expect(await row()).toMatchObject({ replyCount: 0, status: CommentStatus.MUTED });
-    expect(await docStatus(ownerDocId)).toBe(DocStatus.ARCHIVED);
+    const another = await addReply(reviewer, commentId, `Another short-lived reply ${word}`);
+    await deleteReply(reviewer, commentId, another);
+    await syncTo(4, 1);
+    expect(await row()).toMatchObject({ status: CommentStatus.MUTED });
   });
 
   test('an edited reply returns an archived thread and its archived doc to the Inbox, unread', async ({ owner, reviewer }) => {
@@ -173,7 +184,7 @@ test.describe('Deleted replies', () => {
 
     const after = await row();
     expect(after).toMatchObject({ replyCount: 1, status: CommentStatus.INBOX });
-    expect(after!.readMessageCount).toBeLessThan(2);
+    expect(after!.readMessageCount).toBe(1); // the edited reply is unread again
     expect(await docStatus(ownerDocId)).toBe(DocStatus.INBOX);
     await expandThread(uiRow);
     await expect(uiRow.locator('.ml-8', { hasText: `Second wording ${word}` })).toBeVisible();

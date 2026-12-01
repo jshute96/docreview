@@ -365,6 +365,7 @@ Shadcn/ui components:
 | `app-multiuser/refresh-menu.spec.ts` | The doc list menu's Refresh selected, Refresh from Drive and Full refresh actions (Full refresh is answered by the test) |
 | `app-multiuser/synced-attributes.spec.ts` | The fields docreview stores and serves for a doc and its comment threads after a sync |
 | `app-multiuser/smart-unarchive.spec.ts` | Which activity returns an archived doc to the Inbox: suggestions, a resolve by someone else, muted threads and mentions |
+| `app-multiuser/thread-panel-more.spec.ts` | The expanded thread's own status controls, the same controls on a suggestion, links in comment text, and a failed edit |
 | `app-multiuser/fixture-comments.ts` | Deletes the comments a test added to a fixture file, leaving its recorded threads |
 | `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc, with a reply and resolve on a second-tab comment |
 | `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |

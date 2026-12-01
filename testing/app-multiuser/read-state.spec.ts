@@ -5,16 +5,11 @@
 
 import { CommentStatus, DocStatus } from '@prisma/client';
 import { batchUpdate, replyReq } from '../shared/google-docs-api';
-import { getTestDb } from '../shared/test-db';
 import {
   test, expect, ensureTracked, openComments, refreshComments, refreshCommentsUntil, showAllThreads,
-  threadRow, expandThread, dbSuggestion, dbThread, uniqueWord,
+  threadRow, expandThread, dbSuggestion, dbThread, uniqueWord, docStatus,
 } from './fixtures';
 import { scratchDocId, suggestWord, addComment, tidyScratchDoc, returnToInbox } from './scratch';
-
-async function docStatus(docId: string): Promise<DocStatus | undefined> {
-  return (await getTestDb().doc.findUnique({ where: { docId }, select: { status: true } }))?.status;
-}
 
 test.describe('Read state and Inbox state', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });

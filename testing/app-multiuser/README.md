@@ -55,6 +55,7 @@ scripts/run-test.sh testing/app-multiuser/mentions.spec.ts             # @-menti
 scripts/run-test.sh testing/app-multiuser/access.spec.ts               # lost access, trash and restore
 scripts/run-test.sh testing/app-multiuser/suggestion-kinds.spec.ts     # deletion, replacement, formatting
 scripts/run-test.sh testing/app-multiuser/thread-actions.spec.ts       # edit, delete, Reply & Archive, editor
+scripts/run-test.sh testing/app-multiuser/thread-panel-more.spec.ts    # panel controls, links, a failed edit
 scripts/run-test.sh testing/app-multiuser/deleted-replies.spec.ts      # read state when replies are deleted
 ```
 

@@ -52,5 +52,14 @@ test.describe('Suggestion kinds', () => {
     // A change with no text shows Google's own summary of it.
     expect(await dbSuggestion(reviewer, googleDocId, formatting)).toMatchObject({ suggestionType: SuggestionType.OTHER, resolved: false });
     await expect(preview(/Format:.*bold/i)).toHaveCount(1);
+
+    // The search finds a formatting suggestion by that summary, and a text one by its text.
+    const search = reviewer.page.getByTitle('Filter by regex or substring');
+    await search.fill('format: bold');
+    await expect(reviewer.page.locator('tbody')).toHaveCount(1);
+    await expect(preview(/Format:.*bold/i)).toHaveCount(1);
+    await search.fill('finish');
+    await expect(preview(/close → finish/)).toHaveCount(1);
+    await expect(preview(/Format:.*bold/i)).toHaveCount(0);
   });
 });

@@ -169,7 +169,10 @@ export async function addDriveReply(
   });
 }
 
-/** Change the text of a reply the caller wrote. */
+/**
+ * Change the text of a reply the caller wrote. `replyId` is the reply's post ID
+ * from the Docs API: the Drive API uses the same ID for it.
+ */
 export async function editDriveReply(
   auth: OAuth2Client, fileId: string, commentId: string, replyId: string, content: string,
 ): Promise<void> {
@@ -189,7 +192,7 @@ export async function listDriveComments(auth: OAuth2Client, fileId: string): Pro
   return res.comments ?? [];
 }
 
-/** Delete a comment, with its replies. The caller wrote it or owns the file. */
+/** Delete a comment the caller wrote, with its replies. (A file's owner can't delete another user's comment this way.) */
 export async function deleteDriveComment(auth: OAuth2Client, fileId: string, commentId: string): Promise<void> {
   await call(auth, 'DELETE', `${DRIVE}/${fileId}/comments/${commentId}`);
 }

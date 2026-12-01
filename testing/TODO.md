@@ -131,7 +131,7 @@ Update this list when adding or changing user-facing behaviors.
 
 ### Thread Panel
 
-**Files:** `app-live/comments.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/thread-actions.spec.ts`
+**Files:** `app-live/comments.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/thread-actions.spec.ts`, `app-multiuser/thread-panel-more.spec.ts`
 
 - [x] Shows original comment text
 - [x] Reply textarea and Reply button
@@ -143,18 +143,18 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Text in an expanded resolved thread is at normal color (not faded)
 - [ ] Resolved thread with no resolving reply (e.g. a suggestion whose thread hasn't loaded) shows an inferred "(Resolved)" marker on its last message
 - [x] Shows quoted document text
-- [ ] Links inside comment/reply text open in a new tab, leaving the Docreview tab in place
+- [x] Links inside comment text open in a new tab
 - [ ] All replies in chronological order
 - [x] Status controls in the row: inbox / archived / muted
-- [ ] The same status controls inside the expanded panel
+- [x] The same status controls inside the expanded panel
 - [x] Star toggle per comment
 - [x] Mark read / unread toggle in the row
-- [ ] Mark read / unread toggle inside the expanded panel
+- [x] Mark read / unread toggle inside the expanded panel
 - [x] "Open in Google Docs" link
 - [x] Refresh action
 - [x] Edit/delete menu appears only on my own comments and replies
 - [x] Editing a comment saves the new text and shows it after the save completes
-- [ ] A failed edit keeps the editor open with the typed text and shows the error
+- [x] A failed edit keeps the editor open with the typed text and shows the error
 - [ ] Deleting a reply removes just that reply, leaving the thread
 - [x] Deleting my first comment removes the whole thread row from the list
 - [ ] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
@@ -218,11 +218,11 @@ suggestion threads can be covered there.
 - [ ] Suggestions in headers, footers and footnotes appear in the table, with threads, and can be replied to / accepted / rejected
 - [ ] Expanded suggestion renders like a comment: author+date, content (green if mine)
 - [ ] Unknown author shows "Unknown author" in expanded view
-- [ ] User's own name shown (not "Unknown author") for own suggestions when userName available
+- [x] An expanded suggestion shows its author's name, for my own and for someone else's
 - [ ] A suggestion whose thread hasn't loaded shows "Suggestion thread not loaded yet. Click Refresh to load it."
 - [x] Search filter matches suggestion text
-- [ ] Search filter matches the description of a non-text suggestion
-- [ ] Can archive, mute, star, filter like comments
+- [x] Search filter matches the description of a non-text suggestion
+- [x] A suggestion can be starred, archived and muted like a comment
 
 ### Bulk Actions
 
@@ -464,7 +464,8 @@ suggestion threads can be covered there.
 - [ ] Opening a thread on an archived doc at the moment someone else's resolve lands unarchives the doc: the single-thread refresh acts on the signal rather than consuming it silently
 - [x] Does NOT unarchive on suggestions where I was the last actor (I made my own suggestion, I withdrew it myself)
 - [x] Unarchives when existing INBOX suggestion gets a new non-self reply (suggestion rule 2)
-- [x] Unarchives when my INBOX suggestion is accepted by someone else (suggestion rule 3)
+- [x] Unarchives when my INBOX suggestion is accepted by someone else after a reply on it
+- [ ] A suggestion accepted by someone else with no reply on it leaves the doc archived
 - [ ] The same when it is rejected by someone else
 - [ ] Recency cutoff prevents stale docs from surfacing
 
