@@ -24,7 +24,7 @@ import {
   createDoc, shareDoc, trashDoc, getDoc, batchUpdate, rangeOf,
   insertTextReq, deleteRangeReq, insertCommentReq, replyReq,
   acceptSuggestionReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds, addTabReq, createdTabId,
-  addDriveComment, addDriveReply,
+  addDriveComment, addDriveReply, insertTableReq, tableCellStarts, rangeInDoc,
   type ApiDocument, type ApiPost, type FileKind,
 } from './shared/google-docs-api';
 
@@ -32,11 +32,11 @@ const USAGE = `Usage: npx tsx testing/setup-fixtures.ts [--recreate <name>]...
 
 Creates the fixture docs that aren't recorded in testing/fixtures.json yet.
 
-  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet or slides) and
+  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet, slides or rich) and
                       create it again.
 `;
 
-const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides'];
+const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides', 'rich'];
 
 type Auths = Record<FixtureRole, OAuth2Client>;
 type Emails = Record<FixtureRole, string>;
@@ -243,6 +243,60 @@ async function createCommentedFile(auths: Auths, emails: Emails, kind: FileKind,
   };
 }
 
+// ── "rich": a comment and a suggestion inside a table, and in a child tab ──
+
+const CHILD_TAB = 'Child tab';
+const RICH_INTRO =
+  'Fixture document with a table and a child tab. Do not edit by hand.\n' +
+  'Intro paragraph: plain text before the table.\n';
+const RICH_CELLS = ['First cell: the owner made a note in the table.', 'Second cell: the reviewer proposes extra words.'];
+const RICH_CHILD_TEXT =
+  'Child tab: the owner made a note down here.\n' +
+  'Child tab: the reviewer proposes more words.\n';
+
+async function createRichDoc(auths: Auths, emails: Emails): Promise<FixtureDoc> {
+  const title = 'Docreview fixture: rich';
+  const { owner, reviewer } = auths;
+  const docId = await createDoc(owner, title);
+  console.log(`  new doc ${docId}`);
+  await batchUpdate(owner, docId, [insertTextReq(1, RICH_INTRO)]);
+  await batchUpdate(owner, docId, [insertTableReq(1, 2)]);
+  // Fill the cells last one first, so that the earlier cell's index stays right.
+  const cells = tableCellStarts(await getDoc(owner, docId));
+  await batchUpdate(owner, docId, [insertTextReq(cells[1], RICH_CELLS[1]), insertTextReq(cells[0], RICH_CELLS[0])]);
+  const firstTabId = (await getDoc(owner, docId)).tabs?.[0]?.tabProperties?.tabId;
+  if (!firstTabId) throw new Error('the doc has no first tab');
+  const childTabId = createdTabId(await batchUpdate(owner, docId, [addTabReq(CHILD_TAB, firstTabId)]));
+  await batchUpdate(owner, docId, [insertTextReq(1, RICH_CHILD_TEXT, childTabId)]);
+  await shareDoc(owner, docId, emails.reviewer, 'commenter');
+
+  const written = await getDoc(owner, docId);
+  const [tableComment, childComment] = createdCommentIds(await batchUpdate(owner, docId, [
+    insertCommentReq(rangeInDoc(written, 'in the table'), 'Owner comment in the table.'),
+    insertCommentReq(rangeInDoc(written, 'down here'), 'Owner comment in the child tab.'),
+  ]));
+  const afterCell = rangeInDoc(written, 'extra words');
+  const afterChild = rangeInDoc(written, 'more words');
+  const [tableSuggestion, childSuggestion] = createdSuggestionIds(await batchUpdate(reviewer, docId, [
+    // The later place first: both are in one batch, and an insertion moves what follows it in the same tab.
+    insertTextReq(afterChild.endIndex, ' in the child tab', afterChild.tabId),
+    insertTextReq(afterCell.endIndex, ' in a cell'),
+  ], { suggest: true })).reverse();
+
+  const doc = await getDoc(owner, docId);
+  const firstTab = doc.tabs?.[0]?.tabProperties?.title;
+  if (!firstTab) throw new Error('the first tab has no title');
+  return {
+    docId, title, reviewerRole: 'commenter',
+    threads: {
+      commentTable: { ...comment(doc, tableComment, 'owner', 'Owner comment in the table.'), tab: firstTab },
+      commentChildTab: { ...comment(doc, childComment, 'owner', 'Owner comment in the child tab.'), tab: CHILD_TAB },
+      suggestionTable: { ...suggestion(doc, tableSuggestion, 'reviewer', 'in a cell'), tab: firstTab },
+      suggestionChildTab: { ...suggestion(doc, childSuggestion, 'reviewer', 'in the child tab'), tab: CHILD_TAB },
+    },
+  };
+}
+
 // ── Recording thread state from what Google returns ──
 
 function repliedBy(replies: ApiPost[] | undefined): FixtureRole[] {
@@ -282,6 +336,7 @@ const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<Fi
   tabs: createTabsDoc,
   sheet: (auths, emails) => createCommentedFile(auths, emails, 'spreadsheet', 'sheet'),
   slides: (auths, emails) => createCommentedFile(auths, emails, 'presentation', 'slides'),
+  rich: createRichDoc,
 };
 
 async function main() {

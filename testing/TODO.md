@@ -197,7 +197,7 @@ suggestion threads can be covered there.
 - [*] A Gmail-only suggestion row whose thread was accepted/replied to before the doc's last refresh is linked quietly: its status stays and the doc isn't unarchived
 - [*] A hash-paired suggestion row (both IDs) that older versions had already marked resolved isn't resurfaced by its accept/reject post on the first thread sync
 - [*] A Gmail notification for a suggestion that was withdrawn before the refresh doesn't add an Inbox row or unarchive the doc
-- [ ] Suggestions in a child tab show the tab name when the doc has only one top-level tab
+- [ ] Suggestions in a child tab show the tab name when the doc has only one top-level tab (test written, marked `fixme`: child tabs are not read, so the doc text lacks their text, their comments show a false warning and no suggestion gets a tab name)
 - [x] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
 - [x] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
 - [x] A suggestion withdrawn by its author is resolved on the next refresh
@@ -630,11 +630,11 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] A bold suggestion shows Google's description of it
 - [ ] Other formatting suggestions (link and so on) show their description and anchor text
 - [x] Formatting suggestions classified as OTHER, not EDIT
-- [ ] Suggestions inside tables are detected and synced correctly
+- [x] Suggestions inside tables are detected and synced correctly
 - [ ] Suggestions inside table of contents are detected and synced correctly
-- [ ] Document text includes content from inside tables (for anchor text matching)
+- [x] Document text includes content from inside tables (for anchor text matching)
 - [ ] Document text includes content from table of contents (for anchor text matching)
-- [ ] Comment anchor text (quotedFileContent) matches even when the quoted text is inside a table
+- [x] Comment anchor text (quotedFileContent) matches even when the quoted text is inside a table
 
 ### Cross-source suggestion matching
 - [ ] Gmail notification for a thread-linked suggestion joins its row by disco ID (no duplicate)
@@ -877,6 +877,9 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 ---
 
 ## Multi-Tab Documents (Google Docs with multiple tabs)
+
+- [x] Threads in a child tab are synced
+- [x] The extension's thread info names the tab of threads in a child tab, and Open on a child-tab comment switches to that tab
 
 **Files:** `app-multiuser/tabs.spec.ts`, `extension-google/tabs.spec.ts`
 

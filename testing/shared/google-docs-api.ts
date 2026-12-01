@@ -54,11 +54,19 @@ export interface ApiCommentThread {
 
 interface ApiTextRun { startIndex?: number; textRun?: { content?: string } }
 interface ApiTabProperties { tabId?: string; title?: string }
-interface ApiBodyElement { paragraph?: { elements?: ApiTextRun[] } }
+interface ApiBodyElement {
+  paragraph?: { elements?: ApiTextRun[] };
+  table?: { tableRows?: { tableCells?: { content?: ApiBodyElement[] }[] }[] };
+}
+export interface ApiTab {
+  tabProperties?: ApiTabProperties;
+  documentTab?: { body?: { content?: ApiBodyElement[] } };
+  childTabs?: ApiTab[];
+}
 
 export interface ApiDocument {
   documentId: string;
-  tabs?: { tabProperties?: ApiTabProperties; documentTab?: { body?: { content?: ApiBodyElement[] } } }[];
+  tabs?: ApiTab[];
   suggestions?: ApiSuggestionThread[];
   comments?: ApiCommentThread[];
 }
@@ -253,6 +261,49 @@ export function rangeOf(text: string, needle: string, base = 1, tabId?: string):
   return { startIndex: base + at, endIndex: base + at + needle.length, ...(tabId ? { tabId } : {}) };
 }
 
+/** Every tab of a doc, child tabs included, in reading order. */
+export function allTabs(doc: ApiDocument): ApiTab[] {
+  const walk = (tabs: ApiTab[] | undefined): ApiTab[] => (tabs ?? []).flatMap((t) => [t, ...walk(t.childTabs)]);
+  return walk(doc.tabs);
+}
+
+/** The text runs of a tab's body, including those inside tables. */
+function textRuns(tab: ApiTab): ApiTextRun[] {
+  const walk = (content: ApiBodyElement[] | undefined): ApiTextRun[] => (content ?? []).flatMap((el) => [
+    ...(el.paragraph?.elements ?? []),
+    ...(el.table?.tableRows ?? []).flatMap((row) => (row.tableCells ?? []).flatMap((cell) => walk(cell.content))),
+  ]);
+  return walk(tab.documentTab?.body?.content);
+}
+
+/**
+ * The document range of `needle`, searched in every tab and inside tables.
+ * `needle` must lie within one run of text. The range names its tab.
+ */
+export function rangeInDoc(doc: ApiDocument, needle: string): DocRange {
+  for (const tab of allTabs(doc)) {
+    for (const run of textRuns(tab)) {
+      const at = run.textRun?.content?.indexOf(needle) ?? -1;
+      if (at >= 0 && run.startIndex !== undefined) {
+        const start = run.startIndex + at;
+        return { startIndex: start, endIndex: start + needle.length, tabId: tab.tabProperties?.tabId };
+      }
+    }
+  }
+  throw new Error(`"${needle}" not found in the document`);
+}
+
+/** The index where each cell of the first tab's first table starts, in reading order. */
+export function tableCellStarts(doc: ApiDocument): number[] {
+  const table = (doc.tabs?.[0]?.documentTab?.body?.content ?? []).find((el) => el.table)?.table;
+  if (!table) throw new Error('the first tab has no table');
+  return (table.tableRows ?? []).flatMap((row) => (row.tableCells ?? []).map((cell) => {
+    const start = cell.content?.[0]?.paragraph?.elements?.[0]?.startIndex;
+    if (start === undefined) throw new Error('a table cell has no paragraph to write in');
+    return start;
+  }));
+}
+
 // ── Docs: writing ──
 
 /**
@@ -280,8 +331,12 @@ export const insertTextReq = (index: number, text: string, tabId?: string) =>
   ({ insertText: { location: { index, ...(tabId ? { tabId } : {}) }, text } });
 
 /** Add a tab to the doc. The response's reply has the new tab's ID (see `createdTabId`). */
-export const addTabReq = (title: string) =>
-  ({ addDocumentTab: { tabProperties: { title } } });
+export const addTabReq = (title: string, parentTabId?: string) =>
+  ({ addDocumentTab: { tabProperties: { title, ...(parentTabId ? { parentTabId } : {}) } } });
+
+/** Add a table at the end of the first tab's body. */
+export const insertTableReq = (rows: number, columns: number) =>
+  ({ insertTable: { rows, columns, endOfSegmentLocation: {} } });
 
 export const deleteRangeReq = (range: DocRange) =>
   ({ deleteContentRange: { range } });

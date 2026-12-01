@@ -48,6 +48,7 @@ scripts/run-test.sh testing/app-multiuser/cross-tab.spec.ts            # changes
 scripts/run-test.sh testing/app-multiuser/comments-detail.spec.ts      # read-only: header, views, thread panel
 scripts/run-test.sh testing/app-multiuser/comments-misc.spec.ts        # count chips, Untrack, re-add, withdrawn suggestion
 scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # two-tab doc
+scripts/run-test.sh testing/app-multiuser/rich-doc.spec.ts             # read-only: table and child tab
 scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
@@ -66,7 +67,7 @@ The suite is run on demand. It is not part of `pnpm test:e2e`.
 
 ## Fixture docs
 
-`testing/setup-fixtures.ts` creates six files in the owner's Drive and records
+`testing/setup-fixtures.ts` creates seven files in the owner's Drive and records
 their IDs and thread states in `testing/fixtures.json` (gitignored). It creates
 only the files that aren't recorded yet.
 
@@ -78,6 +79,7 @@ only the files that aren't recorded yet.
 | `tabs` | commenter | Two doc tabs, each with a comment by the owner and a suggestion by the reviewer |
 | `sheet` | commenter | An empty Google Sheet with three comments: open, replied to, resolved |
 | `slides` | commenter | An empty Slides file with the same three comments |
+| `rich` | commenter | A comment and a suggestion inside a table, and the same in a child tab |
 
 To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
 old doc is moved to the owner's trash. The `scratch` doc gains closed comment

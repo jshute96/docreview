@@ -116,3 +116,51 @@ test.describe('Extension on a doc with two tabs', () => {
     await expect(rowOf(second.text)).not.toHaveClass(/bg-blue-/);
   });
 });
+
+test.describe('Extension on a doc with a table and a child tab', () => {
+  test('thread info lists the threads in the table and in the child tab, with their tab', async ({ docsPage }) => {
+    const fixture = getFixtureDoc('rich');
+    await openGoogleDoc(docsPage, fixture.docId);
+    await waitForDocScrape(docsPage);
+    type Info = { id: string; tabName?: string };
+    const read = () => docsPage.evaluate(async () => {
+      const helper = (window as unknown as { __docreviewDisco: {
+        loadAllComments(): Promise<void>;
+        getCommentsAndSuggestions(): { comments: Info[]; suggestions: Info[]; missingIdCount: number };
+      } }).__docreviewDisco;
+      await helper.loadAllComments();
+      return helper.getCommentsAndSuggestions();
+    });
+    const wanted = Object.values(fixture.threads).map((t) => t.discoId).sort();
+    await expect.poll(async () => {
+      const { comments, suggestions } = await read();
+      const listed = new Set([...comments, ...suggestions].map((item) => item.id));
+      return wanted.filter((id) => listed.has(id));
+    }, { message: 'each fixture thread is listed', timeout: 30_000 }).toEqual(wanted);
+    const scrape = await read();
+    expect(scrape.missingIdCount).toBe(0);
+    const byId = new Map([...scrape.comments, ...scrape.suggestions].map((item) => [item.id, item.tabName]));
+    for (const [name, thread] of Object.entries(fixture.threads)) {
+      expect.soft(byId.get(thread.discoId), `${name}: tab name`).toBe(thread.tab);
+    }
+  });
+
+  test('Open on a comment in the child tab switches to that tab and selects it', async ({ appPage, docsPage, owner }) => {
+    const fixture = getFixtureDoc('rich');
+    const thread = fixture.threads.commentChildTab;
+    const shownDocTab = () => new URL(docsPage.url()).searchParams.get('tab');
+    await openGoogleDoc(docsPage, fixture.docId);
+    await expect.poll(shownDocTab).toBe('t.0');
+    await gotoComments(appPage, await ensureTracked(owner, fixture.docId));
+    await showAllThreads(appPage);
+    await docsPage.evaluate(() => { (window as unknown as { __drStillHere?: boolean }).__drStillHere = true; });
+
+    await appPage.bringToFront();
+    await threadRow(appPage, thread.text).getByTitle('Open the document at this comment').click();
+    await expect.poll(() => activeCommentId(docsPage), {
+      message: 'the comment in the child tab becomes the selected one', timeout: 30_000,
+    }).toBe(thread.discoId);
+    await expect.poll(shownDocTab, { message: 'the Docs page shows another tab than the first' }).toMatch(/^t\.(?!0$)/);
+    expect(await docsPage.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
+  });
+});

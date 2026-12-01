@@ -227,6 +227,7 @@ testing/
     signed-out.spec.ts             — redirects to the login page, 401 from the API
     comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions
     comments-misc.spec.ts          — count chips, row tint, Untrack and re-add, a withdrawn suggestion
+    rich-doc.spec.ts               — threads inside a table and in a child tab
     cross-tab.spec.ts              — changes in one tab reaching another tab
     comments-view.ts               — show-mode and filter helpers for the comments page specs
     read-point.spec.ts             — unread counts, per-message read point, folded read messages

@@ -62,13 +62,18 @@ inside them, so prefer the API helpers over the Google Docs editor for changing 
 
 ## Fixture Docs
 
-`testing/setup-fixtures.ts` keeps six reusable files (recorded in
-`testing/fixtures.json`): the Google Docs `threads` (threads in each state,
-read-only), `viewer` (shared view-only), `scratch` (for write tests) and `tabs`
-(two doc tabs, read-only), plus `sheet` and `slides` (a Google Sheet and a
-Slides file with three comments each). Use the `scratch` doc for
-interactive writes instead of creating a new document. See
-`testing/app-multiuser/README.md`.
+`testing/setup-fixtures.ts` keeps seven reusable files (recorded in
+`testing/fixtures.json`):
+
+- `threads`: a Google Doc with threads in each state (read-only)
+- `viewer`: a Google Doc shared view-only
+- `scratch`: a Google Doc for write tests
+- `tabs`: a Google Doc with two doc tabs
+- `rich`: a Google Doc with threads in a table and in a child tab (read-only)
+- `sheet` and `slides`: a Google Sheet and a Slides file with three comments each
+
+Use the `scratch` doc for interactive writes instead of creating a new
+document. See `testing/app-multiuser/README.md`.
 
 ## Allowed Sites
 
