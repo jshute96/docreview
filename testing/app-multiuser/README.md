@@ -45,6 +45,7 @@ scripts/run-test.sh testing/app-multiuser/refresh-menu.spec.ts         # refresh
 scripts/run-test.sh testing/app-multiuser/signed-out.spec.ts           # no session: login redirects
 scripts/run-test.sh testing/app-multiuser/browser-cache.spec.ts        # doc titles cached in the browser
 scripts/run-test.sh testing/app-multiuser/comments-detail.spec.ts      # read-only: header, views, thread panel
+scripts/run-test.sh testing/app-multiuser/comments-misc.spec.ts        # count chips, Untrack, re-add, withdrawn suggestion
 scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # two-tab doc
 scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests

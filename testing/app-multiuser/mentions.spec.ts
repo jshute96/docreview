@@ -12,8 +12,10 @@ import {
   threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,
 } from './fixtures';
 import { scratchDocId, suggestWord, addComment, tidyScratchDoc } from './scratch';
+import { Filters } from './comments-view';
 
 const MENTIONED_BADGE = 'You were @mentioned in this thread';
+const MENTIONED_FILTER = 'Comments where you were @mentioned';
 
 test.describe('@-mentions', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
@@ -32,6 +34,16 @@ test.describe('@-mentions', () => {
       mentionedMe: true, mentionedMeUnreplied: true, status: CommentStatus.INBOX,
     });
     await expect(row.getByTitle(MENTIONED_BADGE)).toHaveCount(1);
+    // An unread mention that has no answer yet colors its row amber.
+    await expect(row.locator('tr').first()).toHaveClass(/bg-amber-100/);
+    // The @Mentioned filter keeps the thread when it includes, and drops it when it excludes.
+    const filters = new Filters(reviewer.page);
+    await filters.set(MENTIONED_FILTER, 'include');
+    await expect(row).toHaveCount(1);
+    await filters.set(MENTIONED_FILTER, 'exclude');
+    await expect(row).toHaveCount(0);
+    await filters.set(MENTIONED_FILTER, 'off');
+    await expect(row).toHaveCount(1);
 
     // Replying answers the mention.
     await expandThread(row);
@@ -39,6 +51,8 @@ test.describe('@-mentions', () => {
     await row.getByTitle('Reply to this comment').click();
     await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.mentionedMeUnreplied, { timeout: 30_000 }).toBe(false);
     expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({ mentionedMe: true, isReplyAuthor: true });
+    // Answered and read, the row is no longer amber.
+    await expect(row.locator('tr').first()).not.toHaveClass(/bg-amber/);
   });
 
   test('a muted thread stays muted on a plain reply and returns to the Inbox on a mention', async ({ owner, reviewer }) => {

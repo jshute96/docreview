@@ -226,6 +226,7 @@ testing/
     add-doc.spec.ts                — Add page, Add dialog and the /open link
     signed-out.spec.ts             — redirects to the login page, 401 from the API
     comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions
+    comments-misc.spec.ts          — count chips, row tint, Untrack and re-add, a withdrawn suggestion
     comments-view.ts               — show-mode and filter helpers for the comments page specs
     read-point.spec.ts             — unread counts, per-message read point, folded read messages
     load-dialog.spec.ts            — Load dialog: scan Drive, pick files, import

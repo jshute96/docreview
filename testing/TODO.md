@@ -94,8 +94,9 @@ Update this list when adding or changing user-facing behaviors.
 ### Header
 - [x] Shows doc metadata and comments section
 - [x] Back navigation (logo) returns to docs list
-- [ ] Displays title, role, status, star, labels, notes, owner, dates
-- [ ] Menu: untrack document, delete & re-add
+- [x] Displays title, status, star, owner and dates
+- [ ] Displays the role badge, labels and notes
+- [x] Menu: untrack document, delete & re-add
 - [x] Red warning banners for a trashed doc and for a doc the user lost access to (one of not accessible / permission denied)
 - [x] Star toggle from header
 - [x] Refresh this doc
@@ -118,7 +119,8 @@ Update this list when adding or changing user-facing behaviors.
 
 - [x] Toggles include and turn off: Mine, Replied, Resolved, Suggestions; exclude: Mine, Suggestions
 - [x] Exclude for Replied and Resolved; include and exclude for Unread and Starred
-- [ ] Include and exclude for Assigned and @Mentioned
+- [x] Include and exclude for @Mentioned
+- [ ] Include and exclude for Assigned
 - [x] Search bar matches a substring of comment or suggestion text, whatever the letter case
 - [x] Search bar supports regex
 - [x] Search highlights matching text in comments
@@ -127,7 +129,8 @@ Update this list when adding or changing user-facing behaviors.
 ### Comment Table
 - [x] Click row to expand thread
 - [x] Rows show: status badges, preview text, timestamps, unread and total message counts
-- [ ] Row highlighting: red (assigned/unresolved/inbox), amber (unreplied mention/unread), green (read)
+- [x] Row highlighting: amber for an unread, unanswered mention, green for a read thread
+- [ ] Row highlighting: red for a thread assigned to me
 
 ### Thread Panel
 
@@ -156,13 +159,13 @@ Update this list when adding or changing user-facing behaviors.
 - [x] Edit/delete menu appears only on my own comments and replies
 - [x] Editing a comment saves the new text and shows it after the save completes
 - [x] A failed edit keeps the editor open with the edited text and shows the error
-- [ ] Deleting a reply removes just that reply, leaving the thread
+- [x] Deleting a reply removes just that reply, leaving the thread
 - [x] Deleting my first comment removes the whole thread row from the list
-- [ ] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
+- [x] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
       (sync behaviour around deletions is covered under Comment Status & Sync Logic → Deleted Replies)
 - [ ] Expanded thread shows "Couldn't load comments..." (not "Comment thread not available") when the thread fetch fails, e.g. expired Google auth
 - [x] A suggestion's first entry has no edit/delete menu
-- [ ] My own replies on a suggestion have the edit/delete menu
+- [x] My own replies on a suggestion have the edit/delete menu
 - [x] An open suggestion shows Reply, Accept, Reject and Reply & Archive (no Resolve/Reopen); a closed one shows Reply and Reply & Archive only
 - [x] On a doc I can't edit, Accept is disabled on every suggestion and Reject is disabled except on my own suggestions, each with a tooltip saying why
 - [x] Accept with text in the reply box sends one request (reply + accept); the panel then shows the reply, an "Accepted" post and the Resolved bar
@@ -194,7 +197,7 @@ suggestion threads can be covered there.
 - [*] A hash-paired suggestion row (both IDs) that older versions had already marked resolved isn't resurfaced by its accept/reject post on the first thread sync
 - [*] A Gmail notification for a suggestion that was withdrawn before the refresh doesn't add an Inbox row or unarchive the doc
 - [ ] Suggestions in a child tab show the tab name when the doc has only one top-level tab
-- [ ] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
+- [x] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
 - [x] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
 - [x] A suggestion withdrawn by its author is resolved on the next refresh
 - [*] Docs API threads refused (403, no comment access): refresh skips suggestions, resolves nothing, and still shows the doc text
@@ -207,10 +210,12 @@ suggestion threads can be covered there.
 
 - [x] Suggestions appear in same table as comments
 - [ ] Orphaned suggestions (original content deleted) show "Original content deleted" warning (using state from the extension)
-- [ ] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
+- [x] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
 - [x] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
-- [ ] Filter badges and show-mode buttons show count chips after their labels (badge count = current show mode only, ignoring other filters); tooltips add the filtered and per-mode counts when they differ
-- [ ] "Deleted" filter appears (between Resolved and Unread) only when at least one thread is orphaned; include/exclude filters on that state
+- [x] Filter badges and show-mode buttons show count chips after their labels (badge count = current show mode only)
+- [ ] Count chip tooltips add the filtered and per-mode counts when they differ
+- [x] "Deleted" filter appears when a thread is orphaned; include/exclude filters on that state
+- [ ] "Deleted" filter is absent when no thread is orphaned, and sits between Resolved and Unread
 - [ ] When extension confirms comment is NOT orphaned but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
 - [x] Show proposed insertion, deletion, or edit text
 - [x] Suggestions show Google's summary text: a deletion as the deleted text, a replacement as old → new text, a formatting suggestion as the summary itself ("Format: bold")

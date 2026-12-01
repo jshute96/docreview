@@ -59,6 +59,32 @@ test.describe('Extension on the scratch doc', () => {
     await expect(badge).toHaveAttribute('title', /^Original content deleted\./);
     await expect(threadRow(appPage, intact)).toHaveCount(1);
     await expect(threadRow(appPage, intact).getByText('Deleted', { exact: true })).toHaveCount(0);
+
+    // With a thread in that state, the filter bar offers a Deleted filter.
+    const deletedFilter = appPage.locator('button[title^="Comments on deleted text"]');
+    await expect(deletedFilter).toHaveCount(1);
+    // In front, so that two clicks in a row land within a second of each other.
+    await appPage.bringToFront();
+    await deletedFilter.click(); // include
+    await expect(threadRow(appPage, word)).toHaveCount(1);
+    await expect(threadRow(appPage, intact)).toHaveCount(0);
+    // A click more than a second after the last one turns an active filter
+    // off. From off, two quick clicks reach "exclude".
+    await appPage.waitForTimeout(1100);
+    await deletedFilter.click();
+    await expect(threadRow(appPage, intact)).toHaveCount(1);
+    await deletedFilter.click();
+    await deletedFilter.click();
+    await expect(threadRow(appPage, word)).toHaveCount(0);
+    await expect(threadRow(appPage, intact)).toHaveCount(1);
+    await appPage.waitForTimeout(1100);
+    await deletedFilter.click();
+    await expect(threadRow(appPage, word)).toHaveCount(1);
+
+    // The expanded thread says that its text is gone from the doc.
+    const row = threadRow(appPage, word);
+    await row.locator('tr').first().locator('td').first().click();
+    await expect(row.locator('p.text-amber-600')).toHaveText(/^Original content deleted/, { timeout: 30_000 });
   });
 
   // Known failure, found while writing these tests. While exactly one open
