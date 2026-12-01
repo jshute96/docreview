@@ -157,6 +157,10 @@ These need a suite that can serve Drive/Docs API responses — the offline suite
 sync at all (`getDriveClient()` throws `OfflineModeError`), so they aren't implementable
 against `app-offline/` as it stands.
 
+The `app-multiuser/` suite runs sync against real fixture docs with two Google accounts, and
+tests can make and close suggestions through the Docs API, so the items that only need real
+suggestion threads can be covered there.
+
 - [*] Refresh closes a disco-only suggestion row whose disco ID isn't in the doc's thread list (and leaves one that is)
 - [*] Refresh on a doc whose suggestions can't be read (view-only access) resolves nothing
 - [*] An extension-triggered sync (not a full refresh) never closes disco-only rows, even when the Docs read comes back empty
@@ -169,7 +173,7 @@ against `app-offline/` as it stands.
 - [ ] Suggestions in a child tab show the tab name when the doc has only one top-level tab
 - [ ] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
 - [ ] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
-- [*] A suggestion withdrawn by its author is resolved on the next refresh
+- [x] A suggestion withdrawn by its author is resolved on the next refresh
 - [*] Docs API threads refused (403, no comment access): refresh skips suggestions, resolves nothing, and still shows the doc text
 - [ ] Suggestion threads (with reply text and authors) appear in the panel without the Chrome extension, and the Open button jumps to the suggestion
 - [ ] Deleting a reply on a suggestion: the reply count drops, and a later new reply still shows as unread
@@ -456,9 +460,12 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Comment search doesn't match a thread on a deleted reply: Drive strips the placeholder's author and content, and neither reaches the search text
 
 ### Suggestion Updates (Docs API thread sync)
+
+**Files:** `app-multiuser/suggestion-roundtrip.spec.ts`
+
 - [ ] Suggestion read count set from my last action: my reply/accept/reject → read; theirs → unread
 - [ ] Suggestion read count sticky across syncs when no new replies and no resolve-state change
-- [ ] Accepting or rejecting a suggestion myself archives it, whoever wrote it
+- [x] Accepting or rejecting a suggestion myself archives it, whoever wrote it
 
 ### Reply & Resolve
 - [ ] Reply posts to Google Drive, syncs back
@@ -692,7 +699,9 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ## Multi-User Flows
 
-- [ ] Two users, each with tracked docs: docs owned by User A appear with role=Author for A, role=Reviewer for B (if B tracks them)
+**Files:** `app-multiuser/fixture-threads.spec.ts`
+
+- [x] Two users, each with tracked docs: docs owned by User A appear with role=Author for A, role=Reviewer for B (if B tracks them)
 - [ ] User A comments on doc → appears in User B's inbox (if B tracks it)
 - [ ] User A resolves comment → User B sees it resolved after refresh
 - [ ] User A shares doc with User B → B discovers it via Gmail scan with share notes

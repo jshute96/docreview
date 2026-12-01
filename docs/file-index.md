@@ -294,12 +294,17 @@ Shadcn/ui components:
 | `extension_link_tests.html` | Manual test page for "Open in Docreview" link context menu (not automatable) |
 | `setup-test-db.sh` | Create/migrate the `docreview_test` database for UI tests |
 | `dev-test.sh` | Start dev server on port 3009 against test DB for interactive use |
-| `open-browser-live.sh` | Open a regular Chrome with dedicated profile for online mode (Google session saved) |
+| `open-browser-live.sh` | Open a regular Chrome with a dedicated profile for online mode (Google session saved); `--user N` selects a separate profile per test user |
+| `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests through the Drive and Docs APIs, and record them in `fixtures.json` |
+| `fixtures.json` | IDs and thread states of the fixture docs (gitignored) |
 | `open-browser-with-extension.sh` | Open Chrome with the Docreview extension loaded |
 | `test_users.json` | Test account credentials (gitignored) |
 | `shared/test-env.ts` | Shared config: test DB URL, port 3010, server command builder |
 | `shared/test-db.ts` | Prisma client for the test database (with base64 field encoding), used for DB assertions in tests |
-| `shared/test-drive.ts` | Google Drive API client using OAuth tokens from the test database |
+| `shared/test-drive.ts` | Google OAuth client for a test user, using OAuth tokens from the test database |
+| `shared/test-session.ts` | Docreview session cookie for a test user, read from the test database |
+| `shared/google-docs-api.ts` | Docs and Drive REST helpers for tests: create and share docs, comments, suggestions, replies, accept/reject |
+| `shared/fixtures-file.ts` | Types and readers for the fixture docs recorded in `fixtures.json` |
 | `extension-snapshot/playwright.config.ts` | Config for DOM snapshot tests (Python HTTP server on port 8889) |
 | `extension-snapshot/content-script.spec.ts` | Playwright tests for content script DOM injection against saved snapshots |
 | `extension-snapshot/snapshots/` | Saved rendered DOM from live Google pages (gitignored) |
@@ -318,4 +323,9 @@ Shadcn/ui components:
 | `app-live/login.spec.ts` | Bootstrap login test — run first to establish auth state |
 | `app-live/docs.spec.ts` | Doc list: verifies documents show real titles |
 | `app-live/comments.spec.ts` | Comment lifecycle: create, refresh, reply, resolve, reopen, resolve-with-text |
+| `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
+| `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
+| `app-multiuser/fixtures.ts` | `owner` and `reviewer` test fixtures (docreview session + Google client each), page helpers and the per-test request budget |
+| `app-multiuser/fixture-threads.spec.ts` | Read-only tests: each user's view of the static fixture docs, including view-only access |
+| `app-multiuser/suggestion-roundtrip.spec.ts` | Suggestion round trips between two users: accept, reply and reject, withdrawn suggestion |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |

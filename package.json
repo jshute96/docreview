@@ -17,6 +17,7 @@
     "test:e2e:app-offline": "pnpm exec playwright test --config testing/app-offline/playwright.config.ts",
     "test:e2e:extension-live": "pnpm exec playwright test --config testing/extension-live/playwright.config.ts",
     "test:e2e:app-live": "pnpm exec playwright test --config testing/app-live/playwright.config.ts",
+    "test:e2e:app-multiuser": "pnpm exec playwright test --config testing/app-multiuser/playwright.config.ts",
     "dev:test-live": "testing/dev-test.sh",
     "dev:test-offline": "testing/dev-test.sh --offline",
     "test:open-browser": "pnpm exec playwright open --channel chrome http://localhost:3009",

@@ -11,6 +11,7 @@ infrastructure they need.
 | **App Live** | `app-live/` | Docreview with real Google OAuth and API access | Next.js on port 3010 + `docreview_test` DB + Google credentials |
 | **Extension Snapshot** | `extension-snapshot/` | Content script DOM injection against saved Google page snapshots | Python HTTP server (auto-started) |
 | **Extension Live** | `extension-live/` | Chrome extension interacting with running docreview | Next.js on port 3010 + `docreview_test` DB + extension loaded |
+| **App Multi-User** | `app-multiuser/` | Two Google accounts commenting and suggesting on shared fixture docs | Next.js on port 3010 + `docreview_test` DB + manual login for two users + fixture docs |
 
 ## Quick start
 
@@ -37,6 +38,7 @@ pnpm test:e2e
 | `pnpm test:e2e:app-offline` | App offline tests only |
 | `pnpm test:e2e:extension-live` | Extension + app tests |
 | `pnpm test:e2e:app-live` | App with Google login tests |
+| `pnpm test:e2e:app-multiuser` | Two-user tests against real Google Docs (see `app-multiuser/README.md`) |
 | `pnpm dev:test-live` | Start dev server on port 3009, online mode (Google OAuth) |
 | `pnpm dev:test-offline` | Start dev server on port 3009, offline mode (auto-login) |
 | `pnpm test:open-browser` | Open an ephemeral Playwright browser (offline mode) |
@@ -83,6 +85,9 @@ pnpm test:open-browser
 
 # Open a regular Chrome with saved profile (Google login saved across runs)
 pnpm test:open-browser-live
+
+# The same for the second test user, in a separate Chrome profile
+testing/open-browser-live.sh --user 2
 ```
 
 The dev-test server uses port 3009 and its own build directory
@@ -110,7 +115,12 @@ by replacing the database name with `docreview_test`.
 |------|---------|
 | `shared/test-env.ts` | Test database URL, port, and server command builder |
 | `shared/test-db.ts` | Prisma client for test DB, used for DB assertions in tests |
-| `shared/test-drive.ts` | Google Drive API client using OAuth tokens from test DB |
+| `shared/test-drive.ts` | Google OAuth client for a test user, using OAuth tokens from test DB |
+| `shared/test-session.ts` | Docreview session cookie for a test user, from test DB |
+| `shared/google-docs-api.ts` | Docs and Drive REST helpers: docs, comments, suggestions, replies |
+| `shared/fixtures-file.ts` | Reader for the fixture docs recorded in `fixtures.json` |
+| `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests |
+| `fixtures.json` | Fixture doc IDs and thread states (gitignored) |
 | `setup-test-db.sh` | Create/migrate the test database |
 | `test_users.json` | Test account credentials (gitignored) |
 | `chrome-extension.md` | Full test case catalog (auto + manual) |
@@ -123,6 +133,8 @@ testing/
   README.md                        — this file
   TODO.md                          — list of test cases needing coverage
   setup-test-db.sh                 — test database setup
+  setup-fixtures.ts                — create the fixture Google Docs
+  fixtures.json                    — fixture doc IDs and thread states (gitignored)
   dev-test.sh                      — start dev server on port 3009 for interactive use
   open-browser-live.sh             — open regular Chrome with saved profile
   open-browser-with-extension.sh   — open Chrome with extension loaded
@@ -131,7 +143,10 @@ testing/
   shared/
     test-env.ts                    — shared config (DB URL, port, server command)
     test-db.ts                     — Prisma client for test DB (with base64 encoding)
-    test-drive.ts                  — Google Drive API client for live tests
+    test-drive.ts                  — Google OAuth client for live tests
+    test-session.ts                — docreview session cookie for live tests
+    google-docs-api.ts             — Docs and Drive REST helpers
+    fixtures-file.ts               — reader for fixtures.json
   extension-snapshot/
     playwright.config.ts           — static HTTP server on port 8889
     content-script.spec.ts         — DOM injection tests
@@ -152,6 +167,12 @@ testing/
     login.spec.ts                  — bootstrap login + basic verification
     docs.spec.ts                   — doc list with real titles
     comments.spec.ts               — comment lifecycle: create, reply, resolve, reopen
+  app-multiuser/
+    README.md                      — how the two-user tests work
+    playwright.config.ts           — Next.js in online mode, one worker, no retries
+    fixtures.ts                    — owner and reviewer fixtures, page helpers, request budget
+    fixture-threads.spec.ts        — each user's view of the static fixture docs
+    suggestion-roundtrip.spec.ts   — accept, reply and reject, withdrawn suggestion
   gmail_notifications/
     README.md                      — notification testing guide
     *.eml / *.json                 — sample emails and parsed structures
@@ -162,9 +183,3 @@ testing/
 See [`TODO.md`](TODO.md) for a list of user-facing behaviors that still need
 e2e test coverage. Grab items from that list when writing new tests, and add
 entries when introducing user-facing changes that aren't yet covered.
-
-## Future suites
-
-- **`app-multiuser/`** — Two Playwright browser contexts logged in as
-  different users, testing collaboration features (shared docs, comment
-  notifications across users).

@@ -7,13 +7,24 @@
 # instance, so Google won't block OAuth login.
 #
 # Usage:
-#   testing/open-browser-live.sh              # default: http://localhost:3009
-#   testing/open-browser-live.sh <url>        # custom URL
+#   testing/open-browser-live.sh                   # default: http://localhost:3009
+#   testing/open-browser-live.sh <url>             # custom URL
+#   testing/open-browser-live.sh --user 2 [<url>]  # separate profile for the second test user
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROFILE_DIR="$SCRIPT_DIR/../.chrome-test-profile"
+# Each test user needs its own profile, because one Chrome profile holds one
+# docreview session. User 1 keeps the original profile directory.
+if [[ "${1:-}" == "--user" ]]; then
+  if [[ ! "${2:-}" =~ ^[0-9]+$ ]]; then
+    echo "Usage: testing/open-browser-live.sh [--user N] [url]" >&2
+    exit 1
+  fi
+  [[ "$2" != "1" ]] && PROFILE_DIR="$SCRIPT_DIR/../.chrome-test-profile-$2"
+  shift 2
+fi
 URL="${1:-http://localhost:3009}"
 
 # Find Chrome
