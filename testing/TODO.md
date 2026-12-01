@@ -586,29 +586,34 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ## Synced Attributes
 
+**Files:** `app-multiuser/synced-attributes.spec.ts`, `app-multiuser/mentions.spec.ts`, `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/access.spec.ts`
+
 ### From Drive API
-- [ ] Title (name), MIME type, web view link
-- [ ] Owner display name
-- [ ] Last modified time, created time
-- [ ] Trashed state
+- [x] Title (name), MIME type, web view link
+- [x] Owner display name
+- [x] Last modified time, created time
+- [x] Trashed state
 - [ ] viewedByMeTime (tracks if doc is "unread" in Drive)
 
 ### From Drive Comments API
-- [ ] Comment ID, resolved state, created/modified times
-- [ ] Author name and fromMe flag
+- [x] Comment ID, resolved state, created/modified times
+- [x] Author name and fromMe flag
 - [ ] assigneeEmailAddress → assignedToMe
-- [ ] mentionedEmailAddresses → mentionedMe, mentionedMeUnreplied
-- [ ] Reply count, reply authors, reply actions (resolve/reopen/accept/reject)
-- [ ] Comment content (text + HTML)
-- [ ] Quoted file content (the text the comment refers to)
+- [x] mentionedEmailAddresses → mentionedMe, mentionedMeUnreplied
+- [x] Reply count, reply authors, and the resolve action on the closing reply
+- [ ] Reply actions reopen, accept and reject are read from the thread
+- [x] Comment content (text)
+- [ ] Comment content (HTML)
+- [x] Quoted file content (the text the comment refers to)
 
 ### From Docs API (suggestions)
 - [ ] Suggestion IDs, inserted text, deleted text
-- [ ] Suggestion type: insert, delete, edit, other (formatting/links)
+- [x] Suggestion type: insert, delete, edit, other (formatting/links)
 - [ ] Pending/accepted/rejected status
-- [ ] Non-text suggestions (bold, italic, link, etc.) detected via suggestedTextStyleChanges
+- [x] A bold suggestion is detected as a non-text suggestion
+- [ ] Italic, link and other non-text suggestions are detected
 - [ ] Formatting suggestions show description (e.g. "Bold", "Add link: ...") and anchor text
-- [ ] Formatting suggestions classified as OTHER, not EDIT
+- [x] Formatting suggestions classified as OTHER, not EDIT
 - [ ] Suggestions inside tables are detected and synced correctly
 - [ ] Suggestions inside table of contents are detected and synced correctly
 - [ ] Document text includes content from inside tables (for anchor text matching)

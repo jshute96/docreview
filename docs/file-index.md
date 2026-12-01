@@ -361,6 +361,7 @@ Shadcn/ui components:
 | `app-multiuser/read-point.spec.ts` | Read state inside a thread: unread counts after a sync, the per-message read point, and the fold over read messages |
 | `app-multiuser/load-dialog.spec.ts` | Load dialog: a Drive scan, the New and All views, and importing a selected file with label, notes and star |
 | `app-multiuser/refresh-menu.spec.ts` | The doc list menu's Refresh selected, Refresh from Drive and Full refresh actions (Full refresh is answered by the test) |
+| `app-multiuser/synced-attributes.spec.ts` | The fields docreview stores and serves for a doc and its comment threads after a sync |
 | `app-multiuser/fixture-comments.ts` | Deletes the comments a test added to a fixture file, leaving its recorded threads |
 | `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc, with a reply and resolve on a second-tab comment |
 | `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |

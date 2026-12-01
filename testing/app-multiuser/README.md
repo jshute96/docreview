@@ -35,6 +35,7 @@ No test signs in to Google or opens the Google Docs editor.
 scripts/run-test.sh testing/app-multiuser/                             # whole suite
 scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only: each thread's state
 scripts/run-test.sh testing/app-multiuser/comments-page.spec.ts        # read-only: filters, bulk actions
+scripts/run-test.sh testing/app-multiuser/synced-attributes.spec.ts    # read-only: stored and served fields
 scripts/run-test.sh testing/app-multiuser/doc-list.spec.ts             # read-only: doc list row
 scripts/run-test.sh testing/app-multiuser/doc-list-view.spec.ts        # doc list sorting, filters, search, row actions
 scripts/run-test.sh testing/app-multiuser/doc-dialogs.spec.ts          # Edit, Edit All and Help dialogs

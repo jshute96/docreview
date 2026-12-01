@@ -228,6 +228,7 @@ testing/
     load-dialog.spec.ts            — Load dialog: scan Drive, pick files, import
     refresh-menu.spec.ts           — Refresh selected, Refresh from Drive, Full refresh
     fixture-comments.ts            — cleanup of comments that tests add to fixture files
+    synced-attributes.spec.ts      — stored and served fields of a doc and its threads
     suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
     thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
     deleted-replies.spec.ts        — read state when replies are deleted
