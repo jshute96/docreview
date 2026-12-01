@@ -36,6 +36,11 @@ scripts/run-test.sh testing/app-multiuser/                             # whole s
 scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only: each thread's state
 scripts/run-test.sh testing/app-multiuser/comments-page.spec.ts        # read-only: filters, bulk actions
 scripts/run-test.sh testing/app-multiuser/doc-list.spec.ts             # read-only: doc list row
+scripts/run-test.sh testing/app-multiuser/doc-list-view.spec.ts        # doc list sorting, filters, search, row actions
+scripts/run-test.sh testing/app-multiuser/doc-dialogs.spec.ts          # Edit, Edit All and Help dialogs
+scripts/run-test.sh testing/app-multiuser/add-doc.spec.ts              # Add page, Add dialog, /open
+scripts/run-test.sh testing/app-multiuser/signed-out.spec.ts           # no session: login redirects
+scripts/run-test.sh testing/app-multiuser/comments-detail.spec.ts      # read-only: header, views, thread panel
 scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # read-only: two-tab doc
 scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
@@ -83,11 +88,12 @@ These tests use real accounts, so they are written to send little traffic:
 - Fixture docs are reused. A test run creates no documents.
 - Tests make a few API calls each, and `shared/google-docs-api.ts` leaves a gap
   between calls.
-- Each user's page may make at most 60 docreview API requests per test (most of
-  them make docreview call Google). Past that, `fixtures.ts` closes the browser
+- Each user's pages may make at most 60 docreview API requests (most of them
+  make docreview call Google) and 40 page loads per test, and may not load one
+  page 8 times within 2 seconds. Past that, `fixtures.ts` closes the browser
   and fails the test, with the page's recent activity in the error. This guard
-  exists because comments pages that kept reloading under the dev server once
-  sent Google several hundred calls a minute.
+  exists because pages that kept reloading under the dev server have sent
+  Google hundreds of calls a minute (see "Reload loops" in `../README.md`).
 - The suite runs with one worker and no retries, and stops at the first failed
   test, so a test stopped by the request budget ends the run.
 

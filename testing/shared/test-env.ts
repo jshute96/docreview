@@ -48,6 +48,8 @@ export function buildServerCommand(opts: { offline?: boolean; userId?: string } 
     `PORT=${TEST_PORT}`,
     `AUTH_TRUST_HOST=true`,
     `NEXT_DIST_DIR=.next-test`,
+    // See next.config.ts: a stale on-disk build cache can put pages in a reload loop.
+    `NEXT_NO_DEV_CACHE=1`,
     offline ? 'OFFLINE_MODE=true' : '',
     opts.userId ? `OFFLINE_USER_ID=${opts.userId}` : '',
   ]

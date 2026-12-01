@@ -305,7 +305,7 @@ Shadcn/ui components:
 | `shared/test-session.ts` | Docreview session cookie for a test user, read from the test database |
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers for tests: create and share docs, comments, suggestions, replies, accept/reject |
 | `shared/docreview-app.ts` | Helpers for driving docreview in live tests: tracking a doc, the comments page, the user's database rows |
-| `shared/request-budget.ts` | Stops a test's pages once they make too many docreview API requests, to protect Google API quota |
+| `shared/request-budget.ts` | Stops a test's pages once they make too many docreview API requests or page loads, or reload in a loop, to protect Google API quota |
 | `shared/fixtures-file.ts` | Types and readers for the fixture docs recorded in `fixtures.json` |
 | `extension-snapshot/playwright.config.ts` | Config for DOM snapshot tests (Python HTTP server on port 8889) |
 | `extension-snapshot/content-script.spec.ts` | Playwright tests for content script DOM injection against saved snapshots |
@@ -349,6 +349,13 @@ Shadcn/ui components:
 | `app-multiuser/suggestion-kinds.spec.ts` | How deletion, replacement and formatting suggestions are shown |
 | `app-multiuser/thread-actions.spec.ts` | Thread actions from docreview that change the doc: edit and delete my comment, Reply & Archive, Accept with edit access |
 | `app-multiuser/deleted-replies.spec.ts` | Read state and Inbox state when replies are deleted in the doc |
+| `app-multiuser/doc-list-view.spec.ts` | Doc list page on the six fixture files: row contents, sorting, filters, search, row actions and toolbar |
+| `app-multiuser/doc-dialogs.spec.ts` | Edit Document, Edit All (bulk edit) and Help dialogs |
+| `app-multiuser/doc-list-state.ts` | Sets and clears a known doc list state (star, notes, labels, role, status) for the doc list specs |
+| `app-multiuser/add-doc.spec.ts` | Adding docs from the Add page and the Add dialog, and the `/open` redirect |
+| `app-multiuser/signed-out.spec.ts` | Without a session: app pages redirect to the login page and the API answers 401 |
+| `app-multiuser/comments-detail.spec.ts` | Comments page header, default view, muting, more filters, row contents, thread panel controls, bulk actions and sort freeze |
+| `app-multiuser/comments-view.ts` | Helpers that set the comments page's show mode and filters and check which fixture threads are shown |
 | `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc |
 | `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |
 | `app-multiuser/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads |

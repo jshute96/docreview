@@ -25,13 +25,14 @@ Update this list when adding or changing user-facing behaviors.
 
 ### Live Mode
 
-**Files:** `app-live/login.spec.ts`, `app-live/docs.spec.ts`
+**Files:** `app-live/login.spec.ts`, `app-live/docs.spec.ts`, `app-multiuser/signed-out.spec.ts`
 
 - [x] Authenticated session loads /docs with real data
 - [x] Doc list shows documents with real titles (not "Untitled")
 - [ ] Google OAuth login redirects to /docs on success
-- [ ] Unauthenticated request redirects to /login
-- [ ] Login errors: contextual error messages on login page (CredentialsSignin, AccessDenied)
+- [x] Unauthenticated request redirects to /login
+- [x] Login errors: contextual error message on the login page for AccessDenied
+- [ ] Login error message for CredentialsSignin (offline mode)
 - [ ] Sign out clears session and redirects to /login
 - [ ] Expired OAuth token: toast prompting re-auth
 
@@ -39,47 +40,48 @@ Update this list when adding or changing user-facing behaviors.
 
 ## Document List Page (`/docs`)
 
-**Files:** `app-offline/docs.spec.ts`, `app-multiuser/doc-list.spec.ts`, `app-multiuser/sheets-slides.spec.ts`
+**Files:** `app-offline/docs.spec.ts`, `app-multiuser/doc-list.spec.ts`, `app-multiuser/doc-list-view.spec.ts`, `app-multiuser/sheets-slides.spec.ts`
 
 ### Display & Layout
 - [x] A doc with real threads shows its Drive title and its inbox, open and unread counts; archiving it from the row hides it until the Inbox filter is turned off
 - [x] Document rows display with title links to /comments/
 - [x] Doc rows have action buttons (Open, Archive/Unarchive)
-- [ ] Document rows show: type icon, title, role badge, star, comment counts (unread/inbox/open), label badges, truncated notes (full on hover), archive button, edit button
+- [x] Document rows show: type icon, title, role badge, star, comment counts (unread/inbox/open), label badges, truncated notes (full on hover), archive button, edit button
 - [ ] Row highlighting: red background for assigned comments, amber for unreplied @mentions
 - [ ] Access-denied docs show strikethrough title, gray text, red indicator ("In trash" / "Not accessible" / "Permission denied")
 - [ ] Empty state: "No docs yet" when no documents tracked
-- [ ] Empty filter state: "No docs match filters" when filters exclude everything
-- [ ] Page title updates based on active filters
+- [x] Empty filter state: "No docs match filters" when filters exclude everything
+- [x] Page title updates based on active filters
 
 ### Sorting
-- [ ] Click column headers to sort (title, unread, inbox, open, last comment, last modified)
-- [ ] Click again to reverse sort direction
-- [ ] Default sort: last comment, descending
+- [x] Click column headers to sort (title, unread, inbox, open, last change)
+- [x] Click again to reverse sort direction
+- [x] Default sort: last comment, descending
 
 ### Filtering
-- [ ] Tri-state filter toggles: off → include → exclude for inbox/archived, author/reviewer, starred, has comments
-- [ ] Slow-click-to-reset: pause >1000ms resets filter instead of cycling to next state
+- [x] Tri-state filter toggles: off → include → exclude for inbox/archived, author/reviewer, starred, has comments
+- [x] Slow-click-to-reset: pause >1000ms resets filter instead of cycling to next state
 - [x] Document type filters (Docs / Sheets / Slides)
-- [ ] Label filters (one per label, AND logic when multiple active)
-- [ ] Title (and notes) search with regex and substring support
-- [ ] Search highlights matching text in doc titles and notes
-- [ ] Multiple filters combine with AND logic
+- [x] Label filters (one per label, AND logic when multiple active)
+- [x] Title (and notes) search with regex and substring support
+- [x] Search highlights matching text in doc titles and notes
+- [x] Multiple filters combine with AND logic
 
 ### Toolbar Actions
 - [ ] Refresh button shows progress toast, updates doc list with summary
 - [ ] Refresh with transient per-doc failures shows a separate warning toast listing the failed docs (max 5 + "…and N more"), each linking to the doc
-- [ ] Add button opens Add Document dialog
-- [ ] Load button opens Load dialog
-- [ ] Manage Labels button opens label management
-- [ ] Help button opens help dialog
-- [ ] Hamburger menu items: refresh from Drive only, refresh from Gmail only, refresh selected, full refresh, add doc page, chrome extension link, clear cache, delete all data, sign out
+- [x] Add button opens Add Document dialog
+- [x] Load button opens Load dialog
+- [x] Manage Labels button opens label management
+- [x] The Help menu item opens the help dialog
+- [x] The menu lists its items, all enabled when online: help, refresh from Drive, refresh from Gmail, refresh selected, full refresh, add doc page, chrome extension, clear cache, delete all data, sign out
+- [ ] Menu actions: Refresh from Drive, Refresh from Gmail and Refresh selected each run their refresh
 
 ### Row Actions
 - [x] Clicking doc title navigates to comments page
-- [ ] Star toggle persists and broadcasts cross-tab
-- [ ] Archive/unarchive toggle persists, updates row, broadcasts cross-tab
-- [ ] Edit button opens Edit Document dialog
+- [x] Star toggle persists and broadcasts cross-tab
+- [x] Archive/unarchive toggle persists, updates row, broadcasts cross-tab
+- [x] Edit button opens Edit Document dialog
 
 ---
 
@@ -93,35 +95,36 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Displays title, role, status, star, labels, notes, owner, dates
 - [ ] Menu: untrack document, delete & re-add
 - [ ] Red warning banners for trashed / not accessible / permission denied docs
-- [ ] Star toggle from header
-- [ ] Refresh this doc
-- [ ] Archive/unarchive this doc
-- [ ] Open google doc
+- [x] Star toggle from header
+- [x] Refresh this doc
+- [x] Archive/unarchive this doc
+- [x] Links to open the Google doc
 
 ### Show Modes
 
-**Files:** `app-multiuser/comments-page.spec.ts`
+**Files:** `app-multiuser/comments-page.spec.ts`, `app-multiuser/comments-detail.spec.ts`
 
 - [x] Inbox mode: only inbox-status threads
-- [ ] Inbox mode is the default
+- [x] Inbox mode is the default
 - [x] Open mode: all unresolved threads
 - [x] All mode: every thread including resolved and archived ones
-- [ ] All mode includes muted threads
+- [x] A muted thread leaves the Inbox view and stays in the unresolved and All views
 
 ### Comment Filters
 
-**Files:** `app-multiuser/comments-page.spec.ts`
+**Files:** `app-multiuser/comments-page.spec.ts`, `app-multiuser/comments-detail.spec.ts`
 
 - [x] Toggles include and turn off: Mine, Replied, Resolved, Suggestions; exclude: Mine, Suggestions
-- [ ] Exclude for Replied and Resolved; all states for Assigned, @Mentioned, Unread, Starred
+- [x] Exclude for Replied and Resolved; include and exclude for Unread and Starred
+- [ ] Include and exclude for Assigned and @Mentioned
 - [x] Search bar matches a substring of comment or suggestion text, whatever the letter case
-- [ ] Search bar supports regex
-- [ ] Search highlights matching text in comments
+- [x] Search bar supports regex
+- [x] Search highlights matching text in comments
 - [x] Filters combine with AND logic against show mode
 
 ### Comment Table
 - [x] Click row to expand thread
-- [ ] Rows show: status badges, preview text with author, timestamps, reply count
+- [x] Rows show: status badges, preview text, timestamps, unread and total message counts
 - [ ] Row highlighting: red (assigned/unresolved/inbox), amber (unreplied mention/unread), green (read)
 
 ### Thread Panel
@@ -134,17 +137,20 @@ Update this list when adding or changing user-facing behaviors.
 - [x] Resolve marks comment resolved (badge in thread, open count decreases)
 - [x] Reopen with text reopens comment (Reopened badge, text shown, open count increases)
 - [x] Resolve with text resolves comment (Resolved badge + text shown, open count decreases)
-- [ ] Expanded resolved thread shows a gray "Resolved" bar across the top, with text at normal color (not faded)
+- [x] Expanded resolved thread shows a "Resolved" bar across the top
+- [ ] Text in an expanded resolved thread is at normal color (not faded)
 - [ ] Resolved thread with no resolving reply (e.g. a suggestion whose thread hasn't loaded) shows an inferred "(Resolved)" marker on its last message
-- [ ] Shows quoted document text
+- [x] Shows quoted document text
 - [ ] Links inside comment/reply text open in a new tab, leaving the Docreview tab in place
 - [ ] All replies in chronological order
-- [ ] Status controls: inbox / archived / muted
-- [ ] Star toggle per comment
-- [ ] Mark read / unread toggle
-- [ ] "Open in Google Docs" link
-- [ ] Refresh action
-- [ ] Edit/delete menu appears only on my own comments and replies
+- [x] Status controls in the row: inbox / archived / muted
+- [ ] The same status controls inside the expanded panel
+- [x] Star toggle per comment
+- [x] Mark read / unread toggle in the row
+- [ ] Mark read / unread toggle inside the expanded panel
+- [x] "Open in Google Docs" link
+- [x] Refresh action
+- [x] Edit/delete menu appears only on my own comments and replies
 - [x] Editing a comment saves the new text and shows it after the save completes
 - [ ] A failed edit keeps the editor open with the typed text and shows the error
 - [ ] Deleting a reply removes just that reply, leaving the thread
@@ -152,8 +158,9 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
       (sync behaviour around deletions is covered under Comment Status & Sync Logic → Deleted Replies)
 - [ ] Expanded thread shows "Couldn't load comments..." (not "Comment thread not available") when the thread fetch fails, e.g. expired Google auth
-- [ ] A suggestion's first entry has no edit/delete menu; my own replies on a suggestion do
-- [ ] An open suggestion shows Reply, Accept, Reject and Reply & Archive (no Resolve/Reopen); a closed one shows Reply and Reply & Archive only
+- [x] A suggestion's first entry has no edit/delete menu
+- [ ] My own replies on a suggestion have the edit/delete menu
+- [x] An open suggestion shows Reply, Accept, Reject and Reply & Archive (no Resolve/Reopen); a closed one shows Reply and Reply & Archive only
 - [x] On a doc I can't edit, Accept is disabled on every suggestion and Reject is disabled except on my own suggestions, each with a tooltip saying why
 - [x] Accept with text in the reply box sends one request (reply + accept); the panel then shows the reply, an "Accepted" post and the Resolved bar
 - [x] Reject without a reply marks the suggestion resolved with a "Rejected" post
@@ -217,20 +224,21 @@ suggestion threads can be covered there.
 
 ### Bulk Actions
 
-**Files:** `app-multiuser/comments-page.spec.ts`
+**Files:** `app-multiuser/comments-page.spec.ts`, `app-multiuser/comments-detail.spec.ts`
 
 - [x] "Mark all read" marks every visible thread read, after which "Expand unread" is disabled
 - [x] "Archive all" in Inbox mode empties the Inbox
 - [x] Expand/Collapse all threads
-- [ ] "Expand unread" toolbar button opens only the unread threads, and is disabled when everything visible is read
-- [ ] Archive/unarchive all read
-- [ ] Mark all read/unread
-- [ ] Archive all resolved
+- [x] "Expand unread" toolbar button opens only the unread threads, and is disabled when everything visible is read
+- [x] Move all archived threads back to the Inbox
+- [x] Mark all read/unread
+- [x] Archive all resolved
 
 ### Sort Freeze Behavior
-- [ ] Sort order freezes during single-comment interaction (reply, resolve, status change)
-- [ ] Sort icon switches to unselected state (↕) when frozen
-- [ ] Clicking any column header or Refresh unfreezes and re-sorts
+- [ ] Sort order freezes during single-comment interaction (reply, resolve, status change): rows hold their position
+- [x] Sort icon switches to unselected state (↕) when frozen
+- [x] Clicking a column header unfreezes and re-sorts
+- [ ] Refresh unfreezes and re-sorts
 
 ---
 
@@ -264,58 +272,71 @@ suggestion threads can be covered there.
 
 ## Add Document Page (`/add`)
 
-- [ ] Paste Google Docs/Sheets/Slides URL, validates and shows title + owner
-- [ ] `?doc=` URL parameter auto-validates on load (title resolves, Add buttons enable) — must survive a React Strict Mode remount
+**Files:** `app-multiuser/add-doc.spec.ts`
+
+- [x] Paste a Google Sheets or Slides URL: it is validated and the title shown; other text is refused
+- [x] `?doc=` URL parameter auto-validates on load (title resolves, Add buttons enable), and `?notes=` fills the notes
+- [ ] `?doc=` validation survives a React Strict Mode remount
 - [ ] Navigating from one `?doc=` URL to another without a reload re-validates the new doc
-- [ ] Accept doc ID as well as full URL
+- [x] Accept doc ID as well as full URL
 - [ ] Accept redirect-service link
-- [ ] Set role (Author/Reviewer), labels, notes, star before adding
-- [ ] "Add to Inbox" checkbox
-- [ ] Add, Add & Open, Clear buttons
-- [ ] If document already tracked: shows link to comments page, offers Update / Update & Open
-- [ ] Last-added document summary with link
-- [ ] Broadcasts doc change cross-tab after add
+- [x] Set labels, notes and star before adding
+- [x] "Add to Inbox" checkbox
+- [x] Add, Add & Open, Clear buttons
+- [x] If document already tracked: shows link to comments page, offers Update / Update & Open
+- [x] Last-added document summary with link
+- [x] Broadcasts doc change cross-tab after add
 
 ---
 
 ## Add Document Dialog (from doc list)
 
-- [ ] Quick add single document via URL
-- [ ] Same validation flow as Add page
-- [ ] Broadcasts doc change cross-tab after add
+**Files:** `app-multiuser/add-doc.spec.ts`
+
+- [x] Quick add single document via URL
+- [x] Same validation flow as Add page
+- [x] Broadcasts doc change cross-tab after add
 
 ---
 
 ## Open Document link (`/open`)
 
-- [ ] Redirect to comments page if doc exists
-- [ ] Redirect to add page if it doesn't
+**Files:** `app-multiuser/add-doc.spec.ts`
+
+- [x] Redirect to comments page if doc exists
+- [x] Redirect to add page if it doesn't
 - [ ] Redirect correctly after resolving a redirect-service link
 
 ---
 
 ## Edit Document Dialog
 
-- [ ] Role toggle: Author ↔ Reviewer
-- [ ] Status toggle: Inbox ↔ Archived
-- [ ] Star toggle
-- [ ] Label picker with checkboxes (ordered by position)
-- [ ] Notes textarea with auto-resize
-- [ ] Save persists all changes; Cancel discards
-- [ ] Broadcasts cross-tab after save
-- [ ] Available from both doc list rows and comments page
+**Files:** `app-multiuser/doc-dialogs.spec.ts`
+
+- [x] Role toggle: Author ↔ Reviewer
+- [x] Status toggle: Inbox ↔ Archived
+- [x] Star toggle
+- [x] Label picker lists the labels
+- [ ] Label picker follows the labels' positions after a reorder
+- [x] Notes textarea with auto-resize
+- [x] Save persists all changes; Cancel discards
+- [x] Broadcasts cross-tab after save
+- [x] Available from both doc list rows and comments page
 
 ---
 
 ## Bulk Edit Dialog
 
-- [ ] Multi-select docs: click (single), Ctrl/Cmd+click (toggle), Shift+click (range)
-- [ ] Remove docs from selection via X or Delete/Backspace
-- [ ] "N documents selected" count updates
+**Files:** `app-multiuser/doc-dialogs.spec.ts`
+
+- [x] Multi-select docs: click (single), Ctrl/Cmd+click (toggle), Shift+click (range)
+- [x] Remove docs from the list via X or Delete
+- [ ] Backspace removes the selected docs too
+- [x] "N documents selected" count updates
 - [ ] Tri-state controls for role, status, star, labels (off/set/clear)
 - [ ] State shows selected or unselected if all docs agree, or ? if not
 - [ ] State can be + or - to add or remove the tag from all docs (excluded if that would be a no-op)
-- [ ] Notes field appends to existing (doesn't replace), with smart newline insertion
+- [x] Notes field appends to existing (doesn't replace), with smart newline insertion
 - [ ] Save applies changes; skips unchanged docs
 - [ ] Toast shows count of updated/skipped docs
 
@@ -352,10 +373,12 @@ suggestion threads can be covered there.
 
 ## Help Dialog
 
-- [ ] Page navigation (prev / next)
-- [ ] Page selector dropdown
-- [ ] Keyboard navigation (arrow keys)
-- [ ] Content renders correctly from markdown
+**Files:** `app-multiuser/doc-dialogs.spec.ts`
+
+- [x] Page navigation (prev / next)
+- [x] Page selector dropdown
+- [x] Keyboard navigation (arrow keys)
+- [x] Content renders correctly from markdown
 
 ---
 
@@ -369,10 +392,11 @@ suggestion threads can be covered there.
 
 ## Cross-Tab Sync
 
-**Files:** `app-offline/labels-crosstab.spec.ts` (label sync only)
+**Files:** `app-offline/labels-crosstab.spec.ts` (label sync), `app-multiuser/doc-list-view.spec.ts`, `app-multiuser/doc-dialogs.spec.ts`, `app-multiuser/add-doc.spec.ts`
 
 - [x] Label changes sync across all open tabs and dialogs (see Label Management above)
-- [ ] Doc list updates when another tab adds/edits/archives a doc
+- [x] Doc list updates when another tab stars, edits or archives a doc
+- [x] Doc list updates when another tab adds a doc
 - [ ] Comments page updates when another tab changes doc metadata
 - [ ] Comments page updates when another tab syncs comments
 - [ ] Add page label picker refreshes on label changes from other tabs

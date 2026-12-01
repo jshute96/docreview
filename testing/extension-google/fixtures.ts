@@ -250,11 +250,11 @@ async function withSession(role: FixtureRole, use: (session: ExtensionSession) =
 
 /** The request budget for one session. Going over it parks the docreview tab on a blank page. */
 async function withBudget(session: ExtensionSession, label: string, use: () => Promise<void>): Promise<void> {
-  const budget = watchRequestBudget(session.context, label, () => {
+  const budget = await watchRequestBudget(session.context, label, () => {
     void session.appPage.goto('about:blank').catch(() => { /* the tab may be mid-navigation */ });
   });
   await use();
-  budget.dispose();
+  await budget.dispose();
   const report = budget.report();
   if (report) throw new Error(report);
 }
@@ -292,7 +292,7 @@ export const test = base.extend<
 
   // Every test runs under the request budget. Going over it parks the docreview
   // tab on a blank page without closing it, and the budget itself blocks any
-  // further docreview API requests until the test ends.
+  // further request from the browser's tabs to the test server until the test ends.
   requestBudget: [async ({ session }, use) => {
     await withBudget(session, "The owner's docreview tab", use);
   }, { auto: true }],

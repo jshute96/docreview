@@ -45,7 +45,10 @@ async function withUser(role: FixtureRole, context: BrowserContext, use: (user: 
   });
   // Going over the budget closes the context, which fails the test, and
   // `maxFailures: 1` in playwright.config.ts then stops the run.
-  const budget = watchRequestBudget(context, `${role}'s pages`, () => void context.close());
+  const budget = await watchRequestBudget(context, `${role}'s pages`, () => void context.close()).catch(async (err) => {
+    await context.close();
+    throw err;
+  });
   await use(user);
   await context.close();
   const report = budget.report();

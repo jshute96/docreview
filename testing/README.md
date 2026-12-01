@@ -122,13 +122,32 @@ by replacing the database name with `docreview_test`.
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers: docs, comments, suggestions, replies |
 | `shared/fixtures-file.ts` | Reader for the fixture docs recorded in `fixtures.json` |
 | `shared/docreview-app.ts` | Docreview page and tracking helpers for the live suites |
-| `shared/request-budget.ts` | Cap on docreview API requests per test, for the live suites |
+| `shared/request-budget.ts` | Caps on docreview API requests and page loads per test, for the live suites |
 | `setup-fixtures.ts` | Create the fixture files (Google Docs, a Sheet and a Slides file) for the two-user tests |
 | `fixtures.json` | Fixture doc IDs and thread states (gitignored) |
 | `setup-test-db.sh` | Create/migrate the test database |
 | `test_users.json` | Test account credentials (gitignored) |
 | `chrome-extension.md` | Full test case catalog (auto + manual) |
 | `gmail_notifications/` | Sample Gmail notification emails for parser tests |
+
+## Reload loops
+
+A docreview page under the dev server can get stuck reloading itself, up to 70
+times a second. Each load of a live page makes docreview call Google, so this
+is the main risk to the test accounts' API quota.
+
+- **Cause:** the dev server keeps a build cache on disk (in `.next-test/` for
+  the test server). When that cache is stale, the server reports the page's
+  entry chunks as changed on every load, and the page reloads to pick up the
+  "change". Starting the same server without the cache stops the loop.
+- **Fix:** the test servers run with `NEXT_NO_DEV_CACHE=1`, which turns the
+  on-disk cache off in `next.config.ts`. `shared/test-env.ts` and
+  `dev-test.sh` set it.
+- **Guard:** the request budget (`shared/request-budget.ts`) stops a test whose
+  pages load one page 8 times within 2 seconds, and blocks their further
+  requests. Its error lists the page's console output and the dev server's
+  messages. A loop shows as a `turbopack-message` of type `restart` before each
+  `document request`.
 
 ## Directory structure
 
@@ -152,7 +171,7 @@ testing/
     google-docs-api.ts             — Docs and Drive REST helpers
     fixtures-file.ts               — reader for fixtures.json
     docreview-app.ts               — docreview page and tracking helpers
-    request-budget.ts              — cap on docreview API requests per test
+    request-budget.ts              — caps on docreview API requests and page loads per test
   extension-snapshot/
     playwright.config.ts           — static HTTP server on port 8889
     content-script.spec.ts         — DOM injection tests
@@ -196,6 +215,13 @@ testing/
     access.spec.ts                 — reviewer loses and regains access
     comments-page.spec.ts          — show modes, filters, search, bulk actions
     doc-list.spec.ts               — doc list row: title, counts, archive
+    doc-list-view.spec.ts          — doc list rows, sorting, filters, search, row actions, toolbar
+    doc-dialogs.spec.ts            — Edit Document, Edit All and Help dialogs
+    doc-list-state.ts              — a known doc list state for those two specs
+    add-doc.spec.ts                — Add page, Add dialog and the /open link
+    signed-out.spec.ts             — redirects to the login page, 401 from the API
+    comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions
+    comments-view.ts               — show-mode and filter helpers for the comments page specs
     suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
     thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
     deleted-replies.spec.ts        — read state when replies are deleted

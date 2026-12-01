@@ -100,9 +100,11 @@ behavior that should work and doesn't, with the details in a comment above it:
   (`appPage`), and leaves them open. Opening a tab over CDP raises the window.
 
 Every test runs under the request budget in `shared/request-budget.ts`. A test
-whose docreview tab makes more than 60 API requests fails: the tab is sent to a
-blank page, further docreview API requests from the browser are blocked until
-the test ends, and the run stops.
+whose docreview tabs make more than 60 API requests or 40 page loads, or load
+one page 8 times within 2 seconds, fails: the docreview tab is sent to a blank
+page, further requests from the browser's tabs to the test server are blocked
+until the test ends, and the run stops. Requests the extension's service worker
+makes itself are not counted.
 
 ## Writing tests
 

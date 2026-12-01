@@ -8,78 +8,10 @@
  */
 
 import { CommentStatus } from '@prisma/client';
-import type { Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureThread } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { test, expect, trackFresh, openComments } from './fixtures';
-
-type Threads = Record<string, FixtureThread>;
-
-/** The names of the fixture threads that match `keep`, sorted. */
-function names(threads: Threads, keep: (t: FixtureThread) => boolean): string[] {
-  return Object.entries(threads).filter(([, t]) => keep(t)).map(([name]) => name).sort();
-}
-
-/** The names of the fixture threads the comment table shows now, sorted. */
-async function shown(page: Page, threads: Threads): Promise<string[]> {
-  const rows = await page.locator('tbody').allInnerTexts();
-  return names(threads, (t) => rows.some((row) => row.includes(t.text)));
-}
-
-const MODE = {
-  inbox: 'Show inbox comments',
-  open: 'Show all unresolved comments',
-  all: 'Show all comments including resolved',
-};
-const FILTER = {
-  mine: 'Comments you started',
-  replied: "Comments you've replied to",
-  resolved: 'Resolved comments',
-  suggestions: 'Suggestions',
-};
-
-/** A button whose title starts with `title`. The titles continue with thread counts. */
-function byTitle(page: Page, title: string) {
-  return page.locator(`button[title^="${title}"]`);
-}
-
-type FilterState = 'off' | 'include' | 'exclude';
-
-/**
- * Sets the comment filters to a wanted state.
- *
- * A filter button cycles off → include → exclude → off, but a click that comes
- * more than a second after the last click on that button turns an active filter
- * off instead. So the only dependable route to a state is through "off": wait
- * out the second and click once to turn the filter off, then click once for
- * include or twice in a row for exclude.
- */
-class Filters {
-  private state = new Map<string, { value: FilterState; clickedAt: number }>();
-  constructor(private page: Page) {}
-
-  async set(title: string, wanted: FilterState): Promise<void> {
-    const button = byTitle(this.page, title);
-    const current = this.state.get(title) ?? { value: 'off' as FilterState, clickedAt: 0 };
-    if (current.value === wanted) return;
-    if (current.value !== 'off') {
-      const sinceClick = Date.now() - current.clickedAt;
-      if (sinceClick <= 1100) await this.page.waitForTimeout(1100 - sinceClick);
-      await button.click();
-    }
-    if (wanted !== 'off') await button.click();
-    if (wanted === 'exclude') await button.click();
-    this.state.set(title, { value: wanted, clickedAt: Date.now() });
-  }
-}
-
-/** Check that the comment table shows exactly the fixture threads that match `keep`. */
-async function expectShown(page: Page, threads: Threads, keep: (t: FixtureThread) => boolean): Promise<void> {
-  const expected = names(threads, keep);
-  await expect.poll(() => shown(page, threads)).toEqual(expected);
-  // Each thread is one <tbody>, so this also rules out rows that match no fixture thread.
-  await expect(page.locator('tbody')).toHaveCount(expected.length);
-}
+import { MODE, FILTER, Filters, byTitle, shown, expectShown } from './comments-view';
 
 test.describe('Comments page on the threads fixture doc', () => {
   test('show modes and filters select the expected threads', async ({ reviewer }) => {
