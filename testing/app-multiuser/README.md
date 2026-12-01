@@ -33,12 +33,15 @@ No test signs in to Google or opens the Google Docs editor.
 
 ```bash
 scripts/run-test.sh testing/app-multiuser/                             # whole suite
-scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only tests
+scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only: each thread's state
+scripts/run-test.sh testing/app-multiuser/comments-page.spec.ts        # read-only: filters, bulk actions
+scripts/run-test.sh testing/app-multiuser/doc-list.spec.ts             # read-only: doc list row
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
 scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
 scripts/run-test.sh testing/app-multiuser/mentions.spec.ts             # @-mentions
 scripts/run-test.sh testing/app-multiuser/access.spec.ts               # reviewer loses and regains access
+scripts/run-test.sh testing/app-multiuser/suggestion-kinds.spec.ts     # deletion, replacement, formatting
 ```
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.

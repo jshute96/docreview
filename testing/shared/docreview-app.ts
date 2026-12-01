@@ -106,6 +106,11 @@ export async function openComments(user: { page: Page }, docId: string): Promise
   await showAllThreads(user.page);
 }
 
+/** Switch the comments page to show only unresolved threads, whatever their Inbox status. */
+export async function showOpenThreads(page: Page): Promise<void> {
+  await page.locator('button[title^="Show all unresolved comments"]').click();
+}
+
 /** Switch the comments page to show all threads, including resolved and archived ones. */
 export async function showAllThreads(page: Page): Promise<void> {
   // The title continues with thread counts, so match its first words only.

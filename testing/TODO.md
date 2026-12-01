@@ -39,9 +39,10 @@ Update this list when adding or changing user-facing behaviors.
 
 ## Document List Page (`/docs`)
 
-**Files:** `app-offline/docs.spec.ts`
+**Files:** `app-offline/docs.spec.ts`, `app-multiuser/doc-list.spec.ts`
 
 ### Display & Layout
+- [x] A doc with real threads shows its Drive title and its inbox, open and unread counts; archiving it from the row hides it until the Inbox filter is turned off
 - [x] Document rows display with title links to /comments/
 - [x] Doc rows have action buttons (Open, Archive/Unarchive)
 - [ ] Document rows show: type icon, title, role badge, star, comment counts (unread/inbox/open), label badges, truncated notes (full on hover), archive button, edit button
@@ -98,15 +99,25 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Open google doc
 
 ### Show Modes
-- [ ] Inbox mode (default): only inbox-status threads
-- [ ] Open mode: all unresolved threads
-- [ ] All mode: every thread including archived/muted
+
+**Files:** `app-multiuser/comments-page.spec.ts`
+
+- [x] Inbox mode: only inbox-status threads
+- [ ] Inbox mode is the default
+- [x] Open mode: all unresolved threads
+- [x] All mode: every thread including resolved and archived ones
+- [ ] All mode includes muted threads
 
 ### Comment Filters
-- [ ] Tri-state toggles: Mine, Replied, Assigned, @Mentioned, Resolved, Unread, Starred, Suggestions
-- [ ] Search bar: case-insensitive, supports regex or substring
+
+**Files:** `app-multiuser/comments-page.spec.ts`
+
+- [x] Toggles include and turn off: Mine, Replied, Resolved, Suggestions; exclude: Mine, Suggestions
+- [ ] Exclude for Replied and Resolved; all states for Assigned, @Mentioned, Unread, Starred
+- [x] Search bar matches a substring of comment or suggestion text, whatever the letter case
+- [ ] Search bar supports regex
 - [ ] Search highlights matching text in comments
-- [ ] Filters combine with AND logic against show mode
+- [x] Filters combine with AND logic against show mode
 
 ### Comment Table
 - [x] Click row to expand thread
@@ -179,26 +190,36 @@ suggestion threads can be covered there.
 - [ ] Deleting a reply on a suggestion: the reply count drops, and a later new reply still shows as unread
 
 ### Suggestions Display
-- [ ] Suggestions appear in same table as comments
+
+**Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`
+
+- [x] Suggestions appear in same table as comments
 - [ ] Orphaned suggestions (original content deleted) show "Original content deleted" warning (using state from the extension)
 - [ ] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
 - [ ] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
 - [ ] Filter badges and show-mode buttons show count chips after their labels (badge count = current show mode only, ignoring other filters); tooltips add the filtered and per-mode counts when they differ
 - [ ] "Deleted" filter appears (between Resolved and Unread) only when at least one thread is orphaned; include/exclude filters on that state
 - [ ] When extension confirms comment is NOT orphaned but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
-- [ ] Show proposed insertion, deletion, or edit text
-- [ ] Suggestions show Google's summary text: add/delete/replace as old → new text, non-text suggestions as the summary itself (e.g. "Format: bold, font"); long text truncated with "…"
+- [x] Show proposed insertion, deletion, or edit text
+- [x] Suggestions show Google's summary text: a deletion as the deleted text, a replacement as old → new text, a formatting suggestion as the summary itself ("Format: bold")
+- [ ] Long suggestion text is truncated with "…"
 - [ ] An overlapping suggestion (text inserted, then partly deleted within the same suggestion) shows as Google describes it, not as an edit
 - [ ] Suggestions in headers, footers and footnotes appear in the table, with threads, and can be replied to / accepted / rejected
 - [ ] Expanded suggestion renders like a comment: author+date, content (green if mine)
 - [ ] Unknown author shows "Unknown author" in expanded view
 - [ ] User's own name shown (not "Unknown author") for own suggestions when userName available
 - [ ] A suggestion whose thread hasn't loaded shows "Suggestion thread not loaded yet. Click Refresh to load it."
-- [ ] Search filter matches suggestion text and descriptions
+- [x] Search filter matches suggestion text
+- [ ] Search filter matches the description of a non-text suggestion
 - [ ] Can archive, mute, star, filter like comments
 
 ### Bulk Actions
-- [ ] Expand/Collapse all threads
+
+**Files:** `app-multiuser/comments-page.spec.ts`
+
+- [x] "Mark all read" marks every visible thread read, after which "Expand unread" is disabled
+- [x] "Archive all" in Inbox mode empties the Inbox
+- [x] Expand/Collapse all threads
 - [ ] "Expand unread" toolbar button opens only the unread threads, and is disabled when everything visible is read
 - [ ] Archive/unarchive all read
 - [ ] Mark all read/unread
@@ -651,10 +672,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Comment Navigation (Docreview → Google Docs)
 
-**Files:** `extension-google/doc-tab.spec.ts`
+**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/selection.spec.ts`
 
 - [x] Clicking "Open" on comment selects it in the already-open Google Docs tab without a page reload or a new tab
-- [ ] Opens resolved comments pane if needed
+- [x] Opens resolved comments pane if needed
 - [ ] Closes resolved comments pane if not needed
 - [ ] First click opens new tab; subsequent clicks reuse same tab
 - [ ] Falls back to page reload if navigation script fails
@@ -667,8 +688,11 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Navigation works on view-only doc (no hang from loadAllComments)
 
 ### Comment Selection Sync (bidirectional)
-- [ ] Selecting comment in Google Docs highlights it in Docreview
-- [ ] Selecting comment in Docreview selects it in Google Docs (without focusing tab)
+
+**Files:** `extension-google/selection.spec.ts`
+
+- [x] Selecting comment in Google Docs highlights it in Docreview
+- [x] Selecting comment in Docreview selects it in Google Docs (without focusing tab)
 
 ### URL Resolution
 - [ ] Resolves shortened URLs (go/doc-name style) via background tab

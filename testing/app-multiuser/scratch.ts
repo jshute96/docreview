@@ -1,5 +1,6 @@
 /**
- * Shared setup and cleanup for write tests on the `scratch` fixture doc.
+ * Shared setup and cleanup for write tests on the `scratch` fixture doc. Used
+ * by this suite and by the extension suite.
  */
 
 import { DocStatus } from '@prisma/client';
@@ -7,7 +8,13 @@ import { getFixtureDoc } from '../shared/fixtures-file';
 import { getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, replyReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
-import type { TestUser } from './fixtures';
+import type { OAuth2Client } from 'google-auth-library';
+import type { AppUser } from '../shared/docreview-app';
+
+/** A user who can change the doc through the Google APIs. */
+type DocUser = { google: OAuth2Client };
+/** The doc's owner, who can also change their docreview record of it. */
+type OwnerUser = DocUser & AppUser;
 
 /** The first two words of the scratch doc ("Scratch document"), which its text always starts with. */
 const COMMENT_ANCHOR = { startIndex: 1, endIndex: 17 };
@@ -24,7 +31,7 @@ export function scratchDocId(): string {
  * next to it, and then reports no new suggestion. `tidyScratchDoc` keeps the
  * doc free of open suggestions between tests so that doesn't happen.
  */
-export async function suggestWord(user: TestUser, word: string): Promise<string> {
+export async function suggestWord(user: DocUser, word: string): Promise<string> {
   const googleDocId = scratchDocId();
   const { text, base } = docText(await getDoc(user.google, googleDocId));
   // The body ends with a newline that can't be written past, so insert before it.
@@ -33,7 +40,7 @@ export async function suggestWord(user: TestUser, word: string): Promise<string>
 }
 
 /** As `user`, add a comment anchored to the start of the scratch doc. Returns the comment ID. */
-export async function addComment(user: TestUser, text: string): Promise<string> {
+export async function addComment(user: DocUser, text: string): Promise<string> {
   return createdCommentIds(await batchUpdate(user.google, scratchDocId(), [insertCommentReq(COMMENT_ANCHOR, text)]))[0];
 }
 
@@ -43,7 +50,7 @@ export async function addComment(user: TestUser, text: string): Promise<string> 
  * open or the doc archived, and a test that fails part way can too. Call from
  * `afterEach` with the owner, who can close any thread.
  */
-export async function tidyScratchDoc(owner: TestUser): Promise<void> {
+export async function tidyScratchDoc(owner: OwnerUser): Promise<void> {
   const googleDocId = scratchDocId();
   const doc = await getDoc(owner.google, googleDocId);
   const requests = [
@@ -56,7 +63,7 @@ export async function tidyScratchDoc(owner: TestUser): Promise<void> {
 }
 
 /** Put the scratch doc back in the owner's Inbox, if they track it and it isn't there. */
-export async function returnToInbox(owner: TestUser): Promise<void> {
+export async function returnToInbox(owner: OwnerUser): Promise<void> {
   const googleDocId = scratchDocId();
   const tracked = await getTestDb().doc.findUnique({
     where: { userId_googleDocId: { userId: owner.userId, googleDocId } },

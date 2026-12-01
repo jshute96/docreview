@@ -177,8 +177,9 @@ testing/
   extension-google/
     README.md                      — how the tests attach to a signed-in browser
     playwright.config.ts           — Next.js in online mode; launches no browser
-    fixtures.ts                    — attach over CDP, reload and configure the extension
+    fixtures.ts                    — attach over CDP, configure the extension
     doc-tab.spec.ts                — badge, extension detection, thread info, comment navigation
+    selection.spec.ts              — selection sync both ways, navigation to a resolved comment
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -189,6 +190,9 @@ testing/
     read-state.spec.ts             — read state, archived doc returning to Inbox
     mentions.spec.ts               — @-mentions and muted threads
     access.spec.ts                 — reviewer loses and regains access
+    comments-page.spec.ts          — show modes, filters, search, bulk actions
+    doc-list.spec.ts               — doc list row: title, counts, archive
+    suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
     scratch.ts                     — setup and cleanup for the scratch doc
   gmail_notifications/
     README.md                      — notification testing guide

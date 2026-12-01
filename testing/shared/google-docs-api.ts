@@ -170,6 +170,10 @@ export const insertTextReq = (index: number, text: string) =>
 export const deleteRangeReq = (range: DocRange) =>
   ({ deleteContentRange: { range } });
 
+/** Make a range bold. In a suggest-mode batch this is a formatting suggestion. */
+export const boldReq = (range: DocRange) =>
+  ({ updateTextStyle: { range, textStyle: { bold: true }, fields: 'bold' } });
+
 export const insertCommentReq = (range: DocRange, content: string) =>
   ({ insertComment: { range, content } });
 
@@ -197,6 +201,15 @@ export function createdSuggestionIds(res: BatchUpdateResponse): string[] {
     if (ids.length !== 1) throw new Error(`expected one new suggestion per request, got ${ids.length}`);
     return ids[0];
   });
+}
+
+/**
+ * Every suggestion ID a suggest-mode batch created, without duplicates. Use
+ * this when the requests in a batch may fold into one suggestion, as a deletion
+ * and an insertion at the same place do.
+ */
+export function allCreatedSuggestionIds(res: BatchUpdateResponse): string[] {
+  return [...new Set((res.suggestionResponses ?? []).flatMap((r) => r.createdSuggestionIds ?? []))];
 }
 
 /** The comment thread IDs a batch of `insertComment` requests created, in request order. */
