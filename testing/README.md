@@ -201,7 +201,7 @@ testing/
     doc-tab.spec.ts                — badge, extension detection, thread info, comment navigation
     scratch-doc.spec.ts            — Deleted badge, auto-sync from the Docs sidebar
     selection.spec.ts              — selection sync both ways, navigation to a resolved comment
-    tabs.spec.ts                   — navigation to a comment in a doc's second tab
+    tabs.spec.ts                   — tab names, navigation and selection on docs with more than one tab
     two-users.spec.ts              — both test users signed in, each in their own browser
     page-helper.spec.ts            — the helper that reads comments out of the Docs page
     tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one

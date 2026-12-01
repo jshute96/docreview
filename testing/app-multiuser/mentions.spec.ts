@@ -116,7 +116,7 @@ test.describe('@-mentions', () => {
     await expect(threadRow(reviewer.page, word).getByTitle(MENTIONED_BADGE)).toHaveCount(1);
   });
 
-  test('a mention in a reply on a resolved thread returns the thread to the Inbox', async ({ owner, reviewer }) => {
+  test('a reply with a mention on a resolved thread reopens it and brings it to the Inbox', async ({ owner, reviewer }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('late');
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
@@ -129,10 +129,11 @@ test.describe('@-mentions', () => {
     await refreshCommentsUntil(reviewer.page, async () => (await thread())?.resolved === true);
     expect(await thread()).toMatchObject({ resolved: true, status: CommentStatus.ARCHIVED, mentionedMe: false });
 
-    // A later reply mentions the reviewer. The thread stays resolved, and comes to the Inbox.
+    // A later reply mentions the reviewer. Google reopens a resolved thread when
+    // a reply is added through the API, so the thread arrives open, in the Inbox.
     await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, `+${reviewer.email} see this ${word}`)]);
     await refreshCommentsUntil(reviewer.page, async () => (await thread())?.mentionedMe === true);
-    expect(await thread()).toMatchObject({ mentionedMe: true, status: CommentStatus.INBOX });
+    expect(await thread()).toMatchObject({ resolved: false, mentionedMe: true, status: CommentStatus.INBOX });
     await expect(threadRow(reviewer.page, `Owner comment ${word}`).getByTitle(MENTIONED_BADGE)).toHaveCount(1);
   });
 });

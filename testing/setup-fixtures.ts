@@ -278,7 +278,7 @@ async function createRichDoc(auths: Auths, emails: Emails): Promise<FixtureDoc> 
   const afterCell = rangeInDoc(written, 'extra words');
   const afterChild = rangeInDoc(written, 'more words');
   const [tableSuggestion, childSuggestion] = createdSuggestionIds(await batchUpdate(reviewer, docId, [
-    // The later place first: both are in one batch, and an insertion moves what follows it in the same tab.
+    // The two places are in different tabs, so the order of the requests doesn't matter.
     insertTextReq(afterChild.endIndex, ' in the child tab', afterChild.tabId),
     insertTextReq(afterCell.endIndex, ' in a cell'),
   ], { suggest: true })).reverse();

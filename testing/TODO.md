@@ -489,7 +489,8 @@ suggestion threads can be covered there.
 - [x] Author docs: all new comments go to Inbox
 - [x] Reviewer docs: only threads you participated in go to Inbox
 - [x] An @mention on a thread I'm not otherwise part of goes to Inbox
-- [x] @mentions always go to Inbox (highest priority), including on a resolved thread
+- [x] A reply with an @mention on a resolved, archived thread reopens it and brings it to the Inbox
+- [ ] @mentions go to Inbox on a thread that stays resolved (a reply through the API reopens the thread, so this needs a reply made in the Docs editor)
 - [x] Muted comments stay muted unless new @mention
 
 ### Comment Updates
@@ -547,7 +548,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] A muted thread with a deleted reply stays muted through a refresh
 - [x] Deleting the whole thread (first comment) removes the row, and refresh doesn't resurrect it — deleted threads come back from Drive now that deleted entries are requested
 - [x] Per-message read-point controls land on the right message in a thread containing a deleted reply (the position drawn maps back to the right slot)
-- [x] A thread with deleted replies that was read stays fully read on the next refresh
+- [ ] "Mark all read" then a refresh leaves a tombstoned thread fully read, with nothing re-marked unread
 - [ ] Folding counts only the messages actually drawn: a read run containing a tombstone doesn't hide the wrong messages
 - [x] Comment search doesn't match a thread on a deleted reply: Drive strips the placeholder's author and content, and neither reaches the search text
 

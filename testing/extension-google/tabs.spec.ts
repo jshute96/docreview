@@ -1,15 +1,49 @@
 /**
- * The extension on a doc with two tabs: the static `tabs` fixture doc.
+ * The extension on docs with more than one tab: the static `tabs` fixture doc
+ * (two tabs) and the `rich` fixture doc (a table and a child tab).
  * Read-only: nothing is written to Google.
  */
 
-import { getFixtureDoc } from '../shared/fixtures-file';
+import type { Page } from '@playwright/test';
+import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
 import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
 import {
   test, expect, openGoogleDoc, ensureCommentsOpen, activeCommentId, recordConsole, waitForDocScrape,
 } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
+
+/**
+ * Open a fixture doc and check that the extension's page helper lists each of
+ * its threads, with the name of the doc tab the thread is in.
+ */
+async function expectThreadInfoWithTabs(docsPage: Page, name: FixtureName): Promise<void> {
+  const fixture = getFixtureDoc(name);
+  await openGoogleDoc(docsPage, fixture.docId);
+  await waitForDocScrape(docsPage);
+  type Info = { id: string; tabName?: string };
+  const read = () => docsPage.evaluate(async () => {
+    const helper = (window as unknown as { __docreviewDisco: {
+      loadAllComments(): Promise<void>;
+      getCommentsAndSuggestions(): { comments: Info[]; suggestions: Info[]; missingIdCount: number };
+    } }).__docreviewDisco;
+    await helper.loadAllComments();
+    return helper.getCommentsAndSuggestions();
+  });
+  // The threads of a doc tab that isn't shown can take a moment to be listed.
+  const wanted = Object.values(fixture.threads).map((t) => t.discoId).sort();
+  await expect.poll(async () => {
+    const { comments, suggestions } = await read();
+    const listed = new Set([...comments, ...suggestions].map((item) => item.id));
+    return wanted.filter((id) => listed.has(id));
+  }, { message: 'each fixture thread is listed', timeout: 30_000 }).toEqual(wanted);
+  const scrape = await read();
+  expect(scrape.missingIdCount).toBe(0);
+  const byId = new Map([...scrape.comments, ...scrape.suggestions].map((item) => [item.id, item.tabName]));
+  for (const [thread, info] of Object.entries(fixture.threads)) {
+    expect.soft(byId.get(info.discoId), `${thread}: tab name`).toBe(info.tab);
+  }
+}
 
 test.describe('Extension on a doc with two tabs', () => {
   test('Open on a comment in the second tab switches to that tab and selects it, without a reload', async ({ appPage, docsPage, owner, session }) => {
@@ -44,32 +78,7 @@ test.describe('Extension on a doc with two tabs', () => {
   });
 
   test('thread info names the doc tab of each thread', async ({ docsPage }) => {
-    const fixture = getFixtureDoc('tabs');
-    await openGoogleDoc(docsPage, fixture.docId);
-    await waitForDocScrape(docsPage);
-    type Info = { id: string; tabName?: string };
-    const read = () => docsPage.evaluate(async () => {
-      const helper = (window as unknown as { __docreviewDisco: {
-        loadAllComments(): Promise<void>;
-        getCommentsAndSuggestions(): { comments: Info[]; suggestions: Info[]; missingIdCount: number };
-      } }).__docreviewDisco;
-      await helper.loadAllComments();
-      return helper.getCommentsAndSuggestions();
-    });
-    // The threads of the doc tab that isn't shown can take a moment to be listed.
-    const wanted = Object.values(fixture.threads).map((t) => t.discoId).sort();
-    await expect.poll(async () => {
-      const { comments, suggestions } = await read();
-      const listed = new Set([...comments, ...suggestions].map((item) => item.id));
-      return wanted.filter((id) => listed.has(id));
-    }, { message: 'each fixture thread is listed', timeout: 30_000 }).toEqual(wanted);
-    const scrape = await read();
-    expect(scrape.missingIdCount).toBe(0);
-    const byId = new Map([...scrape.comments, ...scrape.suggestions].map((item) => [item.id, item.tabName]));
-    for (const [name, thread] of Object.entries(fixture.threads)) {
-      expect(byId.has(thread.discoId), `${name} is listed`).toBe(true);
-      expect(byId.get(thread.discoId), `${name}: tab name`).toBe(thread.tab);
-    }
+    await expectThreadInfoWithTabs(docsPage, 'tabs');
   });
 
   test('selecting a comment in the second tab of the doc highlights its row in docreview', async ({ appPage, docsPage, owner }) => {
@@ -119,30 +128,7 @@ test.describe('Extension on a doc with two tabs', () => {
 
 test.describe('Extension on a doc with a table and a child tab', () => {
   test('thread info lists the threads in the table and in the child tab, with their tab', async ({ docsPage }) => {
-    const fixture = getFixtureDoc('rich');
-    await openGoogleDoc(docsPage, fixture.docId);
-    await waitForDocScrape(docsPage);
-    type Info = { id: string; tabName?: string };
-    const read = () => docsPage.evaluate(async () => {
-      const helper = (window as unknown as { __docreviewDisco: {
-        loadAllComments(): Promise<void>;
-        getCommentsAndSuggestions(): { comments: Info[]; suggestions: Info[]; missingIdCount: number };
-      } }).__docreviewDisco;
-      await helper.loadAllComments();
-      return helper.getCommentsAndSuggestions();
-    });
-    const wanted = Object.values(fixture.threads).map((t) => t.discoId).sort();
-    await expect.poll(async () => {
-      const { comments, suggestions } = await read();
-      const listed = new Set([...comments, ...suggestions].map((item) => item.id));
-      return wanted.filter((id) => listed.has(id));
-    }, { message: 'each fixture thread is listed', timeout: 30_000 }).toEqual(wanted);
-    const scrape = await read();
-    expect(scrape.missingIdCount).toBe(0);
-    const byId = new Map([...scrape.comments, ...scrape.suggestions].map((item) => [item.id, item.tabName]));
-    for (const [name, thread] of Object.entries(fixture.threads)) {
-      expect.soft(byId.get(thread.discoId), `${name}: tab name`).toBe(thread.tab);
-    }
+    await expectThreadInfoWithTabs(docsPage, 'rich');
   });
 
   test('Open on a comment in the child tab switches to that tab and selects it', async ({ appPage, docsPage, owner }) => {

@@ -1,5 +1,5 @@
 /**
- * A known docreview state for the six fixture files in one user's doc list,
+ * A known docreview state for six of the fixture files in one user's doc list,
  * for tests of the doc list page and its dialogs. Nothing here writes to
  * Google: the state is set and cleared through the docreview API.
  *

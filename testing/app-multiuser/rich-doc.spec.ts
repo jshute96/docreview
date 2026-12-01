@@ -52,8 +52,10 @@ test.describe('Fixture doc with a table and a child tab', () => {
 
   // Known failure, found while writing these tests. Docreview's Docs API request
   // names the fields it wants, and the list has no `childTabs` (see `tabsFields`
-  // in src/lib/google-drive.ts). The code that walks child tabs therefore never
-  // gets one, and for a doc with one top-level tab and a child tab:
+  // and `tabsFieldsNoSuggestions` in src/lib/google-drive.ts). The unit test for
+  // this case passes because its mock ignores the field list. The code that
+  // walks child tabs therefore never gets one, and for a doc with one top-level
+  // tab and a child tab:
   // - the doc text has no text from the child tab,
   // - a comment in the child tab shows "This text no longer exists in the document",
   // - no suggestion is labeled with its tab, because the doc counts as having one tab.

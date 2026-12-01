@@ -93,12 +93,14 @@ test.describe('Comment round trips', () => {
     expect(after!.readMessageCount).toBeLessThan(2);
   });
 
-  // Known failure, found while writing these tests: fails often. A write
-  // through the API counts as a view of the doc in Drive, so docreview notes the
-  // time of the last view before a reply and sets it back afterwards. Its log
-  // shows that the value read back differed from the one it set in 65 of the
-  // 146 writes of one day ("[ViewedPin] Restored viewedByMeTime to X, verified
-  // Y"). Remove `fixme` when the restore holds.
+  // Known failure, found while writing these tests: fails often. Docreview
+  // notes the time the doc was last viewed before a reply and sets it back
+  // afterwards, so that the write doesn't mark the doc as viewed in Drive. Its
+  // log for one day ("[ViewedPin] ...") shows, for about 65 of 146 writes: the
+  // time unchanged right after the write, and then, when read back after the
+  // restore, moved to about the time of the write. So Drive seems to apply the
+  // view a moment after docreview has already read and restored the time.
+  // Remove `fixme` when the time is the same after a reply as before it.
   test.fixme('a reply from docreview leaves the time the doc was last viewed in Drive unchanged', async ({ owner, reviewer }) => {
     const { docId: googleDocId } = getFixtureDoc('scratch');
     const word = uniqueWord('seen');
@@ -112,7 +114,7 @@ test.describe('Comment round trips', () => {
     await row.locator('textarea[placeholder="Reply..."]').fill(`Reviewer reply ${word}`);
     await row.getByTitle('Reply to this comment').click();
     await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount, { timeout: 30_000 }).toBe(1);
-    // Read before this test reads the doc as the reviewer, which would count as a view itself.
+    // The test reads the view time here, before any Docs API read as the reviewer, because such a read may count as a view.
     expect(await viewedByMeTime(reviewer.google, googleDocId)).toBe(viewedBefore);
   });
 });

@@ -253,21 +253,19 @@ test.describe('Deleted replies', () => {
     expect(await state()).toEqual({ live: 2, slots: 3, read: 1 });
     await expect(uiRow.getByTitle('Messages below this line are unread')).toHaveText('2 unread');
 
-    // An unread reply is deleted. What was read stays read, and one message is unread.
+    // The read-point button on the second message drawn, which sits after the
+    // deleted reply, reads through that message and no further.
+    await readPoint('Mark read through', 2, 3).hover();
+    await readPoint('Mark read through', 2, 3).click();
+    await expect.poll(state).toEqual({ live: 2, slots: 3, read: 2 });
+    await expect(uiRow.getByTitle('Messages below this line are unread')).toHaveText('1 unread');
+
+    // The unread reply is deleted. What was read stays read, and nothing is unread.
     await deleteReply(reviewer, commentId, third);
     await syncTo(3, 1);
-    expect(await state()).toEqual({ live: 1, slots: 3, read: 1 });
+    expect(await state()).toEqual({ live: 1, slots: 3, read: 2 });
     await expect(uiRow.locator('.ml-8')).toHaveCount(1);
     await expect(uiRow.locator('.ml-8')).toContainText(`Second reply ${word}`);
-
-    // The read-point button on the one reply that is left reads the thread.
-    // It is message 2 of 2 on the page, whatever its place among the deleted ones.
-    await readPoint('Mark read through', 2, 2).hover();
-    await readPoint('Mark read through', 2, 2).click();
-    await expect.poll(state).toEqual({ live: 1, slots: 3, read: 2 });
-    // Another refresh leaves it fully read.
-    await refreshComments(page);
-    expect(await state()).toEqual({ live: 1, slots: 3, read: 2 });
   });
 
   test('a deletion that comes with real activity does not hide it: a new reply, a mention and a resolve still count', async ({ owner, reviewer }) => {
@@ -282,11 +280,10 @@ test.describe('Deleted replies', () => {
     });
     const readAndArchive = async () => {
       const uiRow = threadRow(page, `Owner comment ${word}`);
-      const read = uiRow.getByTitle('Mark as read', { exact: true });
-      if (await read.count() > 0) await read.click();
+      // Each time this runs, the thread is unread and in the Inbox.
+      await uiRow.getByTitle('Mark as read', { exact: true }).click();
       await expect.poll(async () => { const r = await row(); return r ? r.readMessageCount - r.replyCount : undefined; }).toBe(1);
-      const hide = uiRow.getByTitle('Hide this comment', { exact: true });
-      if (await hide.count() > 0) await hide.click();
+      await uiRow.getByTitle('Hide this comment', { exact: true }).click();
       await expect.poll(async () => (await row())?.status).toBe(CommentStatus.ARCHIVED);
       await archiveDoc(owner, ownerDocId);
     };
@@ -297,7 +294,9 @@ test.describe('Deleted replies', () => {
     await syncTo(1, 1);
     await readAndArchive();
 
-    // One reply deleted and a new one posted before the next sync: the new reply counts.
+    // One reply deleted and a new one posted before the next sync: the new
+    // reply counts. The read count is the telling check: the new reply is
+    // unread although the thread has as many live replies as before.
     await deleteReply(reviewer, commentId, first);
     await addReply(reviewer, commentId, `Second reply ${word}`);
     await syncTo(2, 1);
@@ -305,7 +304,11 @@ test.describe('Deleted replies', () => {
     expect(await docStatus(ownerDocId)).toBe(DocStatus.INBOX);
     await readAndArchive();
 
-    // A reply posted and deleted, then a reply that mentions the owner: the mention is picked up.
+    // A reply posted and deleted, then a reply that mentions the owner: the
+    // mention is picked up. The thread is muted first, because only a mention
+    // in a new reply brings a muted thread back.
+    await threadRow(page, `Owner comment ${word}`).getByTitle('Permanently hide this comment').click();
+    await expect.poll(async () => (await row())?.status).toBe(CommentStatus.MUTED);
     const blip = await addReply(reviewer, commentId, `Short-lived reply ${word}`);
     await deleteReply(reviewer, commentId, blip);
     await addReply(reviewer, commentId, `+${owner.email} please check ${word}`);
@@ -319,7 +322,10 @@ test.describe('Deleted replies', () => {
     await deleteReply(reviewer, commentId, another);
     await batchUpdate(reviewer.google, googleDocId, [replyReq({ commentId }, undefined, 'RESOLVE')]);
     await refreshCommentsUntil(page, async () => (await row())?.resolved === true);
-    expect(await row()).toMatchObject({ resolved: true, status: CommentStatus.INBOX });
+    // The resolving post is the one unread message.
+    const resolvedRow = await row();
+    expect(resolvedRow).toMatchObject({ status: CommentStatus.INBOX, replyCount: 3 });
+    expect(resolvedRow!.replyCount + 1 - resolvedRow!.readMessageCount).toBe(1);
     expect(await docStatus(ownerDocId)).toBe(DocStatus.INBOX);
   });
 });

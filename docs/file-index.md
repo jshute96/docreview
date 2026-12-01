@@ -332,7 +332,7 @@ Shadcn/ui components:
 | `extension-google/badge.spec.ts` | Clicking the titlebar badge opens the comments page for a tracked doc, Sheet or Slides file and the Add page for an untracked doc |
 | `extension-google/doc-tab.spec.ts` | Extension with a Google Doc open: titlebar badge, detection by docreview, thread info, comment navigation |
 | `extension-google/scratch-doc.spec.ts` | Extension on the scratch doc: the Deleted badge for a comment whose text was removed, and activity in the Docs sidebar reaching docreview |
-| `extension-google/tabs.spec.ts` | Comment navigation into the second tab of the two-tab fixture doc |
+| `extension-google/tabs.spec.ts` | The extension on the two-tab fixture doc and on the doc with a table and a child tab: thread info with tab names, navigation into another tab, selection sync |
 | `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, and a resolve in the Docs sidebar reaching each user's docreview |
 | `extension-google/page-helper.spec.ts` | The extension's page helper in a Docs tab: listing threads, lookups by ID, loading all comments, and a view-only doc |
 | `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, and a new one after it is closed |
