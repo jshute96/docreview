@@ -915,12 +915,17 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Slides type icon displays correctly in doc list
 
 ### Chrome Extension (Sheets & Slides)
+
+**Files:** `extension-google/sheets-slides.spec.ts`, `extension-google/badge.spec.ts`
+
+- [x] With a Sheet or a Slides file open, the comments page gets a complete thread-info result from the extension
+- [ ] Resolve, edit and delete in a Sheet's or a Slides file's comment list reach docreview
 - [x] Titlebar badge appears on Google Sheets and links to Docreview
 - [x] Titlebar badge appears on Google Slides and links to Docreview
-- [ ] Comment activity auto-sync works on Sheets
-- [ ] Comment activity auto-sync works on Slides
-- [ ] Comment click navigation works on Sheets
-- [ ] Comment click navigation works on Slides
+- [x] A reply in a Sheet's comment list reaches docreview without a refresh
+- [x] A reply in a Slides file's comment list reaches docreview without a refresh
+- [x] Open on a thread selects the comment in an open Sheet
+- [x] Open on a thread selects the comment in an open Slides file
 
 ---
 

@@ -338,6 +338,7 @@ Shadcn/ui components:
 | `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, and a new one after it is closed |
 | `extension-google/sidebar-activity.spec.ts` | Replies, edits, deletes and a rejected suggestion made in the Docs sidebar reaching docreview with no refresh |
 | `extension-google/google-pages.spec.ts` | The extension's icons in a Google Drive file list and its link on Google's "You need access" page |
+| `extension-google/sheets-slides.spec.ts` | The extension with a Sheet and a Slides file open: thread info, navigation from Open, and a reply in the comment list reaching docreview |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |

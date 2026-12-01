@@ -206,6 +206,7 @@ testing/
     page-helper.spec.ts            — the helper that reads comments out of the Docs page
     tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one
     sidebar-activity.spec.ts       — replies, edits and deletes in the Docs sidebar reach docreview
+    sheets-slides.spec.ts          — thread info, Open navigation and a reply on a Sheet and a Slides file
     google-pages.spec.ts           — icons in Google Drive, link on the "You need access" page
   app-multiuser/
     README.md                      — how the two-user tests work
