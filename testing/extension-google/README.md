@@ -23,9 +23,9 @@ automation launches. So the tests attach, over the Chrome DevTools Protocol
    Sign in as the first test user (the owner of the fixture docs). The profile
    in `.chrome-test-extension-profile/` keeps the login, so later you only need
    to start the browser. Leave it running while the tests run.
-4. For `two-users.spec.ts` and one test in `page-helper.spec.ts`, start a
-   second extension browser and sign in to Google in it as the second test
-   user (the reviewer), once:
+4. For `two-users.spec.ts` and one test each in `page-helper.spec.ts` and
+   `google-pages.spec.ts`, start a second extension browser and sign in to
+   Google in it as the second test user (the reviewer), once:
 
    ```bash
    testing/open-browser-with-extension.sh --user 2 https://docs.google.com
@@ -66,17 +66,26 @@ options page did not load, look at
 Closing the browser and starting it again with the launch script brings it
 back, and keeps the Google login.
 
+`google-pages.spec.ts` removes the reviewer's share of the scratch doc and puts
+it back, before and after its test. If a run is killed in between, run that
+spec or `../app-multiuser/access.spec.ts` again to restore the share.
+
 ## Known failures
 
-Two tests in `scratch-doc.spec.ts` are marked `test.fixme`. Each describes
-behavior that should work and doesn't, with the details in a comment above it:
+Two tests in `scratch-doc.spec.ts` and two in `sidebar-activity.spec.ts` are
+marked `test.fixme`. Each describes behavior that should work and doesn't, with
+the details in a comment above it:
 
 - While a doc has exactly one open comment or suggestion with its text, the
   extension finds no IDs for any of the doc's comments, so docreview gets no
   thread state from it.
 - After a suggestion is accepted in the Docs sidebar, the sync the extension
   triggers usually (about three runs in four) leaves the suggestion unresolved
-  in docreview until the next refresh.
+  in docreview until the next refresh. A rejected suggestion fails the same
+  way.
+- With more than one open thread on the doc, a reply posted in the Docs sidebar
+  is sometimes not picked up (about one run in three): docreview syncs that
+  one comment before Drive returns the new reply, and nothing syncs again.
 
 ## What the fixtures do
 

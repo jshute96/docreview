@@ -451,19 +451,21 @@ suggestion threads can be covered there.
 
 ### Smart Unarchive
 
-**Files:** `app-multiuser/read-state.spec.ts`
+**Files:** `app-multiuser/read-state.spec.ts`, `app-multiuser/smart-unarchive.spec.ts`
 
 - [x] Archived doc returns to Inbox on a new comment from someone else, and stays archived on my own new comment
-- [ ] Archived doc returns to Inbox on: new inbox comment, new @mention, reshare via Gmail
+- [x] Archived doc returns to Inbox on a new @mention
+- [ ] Archived doc returns to Inbox on a reshare via Gmail
 - [ ] Extension-triggered comment sync unarchives doc when comment moves to Inbox
 - [ ] Extension-triggered suggestion sync unarchives doc when suggestion moves to Inbox
 - [ ] Gmail suggestion merge unarchives doc when suggestion is promoted/inserted as Inbox
-- [ ] Does NOT unarchive on: muted comments (unless @mentioned), my own activity (thread already read)
-- [ ] Archiving a doc that has an Inbox thread someone else resolved sticks: repeated refreshes leave it archived, because the resolve unarchives only on the sync that first sees it (same for a suggestion someone else accepted)
+- [x] Does NOT unarchive on: muted comments (unless @mentioned), my own activity (thread already read)
+- [x] Archiving a doc that has an Inbox thread someone else resolved sticks: repeated refreshes leave it archived, because the resolve unarchives only on the sync that first sees it (same for a suggestion someone else accepted)
 - [ ] Opening a thread on an archived doc at the moment someone else's resolve lands unarchives the doc: the single-thread refresh acts on the signal rather than consuming it silently
-- [ ] Does NOT unarchive on suggestions where I was the last actor (e.g., I typed my own suggestion, I accepted/rejected it myself)
-- [ ] Unarchives when existing INBOX suggestion gets a new non-self reply (suggestion rule 2)
-- [ ] Unarchives when my INBOX suggestion is accepted/rejected by someone else (suggestion rule 3)
+- [x] Does NOT unarchive on suggestions where I was the last actor (I made my own suggestion, I withdrew it myself)
+- [x] Unarchives when existing INBOX suggestion gets a new non-self reply (suggestion rule 2)
+- [x] Unarchives when my INBOX suggestion is accepted by someone else (suggestion rule 3)
+- [ ] The same when it is rejected by someone else
 - [ ] Recency cutoff prevents stale docs from surfacing
 
 ---
@@ -518,23 +520,23 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Deleting a reply *above* the read point leaves the already-read part read
 - [x] Deleting the only unread reply leaves the thread fully read (0 unread), instead of bumping the message before it back to unread
 - [x] Deleting an already-read reply leaves the surviving messages read
-- [ ] Deleting an already-read reply doesn't resurface an archived thread
-- [ ] Deleting a reply on an archived doc doesn't move the comment to Inbox or unarchive the doc (even as doc author, where all activity is otherwise relevant)
-- [ ] A reply posted and deleted between two syncs (arrives as an already-dead slot) doesn't move the comment to Inbox or unarchive the doc
+- [x] Deleting an already-read reply doesn't resurface an archived thread
+- [x] Deleting a reply on an archived doc doesn't move the comment to Inbox or unarchive the doc (even as doc author, where all activity is otherwise relevant)
+- [x] A reply posted and deleted between two syncs (arrives as an already-dead slot) doesn't move the comment to Inbox or unarchive the doc
 - [ ] A deletion arriving in the same sync as a live new reply still moves the comment to Inbox and unarchives the doc
-- [ ] An edited reply still moves the comment to Inbox, unarchives the doc, and shows as unread
+- [x] An edited reply still moves the comment to Inbox, unarchives the doc, and shows as unread
 - [ ] Someone else resolving a thread in the same window as a deleted reply still moves the doc to Inbox with the last live message unread
 - [ ] Re-opening a resolved thread in the same window as a deleted reply still moves the comment to Inbox
 - [x] A reply posted and deleted, and another posted, between two syncs: the lasting reply is still detected, thread to Inbox, one message unread
 - [ ] The same on an archived doc unarchives the doc
 - [ ] An @mention in a reply posted after an earlier reply was deleted is still picked up (the "new replies" window isn't shifted by the deletion)
 - [x] A reply that arrives already deleted (posted and deleted between syncs) does NOT move my own archived thread to Inbox as if a stranger replied
-- [ ] A muted thread with a deleted reply stays muted through a refresh
-- [ ] Deleting the whole thread (first comment) removes the row, and refresh doesn't resurrect it — deleted threads come back from Drive now that deleted entries are requested
+- [x] A muted thread with a deleted reply stays muted through a refresh
+- [x] Deleting the whole thread (first comment) removes the row, and refresh doesn't resurrect it — deleted threads come back from Drive now that deleted entries are requested
 - [ ] Per-message read-point controls land on the right message in a thread containing a deleted reply (the position drawn maps back to the right slot)
 - [ ] "Mark all read" then a refresh leaves a tombstoned thread fully read, with nothing re-marked unread
 - [ ] Folding counts only the messages actually drawn: a read run containing a tombstone doesn't hide the wrong messages
-- [ ] Comment search doesn't match a thread on a deleted reply: Drive strips the placeholder's author and content, and neither reaches the search text
+- [x] Comment search doesn't match a thread on a deleted reply: Drive strips the placeholder's author and content, and neither reaches the search text
 
 ### Suggestion Updates (Docs API thread sync)
 
@@ -662,11 +664,17 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Click badge opens doc in Docreview (navigates to comments page if tracked, add page if not)
 
 ### Access-Denied Pages
-- [ ] "Add in Docreview" link appears above "Request access" button
-- [ ] Link pre-fills notes with date and access-denied context
+
+**Files:** `extension-google/google-pages.spec.ts`
+
+- [x] "Add in Docreview" link appears above "Request access" button
+- [x] The link carries the doc and a dated note for the Add page
 
 ### Google Drive Icons
-- [ ] Icons link to correct Docreview page
+
+**Files:** `extension-google/google-pages.spec.ts`
+
+- [x] In a Drive file list, a file's icon opens that file in Docreview
 - [ ] Folders excluded
 
 ### Gmail Integration
@@ -721,22 +729,27 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Comment Activity Auto-Sync
 
-**Files:** `extension-google/scratch-doc.spec.ts`, `extension-google/two-users.spec.ts`
+**Files:** `extension-google/scratch-doc.spec.ts`, `extension-google/two-users.spec.ts`, `extension-google/sidebar-activity.spec.ts`
 
 - [x] Resolving a comment in the Docs sidebar updates the open comments page and the database without a manual refresh
 - [x] A commenter resolving the owner's comment in the Docs sidebar updates the commenter's comments page without a refresh, and the owner's on its next refresh
 - [x] With a doc open as a commenter, the comments page gets a complete thread-info result from the extension
 - [ ] Accepting a suggestion in the Docs sidebar does the same (test written, marked `fixme`: the sync right after the accept usually leaves the row unresolved)
-- [ ] Detects: new comment, reply, resolve, accept suggestion, reject suggestion
-- [ ] Detects: edit comment (via "..." > Edit > Save), edit reply
-- [ ] Detects: delete comment thread (via "..." > Delete > confirm), delete reply
-- [ ] Delete fires on confirm dialog button, not the menu item
+- [x] Detects: reply (Reply button and Ctrl+Enter), resolve
+- [ ] Detects: new comment
+- [ ] Detects: reject suggestion (test written, marked `fixme`: same failure as the accept test)
+- [x] Detects: edit comment (via "..." > Edit > Save)
+- [x] Detects: edit reply
+- [x] Detects: delete comment thread (via "..." > Delete > confirm), delete reply
+- [x] Delete fires on the confirm dialog button, not on the menu item (a cancelled dialog sends nothing)
 - [ ] Delete or edit comment text, adding or removing @mentions - thread state updates
-- [ ] Syncs changes back to Docreview without manual refresh
+- [x] Syncs changes back to Docreview without manual refresh
+- [x] Deleted comment: its row is removed from docreview and from the open comments page
 - [ ] Deleted comment: server returns empty threads (no 502 / stack trace)
 - [ ] Debounces rapid actions (1s cooldown, leading + trailing)
 - [ ] Updates all open Docreview tabs via cross-tab broadcast
 - [ ] Server uses hints for optimized sync (single-comment fetch when possible)
+- [ ] A reply in the Docs sidebar is picked up when the extension names the comment and docreview syncs that comment alone (test written, marked `fixme`: about one run in three, the sync reads the comment before Drive returns the reply)
 
 ### Comment Navigation (Docreview → Google Docs)
 

@@ -205,6 +205,8 @@ testing/
     two-users.spec.ts              — both test users signed in, each in their own browser
     page-helper.spec.ts            — the helper that reads comments out of the Docs page
     tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one
+    sidebar-activity.spec.ts       — replies, edits and deletes in the Docs sidebar reach docreview
+    google-pages.spec.ts           — icons in Google Drive, link on the "You need access" page
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -229,6 +231,7 @@ testing/
     refresh-menu.spec.ts           — Refresh selected, Refresh from Drive, Full refresh
     fixture-comments.ts            — cleanup of comments that tests add to fixture files
     synced-attributes.spec.ts      — stored and served fields of a doc and its threads
+    smart-unarchive.spec.ts        — when an archived doc returns to the Inbox
     suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
     thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
     deleted-replies.spec.ts        — read state when replies are deleted

@@ -50,6 +50,7 @@ scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggest
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
 scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
 scripts/run-test.sh testing/app-multiuser/read-point.spec.ts           # unread counts, per-message read point, folds
+scripts/run-test.sh testing/app-multiuser/smart-unarchive.spec.ts      # when an archived doc returns to the Inbox
 scripts/run-test.sh testing/app-multiuser/mentions.spec.ts             # @-mentions
 scripts/run-test.sh testing/app-multiuser/access.spec.ts               # lost access, trash and restore
 scripts/run-test.sh testing/app-multiuser/suggestion-kinds.spec.ts     # deletion, replacement, formatting

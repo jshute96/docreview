@@ -169,6 +169,13 @@ export async function addDriveReply(
   });
 }
 
+/** Change the text of a reply the caller wrote. */
+export async function editDriveReply(
+  auth: OAuth2Client, fileId: string, commentId: string, replyId: string, content: string,
+): Promise<void> {
+  await call(auth, 'PATCH', `${DRIVE}/${fileId}/comments/${commentId}/replies/${replyId}?fields=id`, { content });
+}
+
 /** Read one comment with its replies. */
 export function getDriveComment(auth: OAuth2Client, fileId: string, commentId: string): Promise<DriveComment> {
   return call<DriveComment>(auth, 'GET', `${DRIVE}/${fileId}/comments/${commentId}?fields=${DRIVE_COMMENT_FIELDS}`);

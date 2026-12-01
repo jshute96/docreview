@@ -336,6 +336,8 @@ Shadcn/ui components:
 | `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, and a resolve in the Docs sidebar reaching each user's docreview |
 | `extension-google/page-helper.spec.ts` | The extension's page helper in a Docs tab: listing threads, lookups by ID, loading all comments, and a view-only doc |
 | `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, and a new one after it is closed |
+| `extension-google/sidebar-activity.spec.ts` | Replies, edits, deletes and a rejected suggestion made in the Docs sidebar reaching docreview with no refresh |
+| `extension-google/google-pages.spec.ts` | The extension's icons in a Google Drive file list and its link on Google's "You need access" page |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
@@ -362,6 +364,7 @@ Shadcn/ui components:
 | `app-multiuser/load-dialog.spec.ts` | Load dialog: a Drive scan, the New and All views, and importing a selected file with label, notes and star |
 | `app-multiuser/refresh-menu.spec.ts` | The doc list menu's Refresh selected, Refresh from Drive and Full refresh actions (Full refresh is answered by the test) |
 | `app-multiuser/synced-attributes.spec.ts` | The fields docreview stores and serves for a doc and its comment threads after a sync |
+| `app-multiuser/smart-unarchive.spec.ts` | Which activity returns an archived doc to the Inbox: suggestions, a resolve by someone else, muted threads and mentions |
 | `app-multiuser/fixture-comments.ts` | Deletes the comments a test added to a fixture file, leaving its recorded threads |
 | `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc, with a reply and resolve on a second-tab comment |
 | `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |
