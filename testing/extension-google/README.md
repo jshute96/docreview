@@ -35,6 +35,15 @@ automation launches. So the tests attach, over the Chrome DevTools Protocol
    also be logged in to docreview on the test server. The other specs don't
    need this browser, but a run of the whole suite does.
 
+   In a new profile, turn on Developer mode in `chrome://extensions`. Without
+   it, Chromium soon disables the extension ("unsupported developer
+   extension"), and the tests report that the extension ID is missing.
+
+   To run a second browser alongside, for example from another checkout, set
+   `EXT_CDP_PORT` (default 9231) for both the launch script and the test run.
+   For the second user's browser, launch it with `EXT_CDP_PORT` set to its own
+   port, and give the test run that port as `EXT_CDP_PORT_2` (default 9232).
+
 ## Run
 
 ```bash

@@ -30,10 +30,19 @@ import { gotoComments } from '../shared/docreview-app';
 /**
  * Each test user has a browser of their own, started by
  * open-browser-with-extension.sh, with its own CDP port and launch command.
+ * Set EXT_CDP_PORT to use an owner's browser on another port, such as one
+ * started from a second checkout with the same variable. EXT_CDP_PORT_2 does
+ * the same for the reviewer's browser.
  */
 const BROWSERS: Record<FixtureRole, { port: number; launch: string; who: string }> = {
-  owner: { port: 9231, launch: 'testing/open-browser-with-extension.sh', who: 'the first test user' },
-  reviewer: { port: 9232, launch: 'testing/open-browser-with-extension.sh --user 2', who: 'the second test user' },
+  owner: {
+    port: Number(process.env.EXT_CDP_PORT) || 9231,
+    launch: 'testing/open-browser-with-extension.sh', who: 'the first test user',
+  },
+  reviewer: {
+    port: Number(process.env.EXT_CDP_PORT_2) || 9232,
+    launch: 'testing/open-browser-with-extension.sh --user 2', who: 'the second test user',
+  },
 };
 // Resolved, because Chrome derives the extension's ID from the real path.
 const EXTENSION_DIR = fs.realpathSync(path.join(PROJECT_ROOT, 'src', 'chrome-extension'));

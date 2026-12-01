@@ -226,6 +226,18 @@ For testing, we normally choose when to do these Refreshes manually so we can co
 
 **Consent screens**: During Google login, you may encounter multiple consent/warning screens. Click "Continue" on each one — there can be 2-3 of them.
 
+**Device pixels**: In the extension browser (attached over CDP), screenshots are
+in device pixels. Divide screenshot coordinates by `devicePixelRatio` before
+passing them to `page.mouse`.
+
+**`page.evaluate` from tsx scripts**: tsx compiles named inner functions with a
+`__name` helper that doesn't exist in the page, so the evaluate throws
+`__name is not defined`. Pass the in-page code as a string instead.
+
+**Markdown files in Docs**: The first edit or comment on a Markdown file opens a
+"Markdown doesn't support some formatting" dialog that swallows keystrokes.
+Click its OK before typing.
+
 ## Google Drive reload
 
 Google Drive never reaches `networkidle` — `page.reload({ waitUntil: 'networkidle' })` will time out. Use `domcontentloaded` plus a `waitForTimeout`:
