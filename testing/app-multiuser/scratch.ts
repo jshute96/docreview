@@ -102,15 +102,15 @@ export async function tidyScratchDoc(owner: OwnerUser): Promise<void> {
   await returnToInbox(owner);
 }
 
-/** Put the scratch doc back in the owner's Inbox, if they track it and it isn't there. */
-export async function returnToInbox(owner: OwnerUser): Promise<void> {
+/** Put the scratch doc back in a user's docreview Inbox, if they track it and it isn't there. */
+export async function returnToInbox(user: AppUser): Promise<void> {
   const googleDocId = scratchDocId();
   const tracked = await getTestDb().doc.findUnique({
-    where: { userId_googleDocId: { userId: owner.userId, googleDocId } },
+    where: { userId_googleDocId: { userId: user.userId, googleDocId } },
     select: { docId: true, status: true },
   });
   if (tracked && tracked.status !== DocStatus.INBOX) {
-    const res = await owner.api.patch(`${TEST_BASE_URL}/api/docs/${tracked.docId}`, { data: { status: DocStatus.INBOX } });
-    if (!res.ok()) throw new Error(`Returning the scratch doc to the owner's Inbox failed with status ${res.status()}`);
+    const res = await user.api.patch(`${TEST_BASE_URL}/api/docs/${tracked.docId}`, { data: { status: DocStatus.INBOX } });
+    if (!res.ok()) throw new Error(`Returning the scratch doc to the Inbox of ${user.role ?? 'the test user'} failed with status ${res.status()}`);
   }
 }

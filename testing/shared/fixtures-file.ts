@@ -40,8 +40,9 @@ export interface FixtureDoc {
 /**
  * `threads`: static threads in many states. `viewer`: reviewer can only view.
  * `scratch`: for write tests. `tabs`: static threads in two doc tabs.
+ * `sheet` and `slides`: a Google Sheet and a Slides file with static comments.
  */
-export type FixtureName = 'threads' | 'viewer' | 'scratch' | 'tabs';
+export type FixtureName = 'threads' | 'viewer' | 'scratch' | 'tabs' | 'sheet' | 'slides';
 
 export interface FixturesFile {
   docs: Partial<Record<FixtureName, FixtureDoc>>;

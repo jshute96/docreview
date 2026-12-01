@@ -1,7 +1,7 @@
 #!/usr/bin/env -S npx tsx
 /**
- * Create the fixture Google Docs used by the two-user live tests, and record
- * them in testing/fixtures.json (gitignored).
+ * Create the fixture files (Google Docs, a Sheet and a Slides file) used by the
+ * two-user live tests, and record them in testing/fixtures.json (gitignored).
  *
  * The docs are created once and reused by every test run. This script only
  * creates fixtures that aren't recorded yet, so running it again is a no-op.
@@ -24,18 +24,19 @@ import {
   createDoc, shareDoc, trashDoc, getDoc, batchUpdate, rangeOf,
   insertTextReq, deleteRangeReq, insertCommentReq, replyReq,
   acceptSuggestionReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds, addTabReq, createdTabId,
-  type ApiDocument, type ApiPost,
+  addDriveComment, addDriveReply,
+  type ApiDocument, type ApiPost, type FileKind,
 } from './shared/google-docs-api';
 
 const USAGE = `Usage: npx tsx testing/setup-fixtures.ts [--recreate <name>]...
 
 Creates the fixture docs that aren't recorded in testing/fixtures.json yet.
 
-  --recreate <name>   Trash the recorded doc (threads, viewer, scratch or tabs) and
+  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet or slides) and
                       create it again.
 `;
 
-const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs'];
+const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides'];
 
 type Auths = Record<FixtureRole, OAuth2Client>;
 type Emails = Record<FixtureRole, string>;
@@ -206,6 +207,42 @@ async function createTabsDoc(auths: Auths, emails: Emails): Promise<FixtureDoc> 
   };
 }
 
+// ── "sheet" and "slides": static comments on a Google Sheet and a Slides file ──
+//
+// The files stay empty. Their comments are added through the Drive API, which
+// gives them no anchor in the file.
+
+async function createCommentedFile(auths: Auths, emails: Emails, kind: FileKind, label: string): Promise<FixtureDoc> {
+  const title = `Docreview fixture: ${label}`;
+  const { owner, reviewer } = auths;
+  const docId = await createDoc(owner, title, kind);
+  console.log(`  new file ${docId}`);
+  await shareDoc(owner, docId, emails.reviewer, 'commenter');
+
+  const texts = {
+    open: `Owner comment on the ${label}.`,
+    replied: `Reviewer question about the ${label}.`,
+    resolved: `Finished discussion on the ${label}.`,
+  };
+  const open = await addDriveComment(owner, docId, texts.open);
+  const replied = await addDriveComment(reviewer, docId, texts.replied);
+  await addDriveReply(owner, docId, replied, 'Owner answer.');
+  const resolved = await addDriveComment(owner, docId, texts.resolved);
+  await addDriveReply(reviewer, docId, resolved, 'Done.', { resolve: true });
+
+  const thread = (
+    discoId: string, author: FixtureRole, text: string, status: FixtureThreadStatus, repliedBy: FixtureRole[],
+  ): FixtureThread => ({ kind: 'comment', discoId, author, text, status, replies: repliedBy.length, repliedBy });
+  return {
+    docId, title, reviewerRole: 'commenter',
+    threads: {
+      commentOwnerOpen: thread(open, 'owner', texts.open, 'open', []),
+      commentReviewerReplied: thread(replied, 'reviewer', texts.replied, 'open', ['owner']),
+      commentResolved: thread(resolved, 'owner', texts.resolved, 'resolved', ['reviewer']),
+    },
+  };
+}
+
 // ── Recording thread state from what Google returns ──
 
 function repliedBy(replies: ApiPost[] | undefined): FixtureRole[] {
@@ -243,6 +280,8 @@ const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<Fi
   viewer: createViewerDoc,
   scratch: createScratchDoc,
   tabs: createTabsDoc,
+  sheet: (auths, emails) => createCommentedFile(auths, emails, 'spreadsheet', 'sheet'),
+  slides: (auths, emails) => createCommentedFile(auths, emails, 'presentation', 'slides'),
 };
 
 async function main() {

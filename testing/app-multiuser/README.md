@@ -37,6 +37,7 @@ scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-on
 scripts/run-test.sh testing/app-multiuser/comments-page.spec.ts        # read-only: filters, bulk actions
 scripts/run-test.sh testing/app-multiuser/doc-list.spec.ts             # read-only: doc list row
 scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # read-only: two-tab doc
+scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
 scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
@@ -51,9 +52,9 @@ The suite is run on demand. It is not part of `pnpm test:e2e`.
 
 ## Fixture docs
 
-`testing/setup-fixtures.ts` creates four docs in the owner's Drive and records
+`testing/setup-fixtures.ts` creates six files in the owner's Drive and records
 their IDs and thread states in `testing/fixtures.json` (gitignored). It creates
-only the docs that aren't recorded yet.
+only the files that aren't recorded yet.
 
 | Name | Shared with the reviewer as | Contents |
 |------|-----------------------------|----------|
@@ -61,11 +62,16 @@ only the docs that aren't recorded yet.
 | `viewer` | viewer | One comment and one suggestion, which a viewer can't read |
 | `scratch` | commenter | Nearly empty; write tests add and close their own comments and suggestions here |
 | `tabs` | commenter | Two doc tabs, each with a comment by the owner and a suggestion by the reviewer |
+| `sheet` | commenter | An empty Google Sheet with three comments: open, replied to, resolved |
+| `slides` | commenter | An empty Slides file with the same three comments |
 
 To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
 old doc is moved to the owner's trash. The `scratch` doc gains closed comment
 and suggestion threads on each run of the write tests, so recreate it now and
-then. `app-live/comments.spec.ts` uses the `scratch` doc too.
+then. `app-live/comments.spec.ts` uses the `scratch` doc too. The write tests
+on `sheet` and `slides` delete their comments, but Google keeps a record of
+each deleted comment that every later sync reads, so recreate those two after
+many runs.
 
 Don't edit the fixture docs by hand. The read-only tests compare docreview with
 the states recorded in `fixtures.json`.

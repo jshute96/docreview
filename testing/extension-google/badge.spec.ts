@@ -1,15 +1,15 @@
 /**
  * The docreview badge the extension adds to a Google Doc's titlebar: clicking
- * it opens the doc in docreview. Uses the `tabs` fixture doc. Nothing is
- * written to Google; the test removes and restores the owner's docreview
- * record of the doc.
+ * it opens the doc in docreview. Uses the `tabs`, `sheet` and `slides` fixture
+ * files. Nothing is written to Google. The first test removes and restores the
+ * owner's docreview record of the doc.
  */
 
 import type { Page } from '@playwright/test';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { ensureTracked } from '../shared/docreview-app';
+import { ensureTracked, showAllThreads, threadRow } from '../shared/docreview-app';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { test, expect, openGoogleDoc } from './fixtures';
+import { test, expect, openGoogleDoc, openGoogleFile } from './fixtures';
 
 /** Browser tabs the badge opened, closed after each test so none is left in the attached browser. */
 const openedTabs: Page[] = [];
@@ -27,7 +27,7 @@ async function clickBadge(docsPage: Page): Promise<Page> {
 }
 
 test.describe('Titlebar badge', () => {
-  // The test leaves the doc untracked for a while. Track it again whatever happens.
+  // The first test leaves the doc untracked for a while. Track it again whatever happens.
   test.afterEach(async ({ owner }) => {
     for (const tab of openedTabs.splice(0)) await tab.close().catch(() => { /* already closed */ });
     await ensureTracked(owner, getFixtureDoc('tabs').docId);
@@ -57,4 +57,22 @@ test.describe('Titlebar badge', () => {
     await expect(add.getByPlaceholder('URL or doc ID')).toHaveValue(new RegExp(fixture.docId));
     await add.close();
   });
+
+  for (const { name, kind } of [
+    { name: 'sheet', kind: 'spreadsheets' },
+    { name: 'slides', kind: 'presentation' },
+  ] as const) {
+    test(`opens the comments page from a Google ${name === 'sheet' ? 'Sheet' : 'Slides file'}`, async ({ docsPage, owner }) => {
+      const fixture = getFixtureDoc(name);
+      const docId = await ensureTracked(owner, fixture.docId);
+      await openGoogleFile(docsPage, kind, fixture.docId);
+
+      const comments = await clickBadge(docsPage);
+      await comments.waitForURL(`${TEST_BASE_URL}/comments/${docId}`, { timeout: 30_000 });
+      // The comments page lists the file's comments.
+      await showAllThreads(comments);
+      await expect(threadRow(comments, fixture.threads.commentReviewerReplied.text)).toHaveCount(1, { timeout: 30_000 });
+      await comments.close();
+    });
+  }
 });

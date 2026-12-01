@@ -123,7 +123,7 @@ by replacing the database name with `docreview_test`.
 | `shared/fixtures-file.ts` | Reader for the fixture docs recorded in `fixtures.json` |
 | `shared/docreview-app.ts` | Docreview page and tracking helpers for the live suites |
 | `shared/request-budget.ts` | Cap on docreview API requests per test, for the live suites |
-| `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests |
+| `setup-fixtures.ts` | Create the fixture files (Google Docs, a Sheet and a Slides file) for the two-user tests |
 | `fixtures.json` | Fixture doc IDs and thread states (gitignored) |
 | `setup-test-db.sh` | Create/migrate the test database |
 | `test_users.json` | Test account credentials (gitignored) |
@@ -178,11 +178,12 @@ testing/
     README.md                      — how the tests attach to a signed-in browser
     playwright.config.ts           — Next.js in online mode; launches no browser
     fixtures.ts                    — attach over CDP, configure the extension
-    badge.spec.ts                  — titlebar badge click opens the doc in docreview
+    badge.spec.ts                  — titlebar badge click opens the doc, Sheet or Slides file in docreview
     doc-tab.spec.ts                — badge, extension detection, thread info, comment navigation
     scratch-doc.spec.ts            — Deleted badge, auto-sync from the Docs sidebar
     selection.spec.ts              — selection sync both ways, navigation to a resolved comment
     tabs.spec.ts                   — navigation to a comment in a doc's second tab
+    two-users.spec.ts              — both test users signed in, each in their own browser
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -199,6 +200,7 @@ testing/
     thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
     deleted-replies.spec.ts        — read state when replies are deleted
     tabs.spec.ts                   — threads in both tabs of a two-tab doc
+    sheets-slides.spec.ts          — comments on a Sheet and a Slides file, type filters
     scratch.ts                     — setup and cleanup for the scratch doc
   gmail_notifications/
     README.md                      — notification testing guide

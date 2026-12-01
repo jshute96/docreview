@@ -23,6 +23,16 @@ automation launches. So the tests attach, over the Chrome DevTools Protocol
    Sign in as the first test user (the owner of the fixture docs). The profile
    in `.chrome-test-extension-profile/` keeps the login, so later you only need
    to start the browser. Leave it running while the tests run.
+4. For `two-users.spec.ts` only, start a second extension browser and sign in
+   to Google in it as the second test user (the reviewer), once:
+
+   ```bash
+   testing/open-browser-with-extension.sh --user 2 https://docs.google.com
+   ```
+
+   Its profile is `.chrome-test-extension-profile-2/`. The second user must
+   also be logged in to docreview on the test server. The other specs don't
+   need this browser, but a run of the whole suite does.
 
 ## Run
 
@@ -32,17 +42,17 @@ scripts/run-test.sh testing/extension-google/
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.
 
-The tests drive the tabs of the browser window you started, and some of them
-bring the Google Docs tab to the front. Don't use that window for anything else
-during a run.
+The tests drive the tabs of the browser windows you started, and some of them
+bring the Google Docs tab to the front. Don't use those windows for anything
+else during a run.
 
-Run the suite from one checkout at a time, the one the browser was started
-from. Every checkout attaches to the same port, and the extension's ID depends
+Run the suite from one checkout at a time, the one the browsers were started
+from. Every checkout attaches to the same ports, and the extension's ID depends
 on the directory it was loaded from.
 
 If setup hangs, or reports that no bridge script was registered or that the
 options page did not load, look at
-`chrome://extensions` in that window: Chrome may have disabled the extension.
+`chrome://extensions` in the window that failed: Chrome may have disabled the extension.
 Closing the browser and starting it again with the launch script brings it
 back, and keeps the Google login.
 
@@ -62,8 +72,10 @@ behavior that should work and doesn't, with the details in a comment above it:
 
 `fixtures.ts` sets the browser up once per run:
 
-- Attaches to the browser on port 9231, and fails with instructions if it isn't
-  running or isn't signed in to Google.
+- Attaches to the owner's browser on port 9231, and fails with instructions if
+  it isn't running or isn't signed in to Google. A test that asks for the
+  `reviewerBrowser` fixture gets the same setup for the second user's browser
+  on port 9232, with that browser's own tabs, user and request budget.
 - Checks that the extension's service worker answers a message the current
   code handles, and reloads the extension if it doesn't. A worker in this
   profile has been seen that answered `ping` but ignored
@@ -82,7 +94,7 @@ behavior that should work and doesn't, with the details in a comment above it:
 - Points the extension at the test server (port 3010) before any reload, waits
   until the extension has registered its bridge script for that URL, and puts
   the previous URL back at the end, also when setup fails part way.
-- Signs the browser in to docreview with the owner's session cookie from the
+- Signs the browser in to docreview with its user's session cookie from the
   test database.
 - Reuses two open tabs, one for Google Docs (`docsPage`) and one for docreview
   (`appPage`), and leaves them open. Opening a tab over CDP raises the window.
@@ -114,6 +126,11 @@ the test ends, and the run stops.
   `[docreview] ...` in the Docs tab), which is often the only sign that a
   message arrived.
 - The docreview page helpers in `shared/docreview-app.ts` work here too.
+- `openGoogleFile(docsPage, kind, fileId)` opens a Sheet or a Slides file and
+  waits for the badge.
+- The extension reports only what its own user does in the Docs editor. A
+  change another user makes reaches docreview on the next refresh. In a test
+  with two users, check the extension of the user who acts.
 - Tests share the browser and run in order (`mode: 'serial'`). Each test should
   put the tabs in the state it needs, so it also passes when run alone:
   `ensureGoogleDocOpen` when any state of the doc tab will do, `openGoogleDoc`

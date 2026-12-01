@@ -42,6 +42,11 @@ Interactive testing uses the test server on port 3009, which runs against the
    account behind a verification prompt. The user logs in with:
    - `testing/open-browser-live.sh` for the first test user
    - `testing/open-browser-live.sh --user 2` for the second
+   - `testing/open-browser-with-extension.sh [--user 2]` for the extension test browsers
+
+   When you open a browser window for a login yourself, tell the user at once
+   which window it is and which test user to sign in as in it (for example "the
+   second test user, the reviewer"). Don't leave them to guess.
 4. A manual login leaves a docreview session and Google OAuth tokens in the test
    database. With those you can work without a Google-signed-in browser:
    - **Docreview UI**: set the `authjs.session-token` cookie from the user's session
@@ -49,17 +54,19 @@ Interactive testing uses the test server on port 3009, which runs against the
    - **Google Docs changes**: use the Drive and Docs API helpers in
      `testing/shared/google-docs-api.ts` with `getTestAuthClient(email)`. They create
      and share docs, add anchored comments, make suggestions (`{ suggest: true }`),
-     reply, resolve, accept, reject and withdraw.
+     reply, resolve, accept, reject and withdraw. For Sheets and Slides they add,
+   read and delete comments through the Drive API.
 
 The Playwright MCP browsers are only signed in to Google if the user has logged in
 inside them, so prefer the API helpers over the Google Docs editor for changing docs.
 
 ## Fixture Docs
 
-`testing/setup-fixtures.ts` keeps four reusable Google Docs (recorded in
-`testing/fixtures.json`): `threads` (threads in each state, read-only), `viewer`
-(shared view-only), `scratch` (for write tests) and `tabs` (two doc tabs,
-read-only). Use the `scratch` doc for
+`testing/setup-fixtures.ts` keeps six reusable files (recorded in
+`testing/fixtures.json`): the Google Docs `threads` (threads in each state,
+read-only), `viewer` (shared view-only), `scratch` (for write tests) and `tabs`
+(two doc tabs, read-only), plus `sheet` and `slides` (a Google Sheet and a
+Slides file with three comments each). Use the `scratch` doc for
 interactive writes instead of creating a new document. See
 `testing/app-multiuser/README.md`.
 

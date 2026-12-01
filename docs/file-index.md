@@ -295,7 +295,7 @@ Shadcn/ui components:
 | `setup-test-db.sh` | Create/migrate the `docreview_test` database for UI tests |
 | `dev-test.sh` | Start dev server on port 3009 against test DB for interactive use |
 | `open-browser-live.sh` | Open a regular Chrome with a dedicated profile for online mode (Google session saved); `--user N` selects a separate profile per test user |
-| `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests through the Drive and Docs APIs, and record them in `fixtures.json` |
+| `setup-fixtures.ts` | Create the fixture files (Google Docs, a Sheet and a Slides file) for the two-user tests through the Drive and Docs APIs, and record them in `fixtures.json` |
 | `fixtures.json` | IDs and thread states of the fixture docs (gitignored) |
 | `open-browser-with-extension.sh` | Open Chromium with the Docreview extension loaded and a debugging port that the `extension-google` tests attach to |
 | `test_users.json` | Test account credentials (gitignored) |
@@ -328,11 +328,12 @@ Shadcn/ui components:
 | `app-live/comments.spec.ts` | Comment lifecycle on the scratch fixture doc: create, refresh, reply, resolve, reopen, resolve-with-text |
 | `extension-google/README.md` | How the extension tests attach to a signed-in browser, and their prerequisites |
 | `extension-google/playwright.config.ts` | Config for extension tests against real Google Docs (Next.js on port 3010; launches no browser) |
-| `extension-google/fixtures.ts` | Attaches to the running extension browser, points the extension at the test server (reloading it if its worker is stale), provides the Docs and docreview tabs |
-| `extension-google/badge.spec.ts` | Clicking the titlebar badge opens the comments page for a tracked doc and the Add page for an untracked one |
+| `extension-google/fixtures.ts` | Attaches to the running extension browser, points the extension at the test server (reloading it if its worker is stale), provides the Docs and docreview tabs, for the owner's browser and on request the reviewer's |
+| `extension-google/badge.spec.ts` | Clicking the titlebar badge opens the comments page for a tracked doc, Sheet or Slides file and the Add page for an untracked doc |
 | `extension-google/doc-tab.spec.ts` | Extension with a Google Doc open: titlebar badge, detection by docreview, thread info, comment navigation |
 | `extension-google/scratch-doc.spec.ts` | Extension on the scratch doc: the Deleted badge for a comment whose text was removed, and activity in the Docs sidebar reaching docreview |
 | `extension-google/tabs.spec.ts` | Comment navigation into the second tab of the two-tab fixture doc |
+| `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, and a resolve in the Docs sidebar reaching each user's docreview |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
@@ -349,5 +350,6 @@ Shadcn/ui components:
 | `app-multiuser/thread-actions.spec.ts` | Thread actions from docreview that change the doc: edit and delete my comment, Reply & Archive, Accept with edit access |
 | `app-multiuser/deleted-replies.spec.ts` | Read state and Inbox state when replies are deleted in the doc |
 | `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc |
+| `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |
 | `app-multiuser/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |

@@ -16,7 +16,7 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 15_000 },
   retries: 0,
-  workers: 1, // one browser, shared by every test
+  workers: 1, // the tests share the attached browsers
   // Stop at the first failure, so a test stopped by the request budget (see
   // fixtures.ts) is not followed by more pages calling Google.
   maxFailures: 1,

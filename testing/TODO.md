@@ -39,7 +39,7 @@ Update this list when adding or changing user-facing behaviors.
 
 ## Document List Page (`/docs`)
 
-**Files:** `app-offline/docs.spec.ts`, `app-multiuser/doc-list.spec.ts`
+**Files:** `app-offline/docs.spec.ts`, `app-multiuser/doc-list.spec.ts`, `app-multiuser/sheets-slides.spec.ts`
 
 ### Display & Layout
 - [x] A doc with real threads shows its Drive title and its inbox, open and unread counts; archiving it from the row hides it until the Inbox filter is turned off
@@ -59,8 +59,8 @@ Update this list when adding or changing user-facing behaviors.
 
 ### Filtering
 - [ ] Tri-state filter toggles: off → include → exclude for inbox/archived, author/reviewer, starred, has comments
-- [ ] Slow-click-to-reset: pause >500ms resets filter instead of cycling to next state
-- [ ] Document type filters (Docs / Sheets / Slides)
+- [ ] Slow-click-to-reset: pause >1000ms resets filter instead of cycling to next state
+- [x] Document type filters (Docs / Sheets / Slides)
 - [ ] Label filters (one per label, AND logic when multiple active)
 - [ ] Title (and notes) search with regex and substring support
 - [ ] Search highlights matching text in doc titles and notes
@@ -669,9 +669,11 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Comment Activity Auto-Sync
 
-**Files:** `extension-google/scratch-doc.spec.ts`
+**Files:** `extension-google/scratch-doc.spec.ts`, `extension-google/two-users.spec.ts`
 
 - [x] Resolving a comment in the Docs sidebar updates the open comments page and the database without a manual refresh
+- [x] A commenter resolving the owner's comment in the Docs sidebar updates the commenter's comments page without a refresh, and the owner's on its next refresh
+- [x] With a doc open as a commenter, the comments page gets a complete thread-info result from the extension
 - [ ] Accepting a suggestion in the Docs sidebar does the same (test written, marked `fixme`: the sync right after the accept usually leaves the row unresolved)
 - [ ] Detects: new comment, reply, resolve, accept suggestion, reject suggestion
 - [ ] Detects: edit comment (via "..." > Edit > Save), edit reply
@@ -823,25 +825,27 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ## Sheets & Slides
 
+**Files:** `app-multiuser/sheets-slides.spec.ts`, `extension-google/badge.spec.ts`
+
 ### Google Sheets
 - [ ] Adding a Google Sheet by URL works (validation, title, owner)
-- [ ] Refresh syncs comments on Sheets
+- [x] Refresh syncs comments on Sheets
 - [ ] Comments from multiple sheets appear in comments list
-- [ ] Reply/resolve works for Sheet comments
+- [x] Reply/resolve works for Sheet comments
 - [ ] Document text export includes content from all sheets
-- [ ] Sheet type icon displays correctly in doc list
+- [x] Sheet type icon displays correctly in doc list
 
 ### Google Slides
 - [ ] Adding a Google Slides presentation by URL works (validation, title, owner)
-- [ ] Refresh syncs comments on Slides
+- [x] Refresh syncs comments on Slides
 - [ ] Comments from multiple slides appear in comments list
-- [ ] Reply/resolve works for Slides comments
+- [x] Reply/resolve works for Slides comments
 - [ ] Document text export includes content from all slides
-- [ ] Slides type icon displays correctly in doc list
+- [x] Slides type icon displays correctly in doc list
 
 ### Chrome Extension (Sheets & Slides)
-- [ ] Titlebar badge appears on Google Sheets and links to Docreview
-- [ ] Titlebar badge appears on Google Slides and links to Docreview
+- [x] Titlebar badge appears on Google Sheets and links to Docreview
+- [x] Titlebar badge appears on Google Slides and links to Docreview
 - [ ] Comment activity auto-sync works on Sheets
 - [ ] Comment activity auto-sync works on Slides
 - [ ] Comment click navigation works on Sheets

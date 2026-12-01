@@ -78,11 +78,13 @@ export interface DocRange { startIndex: number; endIndex: number; tabId?: string
 
 // ── Drive ──
 
-/** Create an empty Google Doc owned by the caller. Returns its file ID. */
-export async function createDoc(auth: OAuth2Client, title: string): Promise<string> {
+export type FileKind = 'document' | 'spreadsheet' | 'presentation';
+
+/** Create an empty Google Doc, Sheet or Slides file owned by the caller. Returns its file ID. */
+export async function createDoc(auth: OAuth2Client, title: string, kind: FileKind = 'document'): Promise<string> {
   const file = await call<{ id: string }>(auth, 'POST', `${DRIVE}?fields=id`, {
     name: title,
-    mimeType: 'application/vnd.google-apps.document',
+    mimeType: `application/vnd.google-apps.${kind}`,
   });
   return file.id;
 }
@@ -131,6 +133,53 @@ export async function unshareDoc(auth: OAuth2Client, docId: string, email: strin
 /** Move a doc the caller owns to the trash. */
 export async function trashDoc(auth: OAuth2Client, docId: string): Promise<void> {
   await call(auth, 'PATCH', `${DRIVE}/${docId}?fields=id`, { trashed: true });
+}
+
+// ── Drive comments ──
+//
+// Sheets and Slides have no API for anchored comments, so tests add theirs
+// through the Drive API. Such a comment has no anchor in the file. Docreview
+// reads and writes it the same way as an anchored one.
+
+export interface DriveComment {
+  id: string;
+  content?: string;
+  resolved?: boolean;
+  replies?: { id: string; content?: string; action?: string; deleted?: boolean }[];
+}
+
+const DRIVE_COMMENT_FIELDS = 'id,content,resolved,replies(id,content,action,deleted)';
+
+/** Add an unanchored comment to a file. Returns the comment ID. */
+export async function addDriveComment(auth: OAuth2Client, fileId: string, content: string): Promise<string> {
+  return (await call<{ id: string }>(auth, 'POST', `${DRIVE}/${fileId}/comments?fields=id`, { content })).id;
+}
+
+/** Reply on a comment, optionally resolving it with the same reply. */
+export async function addDriveReply(
+  auth: OAuth2Client, fileId: string, commentId: string, content: string, opts: { resolve?: boolean } = {},
+): Promise<void> {
+  await call(auth, 'POST', `${DRIVE}/${fileId}/comments/${commentId}/replies?fields=id`, {
+    content, ...(opts.resolve ? { action: 'resolve' } : {}),
+  });
+}
+
+/** Read one comment with its replies. */
+export function getDriveComment(auth: OAuth2Client, fileId: string, commentId: string): Promise<DriveComment> {
+  return call<DriveComment>(auth, 'GET', `${DRIVE}/${fileId}/comments/${commentId}?fields=${DRIVE_COMMENT_FIELDS}`);
+}
+
+/** The IDs of a file's comments that haven't been deleted (the first 100). */
+export async function listDriveCommentIds(auth: OAuth2Client, fileId: string): Promise<string[]> {
+  const res = await call<{ comments?: { id: string }[] }>(
+    auth, 'GET', `${DRIVE}/${fileId}/comments?pageSize=100&fields=comments(id)`,
+  );
+  return (res.comments ?? []).map((c) => c.id);
+}
+
+/** Delete a comment, with its replies. The caller wrote it or owns the file. */
+export async function deleteDriveComment(auth: OAuth2Client, fileId: string, commentId: string): Promise<void> {
+  await call(auth, 'DELETE', `${DRIVE}/${fileId}/comments/${commentId}`);
 }
 
 // ── Docs: reading ──
