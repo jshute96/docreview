@@ -25,7 +25,7 @@ function tracked(user: TestUser, name: FixtureName) {
 test.describe('Load dialog', () => {
   test.afterEach(async ({ reviewer }) => {
     await reset(reviewer);
-    for (const name of ['sheet', 'slides', 'threads'] as const) await ensureTracked(reviewer, getFixtureDoc(name).docId);
+    for (const name of ['sheet', 'slides', 'threads', 'viewer'] as const) await ensureTracked(reviewer, getFixtureDoc(name).docId);
   });
 
   test('a Drive scan lists untracked files, and Add imports the selected one with its label, notes and star', async ({ reviewer }) => {
@@ -103,5 +103,44 @@ test.describe('Load dialog', () => {
     // Only the selected file was added, and the list shows it without a reload.
     expect(await tracked(reviewer, 'slides')).toBeNull();
     await expect(docLink(page, added!.docId)).toHaveText(sheet.title);
+  });
+
+  test('the ownership choice limits the scan, and a file added with "Add to Inbox" off starts archived', async ({ reviewer }) => {
+    const page = reviewer.page;
+    // The view-only file: its comments don't involve this user, so nothing returns it to the Inbox by itself.
+    const file = getFixtureDoc('viewer');
+    const existing = await tracked(reviewer, 'viewer');
+    if (existing) expect((await reviewer.api.delete(`${TEST_BASE_URL}/api/docs/${existing.docId}`)).ok()).toBe(true);
+
+    await gotoDocList(page);
+    await page.getByTitle('Scan Drive or Gmail for documents to add').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('select').selectOption('all');
+    const item = dialog.locator('div.h-6', { has: page.locator(`a[href*="${file.docId}"]`) });
+    const ownership = dialog.locator('button[role="combobox"]');
+    const scanned = page.getByText(/^Found \d+ documents? in .* \(\d+ new\)$/);
+
+    // The fixture file belongs to the other account, so "Only docs I own" leaves it out.
+    await ownership.click();
+    await page.getByRole('option', { name: 'Only docs I own' }).click();
+    await expect(dialog.getByText('Only documents where you are the owner.')).toBeVisible();
+    await dialog.getByTitle('Search Google Drive for documents').click();
+    await expect(scanned.or(dialog.getByText('No new documents found.')).first()).toBeVisible({ timeout: 60_000 });
+    await expect(item).toHaveCount(0);
+
+    // "Only docs shared with me" lists it.
+    await ownership.click();
+    await page.getByRole('option', { name: 'Only docs shared with me' }).click();
+    await expect(dialog.getByText('Only documents that were explicitly shared with you.')).toBeVisible();
+    await dialog.getByRole('button', { name: /^(Rescan|Scan)$/ }).click();
+    await expect(item).toHaveCount(1, { timeout: 60_000 });
+
+    // Added with "Add to Inbox" off, the file starts archived.
+    await item.getByTitle('Click to select, middle- or double-click to open').click();
+    await expect(dialog.getByText('1 document selected')).toBeVisible();
+    await dialog.getByLabel('Add to Inbox').uncheck();
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByText(/^Load complete/)).toBeVisible({ timeout: 60_000 });
+    expect(await tracked(reviewer, 'viewer')).toMatchObject({ status: DocStatus.ARCHIVED, isStarred: false, notes: null });
   });
 });

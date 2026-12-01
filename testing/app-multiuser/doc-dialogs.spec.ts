@@ -183,6 +183,65 @@ test.describe('Doc list dialogs', () => {
     await expect(docRow(page, docIds.tabs).getByTitle('You are an author of this document')).toHaveCount(1);
   });
 
+  test('Edit All: a control cycles through the states that would change something, and shows a mixed selection', async ({ reviewer }) => {
+    const page = reviewer.page;
+    const { docIds } = await arrange(reviewer);
+    await gotoDocList(page);
+    await page.getByTitle('Filter by regex or substring').fill('Docreview fixture:');
+    await page.getByTitle('Edit all currently displayed documents').click();
+    const dialog = page.getByRole('dialog');
+    const heading = dialog.getByRole('heading');
+    await expect(heading).toBeVisible();
+    const item = (name: FixtureName) => dialog.locator(`a[href="/comments/${docIds[name]}"]`);
+
+    // Select `scratch` and take it out with Backspace.
+    await item('scratch').click();
+    await expect(heading).toHaveText('Edit 1 Document');
+    await page.keyboard.press('Backspace');
+    await expect(item('scratch')).toHaveCount(0);
+    // Select `threads` (starred) and `tabs` (not starred).
+    await item('threads').click();
+    await item('tabs').click({ modifiers: ['Control'] });
+    await expect(heading).toHaveText('Edit 2 Documents');
+
+    // The marker on a control: "?" for a mixed selection, "+" for set, "-" for clear, none when all docs agree.
+    const star = dialog.getByTitle('Set starred state');
+    const status = dialog.getByTitle('Set Inbox vs Archived state');
+    const mixed = (control: typeof star) => control.locator('svg.fill-white');
+    const plus = (control: typeof star) => control.locator('span.bg-blue-600 svg');
+    const minus = (control: typeof star) => control.locator('span.bg-blue-600 div');
+    await expect(mixed(star)).toHaveCount(1);
+    await expect(mixed(status)).toHaveCount(0);
+    await expect(status.locator('span.bg-blue-600')).toHaveCount(0);
+
+    // Star, on a mixed selection: set, then clear, then back to unchanged.
+    await star.click();
+    await expect(plus(star)).toHaveCount(1);
+    await star.click();
+    await expect(minus(star)).toHaveCount(1);
+    await star.click();
+    await expect(star.locator('span.bg-blue-600')).toHaveCount(0);
+    await expect(mixed(star)).toHaveCount(1);
+    await star.click();
+    await star.click(); // leave it on "clear"
+    await expect(minus(star)).toHaveCount(1);
+
+    // Both docs are in the Inbox, so "set" would change nothing: one click goes straight to "clear".
+    await status.click();
+    await expect(minus(status)).toHaveCount(1);
+    await status.click();
+    await expect(status.locator('span.bg-blue-600')).toHaveCount(0);
+    await status.click();
+    await expect(minus(status)).toHaveCount(1);
+
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('Updated 2 documents')).toBeVisible();
+    expect(await docState(docIds.threads)).toMatchObject({ isStarred: false, status: DocStatus.ARCHIVED, labels: [LABEL_A], notes: NOTES });
+    expect(await docState(docIds.tabs)).toMatchObject({ isStarred: false, status: DocStatus.ARCHIVED, labels: [LABEL_A, LABEL_B] });
+    expect(await docState(docIds.scratch)).toMatchObject({ isStarred: false, status: DocStatus.INBOX });
+  });
+
   test('Help: pages can be turned with the buttons, the page list and the arrow keys', async ({ reviewer }) => {
     const page = reviewer.page;
     await arrange(reviewer);

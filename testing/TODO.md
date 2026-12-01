@@ -144,6 +144,7 @@ Update this list when adding or changing user-facing behaviors.
 - [ ] Resolved thread with no resolving reply (e.g. a suggestion whose thread hasn't loaded) shows an inferred "(Resolved)" marker on its last message
 - [x] Shows quoted document text
 - [x] Links inside comment text open in a new tab
+- [ ] Links inside reply text open in a new tab, and a click leaves the Docreview tab in place
 - [ ] All replies in chronological order
 - [x] Status controls in the row: inbox / archived / muted
 - [x] The same status controls inside the expanded panel
@@ -154,7 +155,7 @@ Update this list when adding or changing user-facing behaviors.
 - [x] Refresh action
 - [x] Edit/delete menu appears only on my own comments and replies
 - [x] Editing a comment saves the new text and shows it after the save completes
-- [x] A failed edit keeps the editor open with the typed text and shows the error
+- [x] A failed edit keeps the editor open with the edited text and shows the error
 - [ ] Deleting a reply removes just that reply, leaving the thread
 - [x] Deleting my first comment removes the whole thread row from the list
 - [ ] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
@@ -202,7 +203,7 @@ suggestion threads can be covered there.
 
 ### Suggestions Display
 
-**Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`, `extension-google/scratch-doc.spec.ts`
+**Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/thread-panel-more.spec.ts`, `extension-google/scratch-doc.spec.ts`
 
 - [x] Suggestions appear in same table as comments
 - [ ] Orphaned suggestions (original content deleted) show "Original content deleted" warning (using state from the extension)
@@ -219,6 +220,7 @@ suggestion threads can be covered there.
 - [ ] Expanded suggestion renders like a comment: author+date, content (green if mine)
 - [ ] Unknown author shows "Unknown author" in expanded view
 - [x] An expanded suggestion shows its author's name, for my own and for someone else's
+- [ ] My own name is shown (not "Unknown author") for my own suggestion whose thread hasn't loaded
 - [ ] A suggestion whose thread hasn't loaded shows "Suggestion thread not loaded yet. Click Refresh to load it."
 - [x] Search filter matches suggestion text
 - [x] Search filter matches the description of a non-text suggestion
@@ -237,7 +239,8 @@ suggestion threads can be covered there.
 - [x] Archive all resolved
 
 ### Sort Freeze Behavior
-- [ ] Sort order freezes during single-comment interaction (reply, resolve, status change): rows hold their position
+- [x] Sort order freezes on a reply: rows hold their position until a header is clicked
+- [ ] Sort order freezes on a resolve
 - [x] Sort icon switches to unselected state (↕) when frozen
 - [x] Clicking a column header unfreezes and re-sorts
 - [ ] Refresh unfreezes and re-sorts
@@ -333,14 +336,15 @@ suggestion threads can be covered there.
 
 - [x] Multi-select docs: click (single), Ctrl/Cmd+click (toggle), Shift+click (range)
 - [x] Remove docs from the list via X or Delete
-- [ ] Backspace removes the selected docs too
+- [x] Backspace removes the selected docs too
 - [x] "N documents selected" count updates
-- [ ] Tri-state controls for role, status, star, labels (off/set/clear)
-- [ ] State shows selected or unselected if all docs agree, or ? if not
-- [ ] State can be + or - to add or remove the tag from all docs (excluded if that would be a no-op)
+- [x] Tri-state controls for role, status, star, labels (off/set/clear)
+- [x] A control shows "?" when the selected docs disagree, and no marker when they agree
+- [x] State can be + or - to add or remove the tag from all docs (excluded if that would be a no-op)
 - [x] Notes field appends to existing (doesn't replace), with smart newline insertion
 - [ ] Save applies changes; skips unchanged docs
-- [ ] Toast shows count of updated/skipped docs
+- [x] Toast shows the count of updated docs
+- [ ] Toast reports docs that were skipped
 
 ---
 
@@ -353,7 +357,7 @@ suggestion threads can be covered there.
 - [ ] A Gmail scan lists docs
 - [x] Time window: the unit list offers days, months, years and "all", and "all" needs no number
 - [ ] Time window by days, months and years limits the scan
-- [ ] Ownership filter (Drive only): all, only owned, only shared with me
+- [x] Ownership filter (Drive only): all, only owned, only shared with me
 - [ ] Shared drives checkbox (Drive only)
 - [x] Scan lists the files found, with a "Found N documents" toast
 - [ ] Scan shows a progress toast while it runs
@@ -364,7 +368,7 @@ suggestion threads can be covered there.
 - [x] Remove individual docs via X button
 - [x] Apply a label, notes and a star to the imported docs
 - [x] "Add to Inbox" checked puts the imported doc in the Inbox
-- [ ] "Add to Inbox" unchecked leaves new docs archived
+- [x] "Add to Inbox" unchecked leaves new docs archived
 - [x] Add button imports selected docs
 - [x] A "Load complete" toast follows the import
 
@@ -925,14 +929,17 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 **Files:** `app-offline/hydration.spec.ts`
 
 - [x] No React render errors when the client clock disagrees with the server's friendly-date formatting (e.g. SSR and hydration straddle midnight)
-- [ ] Page body is hidden until cached titles render, and is always revealed (even with no docs, or when the metadata fetch fails)
+- [x] The page is revealed after load, also when the metadata fetch fails
+- [ ] The page body is hidden until cached titles render, and is revealed with no docs
 - [ ] Client-side navigation to a doc page (after adding a doc from `/add`) renders titles from the localStorage cache
 
 ---
 
 ## Browser Cache & Performance
 
-- [ ] Document titles cached in localStorage (prevents title flicker on load)
-- [ ] Clear cache menu option removes cached data
-- [ ] Stale cache entries evicted (not accessed in 30 days)
+**Files:** `app-multiuser/browser-cache.spec.ts`
+
+- [x] Document titles cached in localStorage: the next load doesn't ask for a cached title again
+- [x] Clear cache menu option removes cached data
+- [x] Stale cache entries evicted (not accessed in 30 days)
 - [ ] Real-time progress updates stream to the browser during long operations (refresh, load, scan)

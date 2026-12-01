@@ -1,6 +1,7 @@
 /**
- * More of the expanded thread panel: its own status controls, the same
- * controls on a suggestion, links in comment text, and a failed edit.
+ * These tests cover more of the comments page's threads: the expanded panel's
+ * own status controls, a suggestion's row controls and author, links in
+ * comment text, and a failed edit.
  *
  * The first two tests read the static `threads` fixture doc as the reviewer.
  * The last two write to the `scratch` doc and leave it with no open threads.
@@ -57,21 +58,32 @@ test.describe('Thread panel controls on the threads fixture doc', () => {
 
     await row.getByTitle('Not starred', { exact: true }).click();
     await expect.poll(async () => (await stored())?.isStarred).toBe(true);
-    const archived = (await stored())!.status === CommentStatus.ARCHIVED;
-    await row.getByTitle(archived ? 'Unhide this comment' : 'Hide this comment', { exact: true }).click();
-    await expect.poll(async () => (await stored())?.status).toBe(archived ? CommentStatus.INBOX : CommentStatus.ARCHIVED);
+    // This suggestion is in the Inbox after a first sync.
+    expect((await stored())?.status).toBe(CommentStatus.INBOX);
+    await row.getByTitle('Hide this comment', { exact: true }).click();
+    await expect.poll(async () => (await stored())?.status).toBe(CommentStatus.ARCHIVED);
+    await row.getByTitle('Unhide this comment', { exact: true }).click();
+    await expect.poll(async () => (await stored())?.status).toBe(CommentStatus.INBOX);
     await row.getByTitle('Permanently hide this comment').click();
     await expect.poll(async () => (await stored())?.status).toBe(CommentStatus.MUTED);
     await row.getByTitle('Permanently hidden — click to unhide').click();
     await expect.poll(async () => (await stored())?.status).toBe(CommentStatus.INBOX);
 
-    // Expanded, each suggestion shows who made it. Neither falls back to "Unknown author".
+    // Expanded, each suggestion shows who made it: a name, not "Unknown author",
+    // and not the same name for the two users.
+    const authors: string[] = [];
     for (const thread of [theirs, mine]) {
       const panel = threadRow(page, thread.text);
       await expandThread(panel);
-      await expect(panel.getByText('Reject', { exact: true }), 'the thread loaded').toHaveCount(1);
+      await expect(panel.getByText('Reject', { exact: true })).toHaveCount(1);
+      await expect(panel.getByText(/not loaded yet/)).toHaveCount(0);
       await expect(panel.getByText('Unknown author')).toHaveCount(0);
+      // The author is the first name in the panel's message header.
+      const author = panel.locator('tr').nth(1).locator('span.text-zinc-900').first();
+      await expect(author).toHaveText(/\S/);
+      authors.push((await author.innerText()).trim());
     }
+    expect(authors[0]).not.toBe(authors[1]);
   });
 });
 
@@ -90,15 +102,15 @@ test.describe('Thread panel on the scratch doc', () => {
     await showAllThreads(page);
     const row = threadRow(page, `for ${word}`);
     await expandThread(row);
-    // Google may wrap the address in its own redirect, so find the link by its text.
+    // Google may wrap the address in its own redirect. Find the link by its text.
     const link = row.locator('a', { hasText: url });
     await expect(link).toHaveCount(1);
     await expect(link).toHaveAttribute('href', new RegExp(word));
-    // A new tab, so the docreview page keeps its filters and its place.
+    // The link opens in a new tab. The docreview page keeps its filters and its place.
     await expect(link).toHaveAttribute('target', '_blank');
   });
 
-  test('an edit that fails keeps the editor open with the typed text and shows the error', async ({ reviewer }) => {
+  test('an edit that fails keeps the editor open with the edited text and shows the error', async ({ reviewer }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('fail');
     const page = reviewer.page;
@@ -117,11 +129,16 @@ test.describe('Thread panel on the scratch doc', () => {
     const editor = editing.locator('textarea:not([placeholder])');
     await editor.fill(`Edited comment ${word}`);
 
-    // The comment is deleted elsewhere before the edit is saved, so the save can't succeed.
+    // The comment is deleted elsewhere before the edit is saved. The save can't succeed.
     await deleteDriveComment(reviewer.google, googleDocId, commentId);
     await editing.getByTitle('Save this edit').click();
 
-    await expect(editing.locator('.text-red-600, .text-red-500').first()).toHaveText(/\S/, { timeout: 30_000 });
+    // The error is shown beside the editor's buttons.
+    const error = editing.getByTitle('Save this edit').locator('..').locator('span.text-red-600');
+    // Google answers an edit of a deleted comment with an unnamed error, not
+    // "not found", so docreview shows its general failure message here and not
+    // "This comment no longer exists in the document." Either one is a failure.
+    await expect(error).toHaveText(/Failed to edit comment|no longer exists/, { timeout: 30_000 });
     await expect(editor).toBeVisible();
     await expect(editor).toHaveValue(`Edited comment ${word}`);
     await expect(editing.getByTitle('Save this edit')).toBeEnabled();

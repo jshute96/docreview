@@ -43,6 +43,7 @@ scripts/run-test.sh testing/app-multiuser/add-doc.spec.ts              # Add pag
 scripts/run-test.sh testing/app-multiuser/load-dialog.spec.ts          # Load dialog: Drive scan and import
 scripts/run-test.sh testing/app-multiuser/refresh-menu.spec.ts         # refresh actions in the doc list menu
 scripts/run-test.sh testing/app-multiuser/signed-out.spec.ts           # no session: login redirects
+scripts/run-test.sh testing/app-multiuser/browser-cache.spec.ts        # doc titles cached in the browser
 scripts/run-test.sh testing/app-multiuser/comments-detail.spec.ts      # read-only: header, views, thread panel
 scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # two-tab doc
 scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file

@@ -11,7 +11,7 @@ import { CommentStatus } from '@prisma/client';
 import type { Locator } from '@playwright/test';
 import { scratchDocId, addComment, addReply, tidyScratchDoc } from './scratch';
 import {
-  test, expect, ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread, dbThread, uniqueWord,
+  test, expect, ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, showOpenThreads, threadRow, expandThread, dbThread, uniqueWord,
   type TestUser,
 } from './fixtures';
 
@@ -193,5 +193,41 @@ test.describe('Read state inside a thread', () => {
     await row.getByTitle('Mark as read', { exact: true }).click();
     await expect.poll(async () => (await thread(owner))?.readMessageCount).toBe(1);
     await expect(counts(row)).toHaveText(/^\s*$/);
+  });
+
+  test('a reply from docreview keeps the rows in place, and a click on the sorted header moves the thread', async ({ owner }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('order');
+    const page = owner.page;
+    // Two open threads. The first one made is the older by creation and, until the reply, by last change.
+    const older = await addComment(owner, `Older comment ${word}`);
+    const newer = await addComment(owner, `Newer comment ${word}`);
+    await gotoComments(page, await ensureTracked(owner, googleDocId));
+    await refreshCommentsUntil(page, async () => !!(await dbThread(owner, googleDocId, older)) && !!(await dbThread(owner, googleDocId, newer)));
+    // The unresolved view lists only these two: the scratch doc has no other open thread.
+    await showOpenThreads(page);
+    const order = async () => (await page.locator('tbody').allInnerTexts()).map((text) => (text.includes(`Older comment ${word}`) ? 'older' : 'newer'));
+    await expect(page.locator('tbody')).toHaveCount(2);
+
+    // Sort by last change, most recent first.
+    const modified = page.getByTitle('Thread last-modified time');
+    await modified.click();
+    if (!(await modified.innerText()).includes('↓')) await modified.click();
+    await expect(modified).toContainText('↓');
+    await expect.poll(order).toEqual(['newer', 'older']);
+
+    // A reply on the older thread makes it the most recently changed. Its row stays where it is.
+    const row = threadRow(page, `Older comment ${word}`);
+    await expandThread(row);
+    await row.locator('textarea[placeholder="Reply..."]').fill(`Reply ${word}`);
+    await row.getByTitle('Reply to this comment').click();
+    await expect.poll(async () => (await dbThread(owner, googleDocId, older))?.replyCount, { timeout: 30_000 }).toBe(1);
+    await expect(modified).toContainText('↕');
+    expect(await order()).toEqual(['newer', 'older']);
+
+    // A click on the header sorts again, and the replied thread moves to the top.
+    await modified.click();
+    if (!(await modified.innerText()).includes('↓')) await modified.click();
+    await expect.poll(order).toEqual(['older', 'newer']);
   });
 });

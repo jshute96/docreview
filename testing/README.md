@@ -232,7 +232,8 @@ testing/
     fixture-comments.ts            — cleanup of comments that tests add to fixture files
     synced-attributes.spec.ts      — stored and served fields of a doc and its threads
     smart-unarchive.spec.ts        — when an archived doc returns to the Inbox
-    thread-panel-more.spec.ts      — panel status controls, suggestion controls, links, a failed edit
+    browser-cache.spec.ts          — doc titles cached in the browser, eviction, Clear cache
+    thread-panel-more.spec.ts      — panel status controls, a suggestion's controls and author, links, a failed edit
     suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
     thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
     deleted-replies.spec.ts        — read state when replies are deleted
