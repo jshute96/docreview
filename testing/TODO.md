@@ -610,7 +610,6 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 **Files:** `extension-google/badge.spec.ts`, `extension-google/doc-tab.spec.ts`
 
 - [x] Click badge opens doc in Docreview (navigates to comments page if tracked, add page if not)
-- [ ] Badge links to correct Docreview URL based on tracking state
 
 ### Access-Denied Pages
 - [ ] "Add in Docreview" link appears above "Request access" button
