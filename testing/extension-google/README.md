@@ -72,8 +72,8 @@ spec or `../app-multiuser/access.spec.ts` again to restore the share.
 
 ## Known failures
 
-Two tests in `scratch-doc.spec.ts` and two in `sidebar-activity.spec.ts` are
-marked `test.fixme`. Each describes behavior that should work and doesn't, with
+Two tests in `scratch-doc.spec.ts`, two in `sidebar-activity.spec.ts` and one
+in `tabs.spec.ts` are marked `test.fixme`. Each describes behavior that should work and doesn't, with
 the details in a comment above it:
 
 - While a doc has exactly one open comment or suggestion with its text, the
@@ -86,6 +86,9 @@ the details in a comment above it:
 - With more than one open thread on the doc, a reply posted in the Docs sidebar
   is sometimes not picked up (about one run in three): docreview syncs that
   one comment before Drive returns the new reply, and nothing syncs again.
+- On a doc with two tabs, going from a second-tab comment back to a first-tab
+  comment selects it in the doc, but docreview doesn't always highlight its
+  row. It failed whenever other tests had run first in the same browser.
 
 ## What the fixtures do
 

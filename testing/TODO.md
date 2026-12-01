@@ -859,7 +859,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] View-only doc: comments page shows "Comments not visible on this document." (not "No comments")
 - [ ] The same message for both Drive shapes: `comments.list` refused with a 403, and it succeeding with an empty list on a doc the user can't comment on
 - [ ] Deleted/inaccessible doc (Drive 404): comments page shows "Comments not visible on this document." (not a load error)
-- [ ] Reply on a doc where comment access was revoked: shows the permission message, not a generic failure
+- [x] Reply on a doc where comment access was revoked: shows the permission message, not a generic failure
 - [ ] Extension suggestion sync: the cross-tab event is recognized as a suggestion (re-reads suggestion threads via /content, no Drive thread fetch for a disco ID Drive doesn't know)
 - [ ] Reply that posts but can't be re-read: message says it was posted (so the user doesn't post twice) and the thread stays on screen
 - [ ] Add by URL when Drive lookup fails transiently: shows an error instead of adding a doc titled "Unknown title"
@@ -888,10 +888,11 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] This all works on multi-level nested tabs too
 
 ### Chrome Extension
-- [ ] Extension thread info (orphaned flag, tab name) is found for suggestions on all tabs
+- [x] Extension thread info gives the tab name of each comment and suggestion, on both tabs
 - [ ] Extension comment activity sync works for actions on non-first tabs
 - [x] Comment navigation (Docreview → Google Docs) works for comments on non-first tabs
-- [ ] Comment selection sync works across tabs
+- [x] A comment selected in the doc's second tab is highlighted in docreview
+- [ ] Going back to a first-tab comment moves the highlight (test written, marked `fixme`: fails when other tests ran first in the same browser)
 - [ ] This all works on multi-level nested tabs too
 - [ ] Refresh on the comments/ page syncs suggestions
 - [ ] Refresh one suggestion from its thread on the comments/ page

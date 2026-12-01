@@ -4,9 +4,9 @@
  */
 
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { ensureTracked, showAllThreads, threadRow } from '../shared/docreview-app';
+import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
 import {
-  test, expect, openGoogleDoc, ensureCommentsOpen, activeCommentId, recordConsole,
+  test, expect, openGoogleDoc, ensureCommentsOpen, activeCommentId, recordConsole, waitForDocScrape,
 } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -41,5 +41,70 @@ test.describe('Extension on a doc with two tabs', () => {
     await expect.poll(shownDocTab, { message: 'the Docs page shows another tab than the first' }).toMatch(/^t\.(?!0$)/);
     expect(await docsPage.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
     expect(session.context.pages().length).toBe(tabsBefore);
+  });
+
+  test('thread info names the doc tab of each thread', async ({ docsPage }) => {
+    const fixture = getFixtureDoc('tabs');
+    await openGoogleDoc(docsPage, fixture.docId);
+    await waitForDocScrape(docsPage);
+    type Info = { id: string; tabName?: string };
+    const scrape = await docsPage.evaluate(async () => {
+      const helper = (window as unknown as { __docreviewDisco: {
+        loadAllComments(): Promise<void>;
+        getCommentsAndSuggestions(): { comments: Info[]; suggestions: Info[]; missingIdCount: number };
+      } }).__docreviewDisco;
+      await helper.loadAllComments();
+      return helper.getCommentsAndSuggestions();
+    });
+    expect(scrape.missingIdCount).toBe(0);
+    const byId = new Map([...scrape.comments, ...scrape.suggestions].map((item) => [item.id, item.tabName]));
+    for (const [name, thread] of Object.entries(fixture.threads)) {
+      expect(byId.has(thread.discoId), `${name} is listed`).toBe(true);
+      expect(byId.get(thread.discoId), `${name}: tab name`).toBe(thread.tab);
+    }
+  });
+
+  test('selecting a comment in the second tab of the doc highlights its row in docreview', async ({ appPage, docsPage, owner }) => {
+    const fixture = getFixtureDoc('tabs');
+    const thread = fixture.threads.commentSecondTab;
+    await openGoogleDoc(docsPage, fixture.docId);
+    await gotoComments(appPage, await ensureTracked(owner, fixture.docId));
+    await showAllThreads(appPage);
+    const row = threadRow(appPage, thread.text).locator('tr').first();
+    await expect(row).not.toHaveClass(/bg-blue-/);
+
+    // Open on the thread switches the doc to its second tab and selects the comment there.
+    await appPage.bringToFront();
+    await threadRow(appPage, thread.text).getByTitle('Open the document at this comment').click();
+    await expect.poll(() => activeCommentId(docsPage), { timeout: 30_000 }).toBe(thread.discoId);
+    // The selection in the doc comes back to docreview, which marks the row.
+    await expect(row).toHaveClass(/bg-blue-/, { timeout: 15_000 });
+  });
+
+  // Known failure, found while writing these tests. After a comment in the
+  // second tab was selected, selecting a first-tab comment through Open does
+  // select it in the doc, but docreview doesn't mark its row. This failed in
+  // each of three runs where the tests above had run first in the same
+  // browser, and passed in the one run where this test ran alone, so the cause
+  // is state that outlives a reload of the doc. Remove `fixme` when a selection
+  // in the doc always reaches docreview.
+  test.fixme('going back to a first-tab comment moves the highlight to its row', async ({ appPage, docsPage, owner }) => {
+    const fixture = getFixtureDoc('tabs');
+    const { commentSecondTab: second, commentFirstTab: first } = fixture.threads;
+    await openGoogleDoc(docsPage, fixture.docId);
+    await gotoComments(appPage, await ensureTracked(owner, fixture.docId));
+    await showAllThreads(appPage);
+    const rowOf = (text: string) => threadRow(appPage, text).locator('tr').first();
+    const open = (text: string) => threadRow(appPage, text).getByTitle('Open the document at this comment');
+
+    await appPage.bringToFront();
+    await open(second.text).click();
+    await expect.poll(() => activeCommentId(docsPage), { timeout: 30_000 }).toBe(second.discoId);
+    await expect(rowOf(second.text)).toHaveClass(/bg-blue-/, { timeout: 15_000 });
+
+    await open(first.text).click();
+    await expect.poll(() => activeCommentId(docsPage), { timeout: 30_000 }).toBe(first.discoId);
+    await expect(rowOf(first.text)).toHaveClass(/bg-blue-/, { timeout: 15_000 });
+    await expect(rowOf(second.text)).not.toHaveClass(/bg-blue-/);
   });
 });

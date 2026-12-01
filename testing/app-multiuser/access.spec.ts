@@ -9,7 +9,11 @@ import { getFixtureDoc } from '../shared/fixtures-file';
 import { shareDoc, setShareRole, unshareDoc, trashDoc, untrashDoc } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { test, expect, ensureTracked, openComments, refreshCommentsUntil, type TestUser } from './fixtures';
+import {
+  test, expect, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread,
+  dbThread, uniqueWord, type TestUser,
+} from './fixtures';
+import { addComment, tidyScratchDoc } from './scratch';
 
 async function accessState(docId: string): Promise<AccessState | undefined> {
   return (await getTestDb().doc.findUnique({ where: { docId }, select: { accessState: true } }))?.accessState;
@@ -62,6 +66,44 @@ test.describe('Access changes', () => {
     expect(await accessState(docId)).toBe(AccessState.OK);
     await expect(page.locator('.bg-red-50')).toHaveCount(0);
     await expect(page.getByTitle('Open document', { exact: true })).not.toHaveClass(/line-through/);
+  });
+});
+
+test.describe('Access reduced to view-only', () => {
+  const restoreShare = async ({ owner, reviewer }: { owner: TestUser; reviewer: TestUser }) => {
+    const fixture = getFixtureDoc('scratch');
+    await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
+  };
+  test.beforeEach(restoreShare);
+  test.afterEach(async ({ owner, reviewer }) => {
+    try {
+      await restoreShare({ owner, reviewer });
+    } finally {
+      await tidyScratchDoc(owner);
+    }
+  });
+
+  test('a reply on a doc where the user can no longer comment shows why, and keeps the reply text', async ({ owner, reviewer }) => {
+    const fixture = getFixtureDoc('scratch');
+    const word = uniqueWord('ro');
+    const page = reviewer.page;
+    const commentId = await addComment(owner, `Owner comment ${word}`);
+    await gotoComments(page, await ensureTracked(reviewer, fixture.docId));
+    await refreshCommentsUntil(page, async () => !!(await dbThread(reviewer, fixture.docId, commentId)));
+    await showAllThreads(page);
+    const row = threadRow(page, `Owner comment ${word}`);
+    await expandThread(row);
+
+    // The owner reduces the reviewer to a viewer while the thread is open on the reviewer's page.
+    await setShareRole(owner.google, fixture.docId, reviewer.email, 'reader');
+    const box = row.locator('textarea[placeholder="Reply..."]');
+    await box.fill(`Reviewer reply ${word}`);
+    await row.getByTitle('Reply to this comment').click();
+
+    // Google refuses the reply. The message names the reason, not a general failure.
+    await expect(page.getByText("You don't have permission to comment on this document.")).toBeVisible({ timeout: 30_000 });
+    await expect(box).toHaveValue(`Reviewer reply ${word}`);
+    expect(await dbThread(reviewer, fixture.docId, commentId)).toMatchObject({ replyCount: 0 });
   });
 });
 
