@@ -1,0 +1,83 @@
+/**
+ * @-mentions between two users, on the scratch doc. A comment or reply whose
+ * text has `+<email>` is stored by Google as a mention of that user. Google may
+ * email the mentioned test account each time, so each run sends it a few
+ * notifications.
+ */
+
+import { CommentStatus } from '@prisma/client';
+import { batchUpdate, replyReq } from '../shared/google-docs-api';
+import {
+  test, expect, ensureTracked, openComments, refreshCommentsUntil,
+  threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,
+} from './fixtures';
+import { scratchDocId, suggestWord, addComment, tidyScratchDoc } from './scratch';
+
+const MENTIONED_BADGE = 'You were @mentioned in this thread';
+
+test.describe('@-mentions', () => {
+  test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
+
+  test('a comment that mentions the reviewer goes to their Inbox until they reply', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('mention');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+
+    const commentId = await addComment(owner, `+${reviewer.email} please look at ${word}`);
+
+    // Without the mention this comment would start archived for the reviewer.
+    await openComments(reviewer, reviewerDocId);
+    const row = threadRow(reviewer.page, word);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({
+      mentionedMe: true, mentionedMeUnreplied: true, status: CommentStatus.INBOX,
+    });
+    await expect(row.getByTitle(MENTIONED_BADGE)).toHaveCount(1);
+
+    // Replying answers the mention.
+    await expandThread(row);
+    await row.locator('textarea[placeholder="Reply..."]').fill(`Looked at ${word}`);
+    await row.getByTitle('Reply to this comment').click();
+    await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.mentionedMeUnreplied, { timeout: 30_000 }).toBe(false);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({ mentionedMe: true, isReplyAuthor: true });
+  });
+
+  test('a muted thread stays muted on a plain reply and returns to the Inbox on a mention', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('muted');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+    const status = async () => (await dbThread(reviewer, googleDocId, commentId))?.status;
+
+    const commentId = await addComment(reviewer, `Reviewer comment ${word}`);
+    await openComments(reviewer, reviewerDocId);
+    await threadRow(reviewer.page, word).getByTitle('Permanently hide this comment', { exact: true }).click();
+    await expect.poll(status).toBe(CommentStatus.MUTED);
+
+    const replies = async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount;
+
+    // The reply count shows the plain reply was synced, so "still muted" means something.
+    await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, `Plain reply ${word}`)]);
+    await refreshCommentsUntil(reviewer.page, async () => (await replies()) === 1);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({ replyCount: 1, status: CommentStatus.MUTED });
+
+    await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, `+${reviewer.email} this one needs you ${word}`)]);
+    await refreshCommentsUntil(reviewer.page, async () => (await replies()) === 2);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({
+      replyCount: 2, mentionedMe: true, status: CommentStatus.INBOX,
+    });
+  });
+
+  test('a mention in a reply on a suggestion reaches the reviewer', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('ask');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+
+    const suggestionId = await suggestWord(owner, word);
+    await batchUpdate(owner.google, googleDocId, [replyReq({ suggestionId }, `+${reviewer.email} is ${word} all right?`)]);
+
+    await openComments(reviewer, reviewerDocId);
+    expect(await dbSuggestion(reviewer, googleDocId, suggestionId)).toMatchObject({
+      mentionedMe: true, status: CommentStatus.INBOX,
+    });
+    await expect(threadRow(reviewer.page, word).getByTitle(MENTIONED_BADGE)).toHaveCount(1);
+  });
+});

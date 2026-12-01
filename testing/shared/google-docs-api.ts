@@ -18,7 +18,7 @@ const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const MIN_CALL_GAP_MS = 300;
 let lastCallAt = 0;
 
-async function call<T>(auth: OAuth2Client, method: 'GET' | 'POST' | 'PATCH', url: string, data?: unknown): Promise<T> {
+async function call<T>(auth: OAuth2Client, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, data?: unknown): Promise<T> {
   const wait = lastCallAt + MIN_CALL_GAP_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCallAt = Date.now();
@@ -88,6 +88,20 @@ export async function shareDoc(
   await call(auth, 'POST', `${DRIVE}/${docId}/permissions?sendNotificationEmail=false&fields=id`, {
     type: 'user', role, emailAddress: email,
   });
+}
+
+/**
+ * Remove another user's access to a doc the caller owns. Returns false if the
+ * doc wasn't shared with them.
+ */
+export async function unshareDoc(auth: OAuth2Client, docId: string, email: string): Promise<boolean> {
+  const { permissions } = await call<{ permissions?: { id: string; emailAddress?: string }[] }>(
+    auth, 'GET', `${DRIVE}/${docId}/permissions?fields=permissions(id,emailAddress)`,
+  );
+  const permission = permissions?.find((p) => p.emailAddress?.toLowerCase() === email.toLowerCase());
+  if (!permission) return false;
+  await call(auth, 'DELETE', `${DRIVE}/${docId}/permissions/${permission.id}`);
+  return true;
 }
 
 /** Move a doc the caller owns to the trash. */

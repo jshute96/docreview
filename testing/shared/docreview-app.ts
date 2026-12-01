@@ -74,6 +74,21 @@ export async function refreshComments(page: Page): Promise<void> {
   await expect(page.locator('button[title="Refresh comments"] svg.animate-spin')).toBeHidden();
 }
 
+/**
+ * Refresh the comments page until `arrived` reports that a change made through
+ * a Google API has reached docreview, for at most three refreshes a few seconds
+ * apart. A write to Google isn't always visible to the next read, more so when
+ * it was made through one API and is read through another. Assert on the state
+ * afterwards: this returns after the last refresh whether or not it arrived.
+ */
+export async function refreshCommentsUntil(page: Page, arrived: () => Promise<boolean>): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await page.waitForTimeout(3000);
+    await refreshComments(page);
+    if (await arrived()) return;
+  }
+}
+
 /** Open a doc's comments page in `page` and wait until it can be used. */
 export async function gotoComments(page: Page, docId: string): Promise<void> {
   // The page fetches the doc's threads from an effect, so that response shows

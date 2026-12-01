@@ -8,36 +8,19 @@
 
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import {
-  getDoc, batchUpdate, insertCommentReq, replyReq, createdCommentIds,
-} from '../shared/google-docs-api';
+import { getDoc, batchUpdate, replyReq } from '../shared/google-docs-api';
+import { addComment, tidyScratchDoc } from './scratch';
 import {
   test, expect, ensureTracked, openComments, refreshComments, showAllThreads,
   threadRow, expandThread, dbThread, uniqueWord, type TestUser,
 } from './fixtures';
-
-/** The first two words of the scratch doc ("Scratch document"), which its text always starts with. */
-const ANCHOR = { startIndex: 1, endIndex: 17 };
-
-/** As `user`, add a comment anchored to the start of the scratch doc. Returns the comment ID. */
-async function addComment(user: TestUser, googleDocId: string, text: string): Promise<string> {
-  return createdCommentIds(await batchUpdate(user.google, googleDocId, [insertCommentReq(ANCHOR, text)]))[0];
-}
 
 async function commentThread(user: TestUser, googleDocId: string, commentId: string) {
   return (await getDoc(user.google, googleDocId)).comments?.find((c) => c.commentId === commentId);
 }
 
 test.describe('Comment round trips', () => {
-  // Some tests end with their comment still open, and a test that fails part
-  // way can too, so the owner resolves whatever is open on the scratch doc.
-  test.afterEach(async ({ owner }) => {
-    const { docId: googleDocId } = getFixtureDoc('scratch');
-    const open = ((await getDoc(owner.google, googleDocId)).comments ?? []).filter((c) => c.status === 'OPEN');
-    if (open.length > 0) {
-      await batchUpdate(owner.google, googleDocId, open.map((c) => replyReq({ commentId: c.commentId }, undefined, 'RESOLVE')));
-    }
-  });
+  test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
 
   test('reviewer replies to the owner comment from docreview, then the owner resolves it', async ({ owner, reviewer }) => {
     const { docId: googleDocId } = getFixtureDoc('scratch');
@@ -47,7 +30,7 @@ test.describe('Comment round trips', () => {
     const ownerDocId = await ensureTracked(owner, googleDocId);
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const commentId = await addComment(owner, googleDocId, commentText);
+    const commentId = await addComment(owner, commentText);
 
     // A comment that doesn't involve the reviewer is tracked but kept out of their Inbox.
     await openComments(reviewer, reviewerDocId);
@@ -90,7 +73,7 @@ test.describe('Comment round trips', () => {
     const word = uniqueWord('back');
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const commentId = await addComment(reviewer, googleDocId, `Reviewer comment ${word}`);
+    const commentId = await addComment(reviewer, `Reviewer comment ${word}`);
 
     // My own comment starts in the Inbox. Archive it from the row.
     await openComments(reviewer, reviewerDocId);

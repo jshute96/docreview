@@ -388,6 +388,10 @@ suggestion threads can be covered there.
 - [ ] Progress visible during sync
 
 ### Smart Unarchive
+
+**Files:** `app-multiuser/read-state.spec.ts`
+
+- [x] Archived doc returns to Inbox on a new comment from someone else, and stays archived on my own new comment
 - [ ] Archived doc returns to Inbox on: new inbox comment, new @mention, reshare via Gmail
 - [ ] Extension-triggered comment sync unarchives doc when comment moves to Inbox
 - [ ] Extension-triggered suggestion sync unarchives doc when suggestion moves to Inbox
@@ -407,12 +411,13 @@ suggestion threads can be covered there.
 ### Auto-Status Assignment
 - [ ] Author docs: all new comments go to Inbox
 - [ ] Reviewer docs: only threads you participated in go to Inbox
-- [ ] @mentions always go to Inbox (highest priority)
-- [ ] Muted comments stay muted unless new @mention
+- [x] An @mention on a thread I'm not otherwise part of goes to Inbox
+- [ ] @mentions always go to Inbox (highest priority), including on a resolved thread
+- [x] Muted comments stay muted unless new @mention
 
 ### Comment Updates
 - [ ] New reply on archived comment → unarchives to Inbox
-- [ ] New @mention on muted comment → breaks out to Inbox
+- [x] New @mention on muted comment → breaks out to Inbox
 - [ ] Your own activity marks comment as read
 - [ ] Read count sticky: someone else's new replies never rewrite it, so a manual mark-unread survives
 - [ ] Partial read: a thread read at 3 replies that gains 2 more shows exactly 2 unread messages
@@ -461,10 +466,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Suggestion Updates (Docs API thread sync)
 
-**Files:** `app-multiuser/suggestion-roundtrip.spec.ts`
+**Files:** `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/read-state.spec.ts`
 
-- [ ] Suggestion read count set from my last action: my reply/accept/reject → read; theirs → unread
-- [ ] Suggestion read count sticky across syncs when no new replies and no resolve-state change
+- [x] Suggestion read count set from my last action: my reply/accept/reject → read; theirs → unread
+- [x] Suggestion read count sticky across syncs when no new replies and no resolve-state change
 - [x] Accepting or rejecting a suggestion myself archives it, whoever wrote it
 
 ### Reply & Resolve
@@ -709,18 +714,18 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ## Multi-User Flows
 
-**Files:** `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`
+**Files:** `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/mentions.spec.ts`, `app-multiuser/access.spec.ts`
 
 - [x] Two users, each with tracked docs: docs owned by User A appear with role=Author for A, role=Reviewer for B (if B tracks them)
 - [ ] User A comments on doc → appears in User B's inbox (if B tracks it)
 - [x] User A resolves comment → User B sees it resolved after refresh
 - [ ] User A shares doc with User B → B discovers it via Gmail scan with share notes
-- [ ] User A @mentions User B → comment goes to B's inbox with @Mentioned badge
+- [x] User A @mentions User B → comment goes to B's inbox with @Mentioned badge
 - [ ] User A assigns comment to User B → appears with Assigned badge in B's view
 - [x] User A replies to User B's archived comment → User B's comment unarchives
 - [ ] Doc ownership affects default role assignment on import
-- [ ] User B loses access to doc → access state updates to DENIED on next refresh
-- [ ] User B regains access → auto-recovers to OK state
+- [x] User B loses access to doc → access state updates to NOT_FOUND or DENIED on next refresh (Drive answers 404 for a doc the user can no longer see)
+- [x] User B regains access → auto-recovers to OK state
 
 ---
 

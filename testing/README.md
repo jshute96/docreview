@@ -186,6 +186,10 @@ testing/
     fixture-threads.spec.ts        — each user's view of the static fixture docs
     suggestion-roundtrip.spec.ts   — suggestions: accept, reject, replies, edit access, cross-tab
     comment-roundtrip.spec.ts      — comments: reply, resolve, return to Inbox
+    read-state.spec.ts             — read state, archived doc returning to Inbox
+    mentions.spec.ts               — @-mentions and muted threads
+    access.spec.ts                 — reviewer loses and regains access
+    scratch.ts                     — setup and cleanup for the scratch doc
   gmail_notifications/
     README.md                      — notification testing guide
     *.eml / *.json                 — sample emails and parsed structures

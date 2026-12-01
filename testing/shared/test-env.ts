@@ -11,12 +11,15 @@ import * as path from 'path';
 const PROJECT_DIR = path.resolve(__dirname, '../..');
 const ENV_FILE = path.join(PROJECT_DIR, '.env');
 
-/** Read a value from the .env file */
+/** Read a value from the .env file, without the quotes it may be wrapped in. */
 export function readEnvVar(name: string): string | undefined {
   if (!fs.existsSync(ENV_FILE)) return undefined;
   const content = fs.readFileSync(ENV_FILE, 'utf-8');
   const match = content.match(new RegExp(`^${name}=(.+)$`, 'm'));
-  return match ? match[1].trim() : undefined;
+  if (!match) return undefined;
+  const value = match[1].trim();
+  const quoted = value.match(/^(["'])(.*)\1$/);
+  return quoted ? quoted[2] : value;
 }
 
 /** Production DATABASE_URL from .env */

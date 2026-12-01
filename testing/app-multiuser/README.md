@@ -36,6 +36,9 @@ scripts/run-test.sh testing/app-multiuser/                             # whole s
 scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only tests
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
+scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
+scripts/run-test.sh testing/app-multiuser/mentions.spec.ts             # @-mentions
+scripts/run-test.sh testing/app-multiuser/access.spec.ts               # reviewer loses and regains access
 ```
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.
@@ -88,6 +91,22 @@ docreview `page`, an `api` request context for docreview's own routes, and a
   shows all threads.
 - `threadRow(page, text)` finds a thread in the table by text it shows.
 - `dbThread` and `dbSuggestion` read the user's comment row from the test database.
+
+Write tests on the scratch doc use `scratch.ts`: `suggestWord` and `addComment`
+add a thread as either user, and `tidyScratchDoc(owner)` in an `afterEach`
+closes whatever is still open and returns the doc to the owner's Inbox.
+
+A comment or reply whose text has `+<email>` is stored by Google as a mention of
+that user. Google may email the mentioned account, so `mentions.spec.ts` sends
+the reviewer's test account a few notifications on each run.
+
+`access.spec.ts` removes the reviewer's share of the scratch doc and puts it
+back, before and after its test. If a run is killed in between, run that spec
+again to restore the share.
+
+After a write through a Google API, use `refreshCommentsUntil` when the next
+step depends on docreview having synced it: the write isn't always visible to
+the next read.
 
 Suggestions and anchored comments are made with `batchUpdate()` and the request
 builders in `shared/google-docs-api.ts`. Pass `{ suggest: true }` to make the

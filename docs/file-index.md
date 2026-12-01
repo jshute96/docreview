@@ -336,4 +336,8 @@ Shadcn/ui components:
 | `app-multiuser/fixture-threads.spec.ts` | Read-only tests: each user's view of the static fixture docs, including view-only access |
 | `app-multiuser/suggestion-roundtrip.spec.ts` | Suggestion round trips between two users: accept, reject, replies, edit access, withdrawn suggestion, cross-tab refresh |
 | `app-multiuser/comment-roundtrip.spec.ts` | Comment round trips between two users: reply, resolve, and a reply returning an archived comment to the Inbox |
+| `app-multiuser/read-state.spec.ts` | Suggestion read state as each user acts, and an archived doc returning to the Inbox |
+| `app-multiuser/mentions.spec.ts` | @-mentions: Inbox placement, the Mentioned badge, muted threads, mentions on suggestion replies |
+| `app-multiuser/access.spec.ts` | The reviewer losing and regaining access to a doc |
+| `app-multiuser/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |
