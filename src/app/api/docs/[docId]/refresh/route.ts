@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
 import { prisma } from "@/lib/prisma";
 import { getDriveClient, createDriveService, invalidGrantResponse, isInvalidGrantError, fetchCommentData, fetchDocData, fetchFileTextViaExport, driveUrlFor, isDriveErrorCode, commentsAreHidden, COMMENT_VISIBILITY_FIELDS } from "@/lib/google-drive";
-import type { ThreadMap, SuggestionContent, DriveSuggestion, DriveDoc, DocDataResult } from "@/lib/google-drive";
+import type { ThreadMap, SuggestionContent, DriveDoc, DocDataResult } from "@/lib/google-drive";
 import { upsertDocsAndSyncComments } from "@/lib/refresh";
 import { docWithCommentsInclude, stripServerOnly } from "@/lib/doc-queries";
 import { logError, logWarning } from "@/lib/log";
@@ -45,6 +45,7 @@ export async function POST(
   let viewedByMeTime: string | null = null;
   // Undefined when the response carried no `capabilities` object.
   let canComment: boolean | null | undefined;
+  let canEdit: boolean | null | undefined;
   try {
     const drive = createDriveService(driveAuth);
     const fileRes = await drive.files.get({
@@ -55,6 +56,7 @@ export async function POST(
     const f = fileRes.data;
     viewedByMeTime = f.viewedByMeTime ?? null;
     canComment = f.capabilities?.canComment;
+    canEdit = f.capabilities?.canEdit;
     const isOwner = f.owners?.some((o) => o.me === true) ?? false;
     driveDoc = {
       googleDocId: f.id!,
@@ -117,7 +119,7 @@ export async function POST(
           return null;
         }),
         (mimeType === GoogleMimeType.Doc
-          ? fetchDocData(driveAuth, doc.googleDocId).catch((err) => {
+          ? fetchDocData(driveAuth, doc.googleDocId, userEmail).catch((err) => {
               // An expired token was already logged by fetchDocData (the raw
               // gaxios error would include the refresh token).
               if (!isInvalidGrantError(err)) logWarning("[Refresh] fetchDocData failed:", err);
@@ -130,7 +132,6 @@ export async function POST(
                 // keeps the empty list from being read as authoritative if the
                 // stored mimeType and Drive's ever disagree.
                 (text): DocDataResult => ({
-                  suggestions: [] as DriveSuggestion[],
                   suggestionContent: {} as Record<string, SuggestionContent>,
                   documentText: text,
                   suggestionsUnavailable: "error",
@@ -146,11 +147,11 @@ export async function POST(
         docId,
         prefetched: {
           ...(commentResult?.comments ? { comments: commentResult.comments } : {}),
-          // The flag must travel with the list: an empty `suggestions` from a
-          // doc we couldn't read must not look like a doc with none left open.
+          // The flag must travel with the threads: a doc we couldn't read must
+          // not look like a doc with no suggestions left open.
           ...(docDataResult
             ? {
-                suggestions: docDataResult.suggestions,
+                ...(docDataResult.suggestionThreads ? { suggestionThreads: docDataResult.suggestionThreads } : {}),
                 ...(docDataResult.suggestionsUnavailable
                   ? { suggestionsUnavailable: docDataResult.suggestionsUnavailable }
                   : {}),
@@ -173,6 +174,12 @@ export async function POST(
         threadMap = {};
         for (const t of commentResult.threads) threadMap[t.id] = t;
       }
+      // Suggestion threads are keyed by suggest.xxx, so they never collide
+      // with comment (disco) keys.
+      if (docDataResult?.suggestionThreads) {
+        threadMap ??= {};
+        for (const t of docDataResult.suggestionThreads) threadMap[t.thread.id] = t.thread;
+      }
       if (docDataResult) {
         uiContent = { suggestions: docDataResult.suggestionContent, documentText: docDataResult.documentText };
       }
@@ -190,6 +197,7 @@ export async function POST(
     // Extra fields so the client can skip separate /comments + /content fetches
     ...(threadMap !== undefined && { threads: threadMap }),
     ...(commentsForbidden !== undefined && { forbidden: commentsForbidden }),
+    ...(typeof canEdit === "boolean" && { canEdit }),
     viewedByMeTime,
     ...(uiContent && {
       suggestionContent: uiContent.suggestions,

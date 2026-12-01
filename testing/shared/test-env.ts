@@ -76,3 +76,21 @@ export function getFirstTestUser(): { user: string; user_id: string } | undefine
   const users = JSON.parse(fs.readFileSync(usersFile, 'utf-8'));
   return users.find((u: { user_id?: string }) => u.user_id);
 }
+
+/** Where `testing/setup-fixtures.ts` records the fixture docs it created (gitignored). */
+export const FIXTURES_FILE = path.join(PROJECT_DIR, 'testing', 'fixtures.json');
+
+/** The two roles the two-user tests act as. */
+export type FixtureRole = 'owner' | 'reviewer';
+
+/**
+ * Emails of the two accounts used by the two-user tests: the first entry in
+ * test_users.json owns the fixture docs and the second one reviews them.
+ */
+export function getFixtureUsers(): Record<FixtureRole, string> {
+  const usersFile = path.join(PROJECT_DIR, 'testing', 'test_users.json');
+  if (!fs.existsSync(usersFile)) throw new Error('testing/test_users.json not found');
+  const users = JSON.parse(fs.readFileSync(usersFile, 'utf-8')) as { user: string }[];
+  if (users.length < 2) throw new Error('testing/test_users.json needs at least two users');
+  return { owner: users[0].user, reviewer: users[1].user };
+}

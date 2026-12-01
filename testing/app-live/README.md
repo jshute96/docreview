@@ -9,6 +9,10 @@ comment fetching, doc list with real data, etc.
 1. Set up the test database: `testing/setup-test-db.sh`
 2. Valid Google OAuth credentials in `.env`
 3. A valid session for a test user in the test database (see Bootstrap below)
+4. For `comments.spec.ts`, the fixture docs: `npx tsx testing/setup-fixtures.ts`.
+   That script acts as both test users, so both must have logged in first
+   (see `../app-multiuser/README.md`). The scratch doc must be in the test
+   user's Inbox, where it is unless someone archived it.
 
 ## Bootstrap
 

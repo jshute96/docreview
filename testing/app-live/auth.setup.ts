@@ -12,14 +12,12 @@
 import { test as setup, expect } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { getTestDb, disconnectTestDb } from '../shared/test-db';
+import { disconnectTestDb } from '../shared/test-db';
 import { getFirstTestUser } from '../shared/test-env';
+import { getSessionCookie } from '../shared/test-session';
 
 const AUTH_DIR = path.join(__dirname, '.auth');
 const AUTH_FILE = path.join(AUTH_DIR, 'user.json');
-
-/** Cookie name NextAuth v5 uses for database sessions over HTTP */
-const SESSION_COOKIE = 'authjs.session-token';
 
 setup('authenticate', async ({ page, context }) => {
   // Try to reuse saved auth state first
@@ -39,32 +37,8 @@ setup('authenticate', async ({ page, context }) => {
   const testUser = getFirstTestUser();
   if (!testUser) throw new Error('No test user found in test_users.json');
 
-  const db = getTestDb();
   try {
-    const session = await (db as any).session.findFirst({
-      where: {
-        expires: { gt: new Date() },
-        user: { email: testUser.user },
-      },
-      orderBy: { expires: 'desc' },
-    });
-
-    if (!session) {
-      throw new Error(
-        `No valid session for ${testUser.user} in the test database.\n` +
-        'Log in manually first:\n' +
-        '  1. testing/dev-test.sh          # start test server on port 3009\n' +
-        '  2. testing/open-browser-live.sh  # open Chrome and log in'
-      );
-    }
-
-    // Set the session cookie
-    await context.addCookies([{
-      name: SESSION_COOKIE,
-      value: session.sessionToken,
-      domain: 'localhost',
-      path: '/',
-    }]);
+    await context.addCookies([await getSessionCookie(testUser.user)]);
 
     // Verify the session works
     await page.goto('/login');

@@ -1,0 +1,104 @@
+# App Multi-User Tests
+
+Tests that run docreview against real Google Docs as two Google accounts: an
+**owner**, who owns the fixture docs, and a **reviewer**, who they are shared
+with. The accounts are the first two entries in `testing/test_users.json`.
+
+Tests change Google Docs in two ways and check the result in the other one:
+
+- through the Drive and Docs APIs, acting as either user (`shared/google-docs-api.ts`);
+- through the docreview UI, in a browser session for either user.
+
+No test signs in to Google or opens the Google Docs editor.
+
+## Prerequisites
+
+1. Set up the test database: `testing/setup-test-db.sh`
+2. Log in both users by hand, once. Google blocks sign-in from automated
+   browsers, so this can't be scripted:
+
+   ```bash
+   testing/dev-test.sh                     # start the test server on port 3009
+   testing/open-browser-live.sh            # log in as the first user
+   testing/open-browser-live.sh --user 2   # log in as the second user
+   ```
+
+   The login stores a docreview session and Google OAuth tokens in the test
+   database. Tests reuse both, so the browsers can be closed afterwards. Log
+   in again when a test reports that a user has no valid session or Google
+   account.
+3. Create the fixture docs, once: `npx tsx testing/setup-fixtures.ts`
+
+## Run
+
+```bash
+scripts/run-test.sh testing/app-multiuser/                             # whole suite
+scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only tests
+scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
+scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
+```
+
+The suite is run on demand. It is not part of `pnpm test:e2e`.
+
+## Fixture docs
+
+`testing/setup-fixtures.ts` creates three docs in the owner's Drive and records
+their IDs and thread states in `testing/fixtures.json` (gitignored). It creates
+only the docs that aren't recorded yet.
+
+| Name | Shared with the reviewer as | Contents |
+|------|-----------------------------|----------|
+| `threads` | commenter | Comments and suggestions by both users in each state: open, replied to, resolved, accepted, rejected |
+| `viewer` | viewer | One comment and one suggestion, which a viewer can't read |
+| `scratch` | commenter | Nearly empty; write tests add and close their own comments and suggestions here |
+
+To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
+old doc is moved to the owner's trash. The `scratch` doc gains closed comment
+and suggestion threads on each run of the write tests, so recreate it now and
+then. `app-live/comments.spec.ts` uses the `scratch` doc too.
+
+Don't edit the fixture docs by hand. The read-only tests compare docreview with
+the states recorded in `fixtures.json`.
+
+## Keeping Google API use low
+
+These tests use real accounts, so they are written to send little traffic:
+
+- Fixture docs are reused. A test run creates no documents.
+- Tests make a few API calls each, and `shared/google-docs-api.ts` leaves a gap
+  between calls.
+- Each user's page may make at most 60 docreview API requests per test (most of
+  them make docreview call Google). Past that, `fixtures.ts` closes the browser
+  and fails the test, with the page's recent activity in the error. This guard
+  exists because comments pages that kept reloading under the dev server once
+  sent Google several hundred calls a minute.
+- The suite runs with one worker and no retries, and stops at the first failed
+  test, so a test stopped by the request budget ends the run.
+
+## Writing tests
+
+`fixtures.ts` provides `owner` and `reviewer` fixtures. Each has a signed-in
+docreview `page`, an `api` request context for docreview's own routes, and a
+`google` client for the Docs and Drive helpers.
+
+- `trackFresh(user, googleDocId)` removes the user's record of the doc and adds
+  it again, so the next refresh is a first sync. Use it for read-only tests.
+- `ensureTracked(user, googleDocId)` keeps an existing record.
+- `openComments(user, docId)` opens the comments page, refreshes from Google and
+  shows all threads.
+- `threadRow(page, text)` finds a thread in the table by text it shows.
+- `dbThread` and `dbSuggestion` read the user's comment row from the test database.
+
+Suggestions and anchored comments are made with `batchUpdate()` and the request
+builders in `shared/google-docs-api.ts`. Pass `{ suggest: true }` to make the
+edits in a batch as suggestions.
+
+Three things to know about the Docs API:
+
+- An insertion next to an open suggestion by the same author is merged into
+  that suggestion, and no new suggestion is reported.
+- Inserted suggestion text shifts the document indexes after it, so make
+  multiple suggestions from the bottom of the doc up, or read the doc again.
+- A read just after a post is edited or deleted can still return the old post
+  for a second or two. Poll with a few spaced reads (see `GOOGLE_POLL` in
+  `suggestion-roundtrip.spec.ts`) when checking Google after such a write.

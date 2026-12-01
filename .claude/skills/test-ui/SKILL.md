@@ -18,7 +18,8 @@ $ARGUMENTS
 
 These are production Google services. Every action you take (creating a doc, posting a comment, sending an email) is real and visible to other users.
 
-- **Limit creation**: Create at most 1-2 documents per test session unless the user explicitly asks for more. Same for comments — don't spam.
+- **Limit creation**: Prefer the `scratch` fixture doc. Create at most 1-2 new documents per test session unless the user explicitly asks for more. Same for comments — don't spam.
+- **Watch request volume**: A docreview page that keeps reloading or refetching makes docreview call Google hundreds of times a minute. If a page looks stuck, close it and check `logs/` before doing anything else.
 - **Don't loop**: If an action fails, report the error and stop. Do not retry the same action repeatedly.
 - **Don't modify what you didn't create**: Don't edit or delete documents that existed before this session unless explicitly told to.
 - **Don't share or email** unless explicitly asked. Don't modify document permissions.
@@ -28,16 +29,38 @@ These are production Google services. Every action you take (creating a doc, pos
 
 As you test interactively, you'll discover new actions, workarounds, or patterns that aren't documented here yet. When you learn something repeatable — a new UI action, a useful query, a Playwright trick, or a workflow sequence — add it to this skill file so it's available for future interactive testing and test scripts. Keep entries concise and follow the style of existing sections.
 
-## Login
+## Test Server and Login
 
-1. Read test user credentials from `testing/test_users.json` in the project root. For single-browser testing, pick the first user. For multi-user testing, log in each browser with a different user.
-2. Navigate to `http://localhost:3000`. It redirects to `/login`.
-3. Click "Sign in with Google".
-4. On the Google sign-in page, enter the `user` field value (just the username, not a full email — Google accepts it), click Next.
-5. Enter the `password` field value, click Next.
-6. Google may show an "unverified app" warning — click **Continue**.
-7. Google shows an OAuth consent screen — click **Continue** (may appear twice).
-8. You land on `http://localhost:3000/docs` — the Docreview inbox.
+Interactive testing uses the test server on port 3009, which runs against the
+`docreview_test` database, not the dev server on port 3000.
+
+1. Start it with `testing/dev-test.sh` (in the background) if nothing is listening on port 3009.
+2. Check who is logged in: `scripts/query_test_database.sh "SELECT u.email, max(s.expires) FROM users u JOIN sessions s ON s.user_id = u.user_id GROUP BY 1"`.
+3. If a test user has no unexpired session, ask the user to log in by hand. **Never
+   script the Google sign-in and never read the passwords in `testing/test_users.json`.**
+   Google rejects sign-in from automated browsers, and repeated attempts lock the
+   account behind a verification prompt. The user logs in with:
+   - `testing/open-browser-live.sh` for the first test user
+   - `testing/open-browser-live.sh --user 2` for the second
+4. A manual login leaves a docreview session and Google OAuth tokens in the test
+   database. With those you can work without a Google-signed-in browser:
+   - **Docreview UI**: set the `authjs.session-token` cookie from the user's session
+     (see `testing/shared/test-session.ts`), as the `testing/app-multiuser/` fixtures do.
+   - **Google Docs changes**: use the Drive and Docs API helpers in
+     `testing/shared/google-docs-api.ts` with `getTestAuthClient(email)`. They create
+     and share docs, add anchored comments, make suggestions (`{ suggest: true }`),
+     reply, resolve, accept, reject and withdraw.
+
+The Playwright MCP browsers are only signed in to Google if the user has logged in
+inside them, so prefer the API helpers over the Google Docs editor for changing docs.
+
+## Fixture Docs
+
+`testing/setup-fixtures.ts` keeps three reusable Google Docs (recorded in
+`testing/fixtures.json`): `threads` (threads in each state, read-only), `viewer`
+(shared view-only) and `scratch` (for write tests). Use the `scratch` doc for
+interactive writes instead of creating a new document. See
+`testing/app-multiuser/README.md`.
 
 ## Allowed Sites
 
@@ -45,13 +68,17 @@ Only visit these domains:
 
 | Site | URL | Purpose |
 |------|-----|---------|
-| Docreview | http://localhost:3000 | Main app — doc list at /docs, comments at /comments/{id} |
+| Docreview | http://localhost:3009 | Test server — doc list at /docs, comments at /comments/{id} |
 | Google Docs | https://docs.google.com | View/edit documents, manage comments |
 | Google Drive | https://drive.google.com | File management, sharing |
 | Gmail | https://mail.google.com | Check notification emails |
 | New Doc | https://doc.new | Creates a new Google Doc |
 
 ## Google Docs Actions
+
+These steps drive the Google Docs editor, so they need a browser the user has
+signed in to Google by hand. Where an API helper can make the same change
+(see Test Server and Login), use the helper instead.
 
 ### Create a document
 1. Open a new browser tab.
@@ -86,7 +113,7 @@ Suggestion for doc contents:
 ### Resolve a comment
 Click the comment, then click "Mark as resolved and hide discussion".
 
-## Docreview Actions (localhost:3000)
+## Docreview Actions (localhost:3009)
 
 ### Doc list page (/docs)
 
@@ -129,7 +156,7 @@ To test interactions between users (sharing, commenting, notifications), open a 
 - **Browser 1** uses `mcp__playwright__browser_*` tools (the default Playwright MCP plugin).
 - **Browser 2** uses `mcp__playwright2__browser_*` tools (configured in `.mcp.json`).
 - Each browser maintains its own cookies, login state, and user data directory.
-- Log in each browser with a different test user from `testing/test_users.json`.
+- Each browser needs a different test user. Give each one that user's docreview session cookie, or have the user log in by hand inside it (see Test Server and Login).
 
 ### Browser Identification
 
@@ -143,7 +170,7 @@ The label tab stays open as tab 0 so the window is always identifiable.
 
 ### Workflow
 
-1. Open both browsers and log in with different test users.
+1. Open both browsers, each with a different test user's session.
 2. Perform actions in one browser (e.g., share a doc, add a comment) and observe the effect in the other (e.g., sharing email arrives, comment notification appears, docreview inbox updates).
 3. Use the database to verify state from both users' perspectives by querying with each user's `user_id`.
 
@@ -204,48 +231,46 @@ await page.waitForTimeout(3000);
 
 You can check local database state to verify that UI actions had the expected effect, or to understand the current state of docs and comments.
 
-**IMPORTANT: Use `scripts/query_database.sh` for all database queries.** This script connects via a readonly PostgreSQL user (`docreview_ro`) so it cannot accidentally modify data, and does not require permission prompts.
+**IMPORTANT: Use `scripts/query_test_database.sh` for all database queries against the test server's database** (`scripts/query_database.sh` reads the dev database instead, with the same options). Both connect via a readonly PostgreSQL user (`docreview_ro`) so they cannot accidentally modify data, and do not require permission prompts.
 
 ### How to query
 
 ```bash
 # Run a query
-scripts/query_database.sh "SELECT count(*) FROM docs"
+scripts/query_test_database.sh "SELECT count(*) FROM docs"
 
 # Expanded display (one column per line)
-scripts/query_database.sh -x "SELECT * FROM docs LIMIT 3"
+scripts/query_test_database.sh -x "SELECT * FROM docs LIMIT 3"
 
 # Dump table schemas
-scripts/query_database.sh --schema           # all tables
-scripts/query_database.sh --schema comments  # one table
+scripts/query_test_database.sh --schema           # all tables
+scripts/query_test_database.sh --schema comments  # one table
 
 # From a file
-scripts/query_database.sh -f query.sql
+scripts/query_test_database.sh -f query.sql
 ```
 
 ### Filtering by test user
 
-All app data is scoped to a `user_id`. The test user's `user_id` is stored in `testing/test_users.json`. If it's not there yet, look it up:
+All app data is scoped to a `user_id`. Look the test users' IDs up in the test database (don't open `testing/test_users.json` for them, since it holds the passwords):
 
 ```bash
-scripts/query_database.sh "SELECT user_id FROM users WHERE email = '<user>@gmail.com'"
+scripts/query_test_database.sh "SELECT user_id, email FROM users"
 ```
-
-Then store it in `test_users.json` for future use.
 
 Always filter queries by `user_id` to see only the test user's data:
 
 ```bash
 # List docs for the test user
-scripts/query_database.sh "SELECT doc_id, title, status, role FROM docs WHERE user_id = '<user_id>'"
+scripts/query_test_database.sh "SELECT doc_id, title, status, role FROM docs WHERE user_id = '<user_id>'"
 
 # List comments for a doc
-scripts/query_database.sh "SELECT c.comment_id, c.google_comment_id, c.resolved, c.status, c.reply_count
+scripts/query_test_database.sh "SELECT c.comment_id, c.google_comment_id, c.resolved, c.status, c.reply_count
 FROM comments c JOIN docs d ON c.doc_id = d.doc_id
 WHERE d.user_id = '<user_id>' AND d.title = 'Some Doc Title'"
 
 # Check labels
-scripts/query_database.sh "SELECT l.name, l.color FROM labels l WHERE l.user_id = '<user_id>'"
+scripts/query_test_database.sh "SELECT l.name, l.color FROM labels l WHERE l.user_id = '<user_id>'"
 ```
 
 ## Automated Playwright Tests

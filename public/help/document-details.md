@@ -64,7 +64,7 @@ Like the document list, comment rows are highlighted for urgency:
 
 Click a comment row to expand it and see the full thread. The expanded view shows:
 
-- A grey **Resolved** bar across the top if the thread has been resolved. The reply that resolved or reopened it is marked **Resolved** or **Reopened** (for suggestions, **Accepted** or **Rejected**). When there is no such reply, such as a suggestion loaded without the Chrome extension, the last message is marked **(Resolved)** instead: the thread is known to be resolved, but not how.
+- A grey **Resolved** bar across the top if the thread has been resolved. The reply that resolved or reopened it is marked **Resolved** or **Reopened** (for suggestions, **Accepted** or **Rejected**). When there is no such reply, such as a suggestion whose thread hasn't loaded, the last message is marked **(Resolved)** instead: the thread is known to be resolved, but not how.
 - The original comment text with the quoted document text it refers to.
 - Any links in the comment text are clickable and open in a new tab, so you don't lose your place in Docreview.
 - All replies in chronological order. Unread messages have a blue bar on their left edge and a bold author name, and an "N unread" line separates them from the messages above that you've already read.
@@ -82,16 +82,18 @@ If a thread can't be shown, the expanded view says why instead of the messages: 
 
 ## Suggestions
 
-Suggestions (tracked changes) appear in the same table as comments. They show the proposed insertion, deletion, or edit text. Suggestions have some limitations compared to comments:
+Suggestions (tracked changes) appear in the same table as comments. They show the proposed insertion, deletion, or edit text, or a description such as "Format: bold" for formatting changes. Accepted and rejected suggestions stay in the table as resolved, like resolved comments.
 
-- You can't reply to suggestions directly from Docreview.
-- You can't edit or delete a suggestion from Docreview — Google's API doesn't offer it.
-- Creation and modification dates are approximate.
-- The "Mine" and "Replied" filters don't apply to suggestions.
+Expand a suggestion to see its discussion thread, then:
 
-When the Chrome extension is active and a doc tab is open, you can **Refresh** a suggestion to re-read its current state from the document. The Refresh button is greyed out when the extension isn't available or the suggestion doesn't have a disco ID for navigation.
+- **Reply** to it, or **Reply & Archive**.
+- **Accept** or **Reject** it. If you've typed a reply, it's posted first. Accepting needs edit access to the document; you can reject if you can edit it or if it's your own suggestion. Without that access, the buttons are disabled.
+- Edit or delete your own replies from the menu next to them. The suggestion itself can't be edited or deleted from Docreview.
+- **Refresh** it to re-read its current state from Google Docs.
 
-You can still archive, mute, star, and filter suggestions like regular comments.
+**Open** jumps to the suggestion in the document. The Mine, Replied, @Mentioned and Unread filters work for suggestions just as for comments, and you can archive, mute and star them too.
+
+A suggestion Docreview has only seen through a Gmail notification so far is linked to the document when you expand it (or refresh it), and then replying, accepting and rejecting become available. On documents where Google won't show you the comment threads, suggestions show their text only.
 
 Suggestions are only tracked for Google Docs. Markdown files from Drive get comments only.
 

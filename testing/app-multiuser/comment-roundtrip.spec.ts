@@ -1,0 +1,112 @@
+/**
+ * Write round trips for comments, between two users, on the scratch doc.
+ *
+ * One user adds a comment through the Docs API. The tests then drive the
+ * docreview UI as one or both users and check the result in Google and in
+ * docreview's database.
+ */
+
+import { CommentStatus } from '@prisma/client';
+import { getFixtureDoc } from '../shared/fixtures-file';
+import {
+  getDoc, batchUpdate, insertCommentReq, replyReq, createdCommentIds,
+} from '../shared/google-docs-api';
+import {
+  test, expect, ensureTracked, openComments, refreshComments, showAllThreads,
+  threadRow, expandThread, dbThread, uniqueWord, type TestUser,
+} from './fixtures';
+
+/** The first two words of the scratch doc ("Scratch document"), which its text always starts with. */
+const ANCHOR = { startIndex: 1, endIndex: 17 };
+
+/** As `user`, add a comment anchored to the start of the scratch doc. Returns the comment ID. */
+async function addComment(user: TestUser, googleDocId: string, text: string): Promise<string> {
+  return createdCommentIds(await batchUpdate(user.google, googleDocId, [insertCommentReq(ANCHOR, text)]))[0];
+}
+
+async function commentThread(user: TestUser, googleDocId: string, commentId: string) {
+  return (await getDoc(user.google, googleDocId)).comments?.find((c) => c.commentId === commentId);
+}
+
+test.describe('Comment round trips', () => {
+  // Some tests end with their comment still open, and a test that fails part
+  // way can too, so the owner resolves whatever is open on the scratch doc.
+  test.afterEach(async ({ owner }) => {
+    const { docId: googleDocId } = getFixtureDoc('scratch');
+    const open = ((await getDoc(owner.google, googleDocId)).comments ?? []).filter((c) => c.status === 'OPEN');
+    if (open.length > 0) {
+      await batchUpdate(owner.google, googleDocId, open.map((c) => replyReq({ commentId: c.commentId }, undefined, 'RESOLVE')));
+    }
+  });
+
+  test('reviewer replies to the owner comment from docreview, then the owner resolves it', async ({ owner, reviewer }) => {
+    const { docId: googleDocId } = getFixtureDoc('scratch');
+    const word = uniqueWord('note');
+    const commentText = `Owner comment ${word}`;
+    const replyText = `Reviewer reply ${word}`;
+    const ownerDocId = await ensureTracked(owner, googleDocId);
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+
+    const commentId = await addComment(owner, googleDocId, commentText);
+
+    // A comment that doesn't involve the reviewer is tracked but kept out of their Inbox.
+    await openComments(reviewer, reviewerDocId);
+    const reviewerRow = threadRow(reviewer.page, word);
+    await expect(reviewerRow).toHaveCount(1);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({
+      resolved: false, isThreadAuthor: false, isReplyAuthor: false, status: CommentStatus.ARCHIVED,
+    });
+
+    // The reviewer replies from docreview.
+    await expandThread(reviewerRow);
+    await reviewerRow.locator('textarea[placeholder="Reply..."]').fill(replyText);
+    await reviewerRow.getByTitle('Reply to this comment').click();
+    await expect(reviewerRow.locator('.ml-8', { hasText: replyText })).toBeVisible({ timeout: 30_000 });
+    expect((await commentThread(reviewer, googleDocId, commentId))?.replies?.map((p) => p.content)).toEqual([replyText]);
+
+    // The owner sees the reply as unread on their own comment.
+    await openComments(owner, ownerDocId);
+    const ownerRow = threadRow(owner.page, word);
+    await expect(ownerRow.getByTitle('You started this thread')).toHaveCount(1);
+    const ownerBefore = await dbThread(owner, googleDocId, commentId);
+    expect(ownerBefore).toMatchObject({ resolved: false, isThreadAuthor: true, replyCount: 1, status: CommentStatus.INBOX });
+    expect(ownerBefore!.readMessageCount).toBe(1);
+
+    // The owner resolves it from docreview.
+    await expandThread(ownerRow);
+    await ownerRow.getByTitle('Mark this comment as resolved').click();
+    await expect.poll(async () => (await dbThread(owner, googleDocId, commentId))?.resolved, { timeout: 30_000 }).toBe(true);
+    expect((await commentThread(owner, googleDocId, commentId))?.status).toBe('RESOLVED');
+
+    // The reviewer sees it resolved after a refresh.
+    await refreshComments(reviewer.page);
+    await showAllThreads(reviewer.page);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({ resolved: true, isReplyAuthor: true });
+    await expect(threadRow(reviewer.page, word).getByTitle('This comment has been resolved').first()).toBeVisible();
+  });
+
+  test('a reply from the owner returns the reviewer\'s archived comment to the Inbox', async ({ owner, reviewer }) => {
+    const { docId: googleDocId } = getFixtureDoc('scratch');
+    const word = uniqueWord('back');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+
+    const commentId = await addComment(reviewer, googleDocId, `Reviewer comment ${word}`);
+
+    // My own comment starts in the Inbox. Archive it from the row.
+    await openComments(reviewer, reviewerDocId);
+    const row = threadRow(reviewer.page, word);
+    expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({
+      isThreadAuthor: true, status: CommentStatus.INBOX,
+    });
+    await row.getByTitle('Hide this comment', { exact: true }).click();
+    await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.status).toBe(CommentStatus.ARCHIVED);
+
+    await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, `Owner reply ${word}`)]);
+
+    // The next refresh brings it back, with the reply unread.
+    await refreshComments(reviewer.page);
+    const after = await dbThread(reviewer, googleDocId, commentId);
+    expect(after).toMatchObject({ status: CommentStatus.INBOX, replyCount: 1 });
+    expect(after!.readMessageCount).toBeLessThan(2);
+  });
+});

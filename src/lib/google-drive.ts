@@ -3,14 +3,19 @@ import { docs as createDocs, type docs_v1 } from "@googleapis/docs";
 import { OAuth2Client } from "google-auth-library";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { DocRole, SuggestionType } from "@prisma/client";
+import { DocRole } from "@prisma/client";
 import { OFFLINE_MODE, OfflineModeError } from "@/lib/offline";
 import { logError, logWarning, logInfo } from "@/lib/log";
 import { withProgressLogging } from "./promise-utils";
 import { formatDate } from "./utils";
 import { GoogleMimeType, SUPPORTED_MIME_TYPES } from "@/lib/mime-types";
+import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
+import { computeMentionedMeUnreplied } from "@/lib/mentions";
 
 export { SUPPORTED_MIME_TYPES };
+// Lives in mentions.ts so the suggestion-thread parser can share it without
+// importing this module; re-exported for existing callers.
+export { computeMentionedMeUnreplied };
 
 /** Detect expired/revoked OAuth refresh token (Google returns 400 invalid_grant) */
 export function isInvalidGrantError(err: unknown): boolean {
@@ -30,6 +35,22 @@ export function isDriveErrorCode(err: unknown, code: number): boolean {
   if (codeField === code || codeField === String(code)) return true;
   const statusField = (err as { status?: number | string }).status;
   return statusField === code || statusField === String(code);
+}
+
+/**
+ * Whether a Google API error is a rate-limit or quota refusal. Google sends
+ * some of these as 403 (reasons `rateLimitExceeded`, `userRateLimitExceeded`,
+ * `quotaExceeded`), so a 403 alone doesn't mean access was denied.
+ */
+export function isRateLimitError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as {
+    errors?: Array<{ reason?: string }>;
+    response?: { data?: { error?: { status?: string; errors?: Array<{ reason?: string }> } } };
+  };
+  const reasons = [...(e.errors ?? []), ...(e.response?.data?.error?.errors ?? [])].map((x) => x?.reason ?? "");
+  if (reasons.some((r) => /ratelimit|quota/i.test(r))) return true;
+  return e.response?.data?.error?.status === "RESOURCE_EXHAUSTED";
 }
 
 /**
@@ -255,39 +276,6 @@ export function deriveCommentFlags(
   return { isThreadAuthor, isReplyAuthor, iResolvedIt, isRead };
 }
 
-/**
- * Compute mentionedMeUnreplied from per-reply mention and authorship flags.
- * Shared by parseDriveComment (Drive API data) and computeMentionFlags
- * (extension DOM data) — keep them in sync.
- *
- * Logic: find the last reply that @mentions the user. If no reply after that
- * is authored by the user, the mention is "unreplied". If only the top-level
- * comment mentions the user (no reply mentions), unreplied means the user
- * has never replied at all.
- */
-export function computeMentionedMeUnreplied(
-  topLevelMentioned: boolean,
-  replyMentionedFlags: boolean[],
-  replyAuthorMeFlags: boolean[],
-): boolean {
-  const anyReplyMention = replyMentionedFlags.some(Boolean);
-  if (!topLevelMentioned && !anyReplyMention) return false;
-
-  let lastMentionIdx = -1;
-  for (let i = replyMentionedFlags.length - 1; i >= 0; i--) {
-    if (replyMentionedFlags[i]) { lastMentionIdx = i; break; }
-  }
-  if (lastMentionIdx === -1 && topLevelMentioned) {
-    // Only the top-level comment mentions the user
-    return !replyAuthorMeFlags.some(Boolean);
-  }
-  if (lastMentionIdx >= 0) {
-    const hasMyReplyAfter = replyAuthorMeFlags.slice(lastMentionIdx + 1).some(Boolean);
-    return !hasMyReplyAfter;
-  }
-  return false;
-}
-
 // Raw Drive API comment shape — loose type covering the superset of fields
 // that fetchCommentData may request.  Used only by the parsing helpers below.
 export type RawDriveComment = {
@@ -449,8 +437,9 @@ export interface CommentDataResult {
   permissionDenied?: boolean;
 }
 
-/** `files.get` fields needed by {@link commentsAreHidden}. */
-export const COMMENT_VISIBILITY_FIELDS = "capabilities(canComment)";
+/** `files.get` capability fields: `canComment` for {@link commentsAreHidden},
+ *  and `canEdit`, which the client uses to disable Accept/Reject on suggestions. */
+export const COMMENT_VISIBILITY_FIELDS = "capabilities(canComment,canEdit)";
 
 /**
  * Whether Drive is withholding this doc's comments from the user, as opposed to
@@ -586,26 +575,18 @@ export async function fetchCommentData(
   };
 }
 
-export interface DriveSuggestion {
-  id: string;
-  suggestionType: SuggestionType;
-  insertedText: string;
-  deletedText: string;
-  /** Human-readable description for non-text suggestions (e.g. "Format: Bold", "Add link: ..."). */
-  description?: string;
-}
-
+/** A suggestion's display content, parsed from Google's `summaryText` (see
+ *  `parseSuggestionSummary`). Text is as Google shows it: whitespace collapsed,
+ *  long text truncated with "…". */
 export interface SuggestionContent {
   insertedText: string;
   deletedText: string;
-  /** Human-readable description for non-text suggestions (e.g. "Format: Bold", "Add link: ..."). */
+  /** Google's summary for non-text suggestions (e.g. "Format: bold, font"). */
   description?: string;
-  /** The text that a non-text suggestion applies to (e.g. the text being reformatted). */
-  anchorText?: string;
 }
 
 /**
- * Why `suggestions` came back empty when it wasn't because the doc has none.
+ * Why there's no suggestion thread list, when it isn't because the doc has none.
  * The parallel of `permissionDenied` on {@link CommentDataResult}: an empty
  * array alone can't be told apart from "we weren't allowed to look".
  *  - `denied` — Drive refused the document or its suggestions. Won't change on
@@ -618,58 +599,24 @@ export type SuggestionsUnavailable = "denied" | "error";
 export interface DocDataResult {
   /** Full document text (with suggestion text inlined). Null on permission error. */
   documentText: string | null;
-  /** Suggestion content keyed by suggestion ID — for UI display (diffs). */
+  /** Suggestion content keyed by suggestion ID — for UI display, from each
+   *  thread's `summaryText`. */
   suggestionContent: Record<string, SuggestionContent>;
-  /** DriveSuggestion[] — for DB sync (type classification + content hashing). */
-  suggestions: DriveSuggestion[];
-  /** Set when `suggestions` is empty because we couldn't read them, not because
-   *  the doc has none. Absent means the empty list is authoritative — callers
-   *  may conclude every suggestion they know about has been closed. */
+  /** Set when the suggestion threads couldn't be read, not because the doc has
+   *  none. Absent means the thread list is authoritative — callers may conclude
+   *  every suggestion they know about that isn't in it no longer exists. */
   suggestionsUnavailable?: SuggestionsUnavailable;
-}
-
-/**
- * Generate a human-readable description from a Docs API SuggestedTextStyle change.
- * Handles all 11 fields from the TextStyleSuggestionState API object:
- * bold, italic, underline, strikethrough, smallCaps, baselineOffset,
- * fontSize, weightedFontFamily, foregroundColor, backgroundColor, link.
- * Returns null if the change can't be described.
- */
-function describeTextStyleChange(change: docs_v1.Schema$SuggestedTextStyle): string | null {
-  const state = change.textStyleSuggestionState;
-  const style = change.textStyle;
-  if (!state || !style) return null;
-
-  const parts: string[] = [];
-
-  // Link changes imply underline/color changes — show just the link.
-  if (state.linkSuggested) {
-    const url = style.link?.url;
-    parts.push(url ? `Add link: ${url}` : "Remove link");
-    return parts.join(", ");
-  }
-
-  if (state.boldSuggested) parts.push(style.bold ? "Bold" : "Remove bold");
-  if (state.italicSuggested) parts.push(style.italic ? "Italic" : "Remove italic");
-  if (state.underlineSuggested) parts.push(style.underline ? "Underline" : "Remove underline");
-  if (state.strikethroughSuggested) parts.push(style.strikethrough ? "Strikethrough" : "Remove strikethrough");
-  if (state.smallCapsSuggested) parts.push(style.smallCaps ? "Small caps" : "Remove small caps");
-  if (state.baselineOffsetSuggested) {
-    const offset = style.baselineOffset;
-    parts.push(offset === "SUPERSCRIPT" ? "Superscript" : offset === "SUBSCRIPT" ? "Subscript" : "Normal baseline");
-  }
-  if (state.fontSizeSuggested) parts.push("Font size");
-  if (state.weightedFontFamilySuggested) parts.push("Font");
-  if (state.foregroundColorSuggested) parts.push("Text color");
-  if (state.backgroundColorSuggested) parts.push("Highlight");
-
-  return parts.length > 0 ? parts.join(", ") : "Format change";
+  /** Every suggestion thread in the doc, open and closed, from the Docs API's
+   *  `suggestions[]` (see docs-suggestion-threads.ts). Present exactly when
+   *  `suggestionsUnavailable` is not; an empty array is authoritative. */
+  suggestionThreads?: SuggestionThreadData[];
 }
 
 /**
  * Fetches document data via the Docs API — a single documents.get call that
- * returns document text, suggestion content (for UI), and DriveSuggestion[]
- * (for DB sync). Single entry point for all documents.get calls.
+ * returns document text, every suggestion thread (for DB sync and the thread
+ * panel) and their display content. Single entry point for all documents.get
+ * calls that read a doc.
  *
  * Uses SUGGESTIONS_INLINE so both pending insertions and deletions are visible
  * alongside the base text. This means documentText includes suggestion text —
@@ -678,7 +625,9 @@ function describeTextStyleChange(change: docs_v1.Schema$SuggestedTextStyle): str
  */
 export async function fetchDocData(
   auth: Awaited<ReturnType<typeof getDriveClient>>,
-  googleDocId: string
+  googleDocId: string,
+  /** Needed to detect @-mentions of the user in suggestion thread replies. */
+  userEmail?: string,
 ): Promise<DocDataResult> {
   const docs = createDocs({ version: "v1", auth });
   const t0 = Date.now();
@@ -703,20 +652,24 @@ export async function fetchDocData(
     }
     return parts.join(",");
   }
+  // tabProperties(title) names the tab each suggestion lives in.
   const tabsFields =
-    `tabs(documentTab(body(content(${contentFields(textRunFields, 2)}))))`;
+    `tabs(tabProperties(title),documentTab(body(content(${contentFields(textRunFields, 2)}))))`;
   const tabsFieldsNoSuggestions =
     `tabs(documentTab(body(content(${contentFields(textRunFieldsNoSuggestions, 2)}))))`;
 
   let res;
   let suggestionsUnavailable: SuggestionsUnavailable | undefined;
+  // One request reads the body (with suggestions inline, for the text diff) and
+  // every suggestion thread (commentsViewMode=INCLUDED).
   try {
     res = await withProgressLogging(
       docs.documents.get({
         documentId: googleDocId,
         includeTabsContent: true,
         suggestionsViewMode: "SUGGESTIONS_INLINE",
-        fields: tabsFields,
+        commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
+        fields: `${tabsFields},${SUGGESTION_THREAD_FIELDS}`,
       }),
       `[Docs] documents.get ${googleDocId}`
     );
@@ -729,18 +682,13 @@ export async function fetchDocData(
       throw err;
     }
     const message = (err as { message?: string }).message ?? "";
-    // If we have view-only access but no permission for comments/suggestions,
-    // Google might fail the entire call. Retry without asking for suggestions.
-    if (
-      isDriveErrorCode(err, 403) &&
-      message.includes("permission to access the document suggestions")
-    ) {
-      logWarning(
-        `[Docs] Permission denied for suggestions on ${googleDocId}, retrying without suggestions.`
-      );
-      // The retry succeeds and yields real text, but with no suggestion fields
-      // requested we learn nothing about suggestions — not even that there are
-      // none. Flag it so callers don't read the empty list as authoritative.
+    if (isDriveErrorCode(err, 403) && !isRateLimitError(err)) {
+      // The user can read the doc but not its comments — and in Google Docs,
+      // seeing suggestions goes with seeing comments, so there is nothing to
+      // sync. The document text is still worth having: retry without any
+      // suggestion or comment fields. Flag the result so callers don't read the
+      // empty suggestion list as authoritative.
+      logWarning(`[Docs] Suggestions not visible on ${googleDocId} (code 403), reading text only.`);
       suggestionsUnavailable = "denied";
       try {
         res = await withProgressLogging(
@@ -749,28 +697,25 @@ export async function fetchDocData(
             includeTabsContent: true,
             fields: tabsFieldsNoSuggestions,
           }),
-          `[Docs] documents.get ${googleDocId} (no suggestions)`
+          `[Docs] documents.get ${googleDocId} (text only)`
         );
       } catch (innerErr) {
-        logError(
-          `[Docs] documents.get ${googleDocId} failed even without suggestions (${
-            Date.now() - t0
-          }ms):`,
-          innerErr
-        );
-        return { documentText: null, suggestionContent: {}, suggestions: [], suggestionsUnavailable: "error" };
+        if (isInvalidGrantError(innerErr)) throw innerErr;
+        // Only another refusal settles it. Anything else (a 500, a network
+        // error, a rate limit) may clear, so the caller should retry later.
+        const innerRefused =
+          (isDriveErrorCode(innerErr, 403) && !isRateLimitError(innerErr)) || isDriveErrorCode(innerErr, 404);
+        logWarning(`[Docs] documents.get ${googleDocId} failed even without suggestions (${Date.now() - t0}ms): ${(innerErr as { message?: string }).message ?? innerErr}`);
+        return { documentText: null, suggestionContent: {}, suggestionsUnavailable: innerRefused ? "denied" : "error" };
       }
     } else {
-      // Refusals (403/404) won't clear on a retry; anything else might, so the
-      // two get different `suggestionsUnavailable` values. The message regex
-      // widens the *log level* choice only — it's too loose to decide whether a
-      // caller should stop retrying (a transient error whose text happens to
-      // say "not found" would be stamped as settled and not looked at again).
-      const refused = isDriveErrorCode(err, 403) || isDriveErrorCode(err, 404);
-      const isPermission = refused || /permission|forbidden|not found/i.test(message);
-      if (isPermission) {
-        // Expected whenever the doc was deleted or access was revoked (Drive
-        // returns 404 for both) — a warning, not an error.
+      // A 404 (deleted, or access revoked — Drive returns 404 for both) won't
+      // clear on a retry; anything else might, so the two get different
+      // `suggestionsUnavailable` values. The message regex widens the *log
+      // level* choice only — it's too loose to decide whether a caller should
+      // stop retrying.
+      const refused = isDriveErrorCode(err, 404);
+      if (refused || /permission|forbidden|not found/i.test(message)) {
         logWarning(`[Docs] documents.get ${googleDocId} unavailable (${Date.now() - t0}ms): ${message || err}`);
       } else {
         logError(`[Docs] documents.get ${googleDocId} failed (${Date.now() - t0}ms):`, err);
@@ -778,7 +723,6 @@ export async function fetchDocData(
       return {
         documentText: null,
         suggestionContent: {},
-        suggestions: [],
         suggestionsUnavailable: refused ? "denied" : "error",
       };
     }
@@ -786,137 +730,84 @@ export async function fetchDocData(
 
   // Collect all structural elements from all tabs (including nested child tabs).
   // With includeTabsContent: true, document.body is empty — content is in tabs[].
-  const allContent: docs_v1.Schema$StructuralElement[] = [];
+  // Each element remembers its tab's title so suggestions can be labelled with
+  // the tab they're in (shown in the thread panel).
+  const allContent: { el: docs_v1.Schema$StructuralElement; tabTitle?: string }[] = [];
+  let tabCount = 0;
   function collectTabContent(tabs: docs_v1.Schema$Tab[] | undefined): void {
     for (const tab of tabs ?? []) {
+      tabCount++;
+      const tabTitle = tab.tabProperties?.title ?? undefined;
       for (const el of tab.documentTab?.body?.content ?? []) {
-        allContent.push(el);
+        allContent.push({ el, tabTitle });
       }
       if (tab.childTabs) collectTabContent(tab.childTabs);
     }
   }
   collectTabContent(res.data.tabs);
+  // Only worth labelling when there's more than one tab, counting child tabs
+  // (one top-level tab with children is still a multi-tab doc).
+  const multiTab = tabCount > 1;
+  const suggestionTab: Record<string, string> = {};
 
   const textParts: string[] = [];
-  // Track insertion/deletion IDs via sets (for type classification) and accumulate
-  // text per suggestion ID. A single suggestion may span multiple text runs.
-  const insertionIds = new Set<string>();
-  const deletionIds = new Set<string>();
-  const insertions: Record<string, string> = {};
-  const deletions: Record<string, string> = {};
-  // Track formatting-only suggestions (suggestedTextStyleChanges without text changes).
-  // Maps suggestion ID → array of style-change descriptions from each text run.
-  const styleDescriptions: Record<string, string[]> = {};
-  // Maps suggestion ID → anchor text (the text the style change applies to).
-  // A single style suggestion may span multiple text runs.
-  const styleAnchorText: Record<string, string> = {};
 
+  // The body is read for the document text (comment anchor matching) and to
+  // learn which tab each suggestion is in. Suggestion text and type come from
+  // the threads' `summaryText`, not from assembling the inline runs: Google's
+  // summary handles overlapping and multi-fragment suggestions, person chips
+  // and formatting changes, which run assembly got wrong or missed.
   // Recursively traverse structural elements — paragraphs contain text runs,
   // tables and tableOfContents contain nested structural elements.
-  function traverseElements(elements: docs_v1.Schema$StructuralElement[]): void {
+  function traverseElements(elements: docs_v1.Schema$StructuralElement[], tabTitle: string | undefined): void {
     for (const el of elements) {
       if (el.paragraph) {
         for (const pe of el.paragraph.elements ?? []) {
           const run = pe.textRun;
           if (!run?.content) continue;
           textParts.push(run.content);
-          const text = run.content;
-
-          for (const id of run.suggestedInsertionIds ?? []) {
-            insertionIds.add(id);
-            insertions[id] = (insertions[id] ?? "") + text;
-          }
-          for (const id of run.suggestedDeletionIds ?? []) {
-            deletionIds.add(id);
-            deletions[id] = (deletions[id] ?? "") + text;
-          }
-          // Collect formatting suggestions from suggestedTextStyleChanges.
-          for (const [id, change] of Object.entries(run.suggestedTextStyleChanges ?? {})) {
-            const desc = describeTextStyleChange(change);
-            if (desc) {
-              styleDescriptions[id] ??= [];
-              if (!styleDescriptions[id].includes(desc)) styleDescriptions[id].push(desc);
+          if (multiTab && tabTitle) {
+            for (const id of [...(run.suggestedInsertionIds ?? []), ...(run.suggestedDeletionIds ?? []), ...Object.keys(run.suggestedTextStyleChanges ?? {})]) {
+              suggestionTab[id] ??= tabTitle;
             }
-            // Accumulate anchor text across runs for this suggestion
-            styleAnchorText[id] = (styleAnchorText[id] ?? "") + text;
           }
         }
       } else if (el.table) {
         for (const row of el.table.tableRows ?? []) {
           for (const cell of row.tableCells ?? []) {
-            traverseElements(cell.content ?? []);
+            traverseElements(cell.content ?? [], tabTitle);
           }
         }
       } else if (el.tableOfContents) {
-        traverseElements(el.tableOfContents.content ?? []);
+        traverseElements(el.tableOfContents.content ?? [], tabTitle);
       }
     }
   }
-  traverseElements(allContent);
-
-  // Trim trailing newlines from anchor text (same as insertions/deletions)
-  for (const id in styleAnchorText) styleAnchorText[id] = styleAnchorText[id].replace(/\n$/, "");
+  for (const { el, tabTitle } of allContent) traverseElements([el], tabTitle);
 
   const documentText = textParts.join("");
-  for (const id in insertions) insertions[id] = insertions[id].replace(/\n$/, "");
-  for (const id in deletions) deletions[id] = deletions[id].replace(/\n$/, "");
 
-  // Build both output formats from the same parsed data
-  const allIds = new Set([...insertionIds, ...deletionIds]);
-
+  // Suggestion threads (open and closed), with display content from each
+  // thread's summary.
   const suggestionContent: Record<string, SuggestionContent> = {};
-  const suggestions: DriveSuggestion[] = [];
-  for (const id of allIds) {
-    const hasInsert = insertionIds.has(id);
-    const hasDelete = deletionIds.has(id);
-    const insertedText = insertions[id] ?? "";
-    const deletedText = deletions[id] ?? "";
-    const description = styleDescriptions[id]?.join(", ");
-    const anchorText = styleAnchorText[id];
-
-    // SUGGESTIONS_INLINE represents formatting changes as delete-old + insert-new with
-    // identical text content. Detect this: same text on both sides + has style changes
-    // → it's a formatting change (OTHER), not a text edit.
-    const isFormattingOnly = hasInsert && hasDelete && insertedText === deletedText && description;
-    if (isFormattingOnly) {
-      suggestionContent[id] = { insertedText: "", deletedText: "", description, anchorText: insertedText };
-      suggestions.push({
-        id,
-        suggestionType: SuggestionType.OTHER,
-        insertedText: "",
-        deletedText: "",
-        description,
-      });
-    } else {
-      suggestionContent[id] = { insertedText, deletedText, ...(description ? { description } : {}), ...(anchorText ? { anchorText } : {}) };
-      suggestions.push({
-        id,
-        suggestionType: hasInsert && hasDelete ? SuggestionType.EDIT : hasInsert ? SuggestionType.INSERT : SuggestionType.DELETE,
-        insertedText,
-        deletedText,
-        ...(description ? { description } : {}),
-      });
+  let suggestionThreads: SuggestionThreadData[] | undefined;
+  if (!suggestionsUnavailable) {
+    const emailLower = userEmail?.toLowerCase();
+    suggestionThreads = [];
+    for (const raw of res.data.suggestions ?? []) {
+      const parsed = parseSuggestionThread(raw, emailLower, raw.suggestionId ? suggestionTab[raw.suggestionId] : undefined);
+      if (!parsed) continue;
+      suggestionThreads.push(parsed);
+      suggestionContent[parsed.sync.suggestionId] = parsed.summaryContent;
     }
   }
 
-  // Add formatting-only suggestions (style changes with no text insertion/deletion)
-  for (const id in styleDescriptions) {
-    if (allIds.has(id)) continue; // already handled above
-    const description = styleDescriptions[id].join(", ");
-    const anchorText = styleAnchorText[id];
-    suggestionContent[id] = { insertedText: "", deletedText: "", description, ...(anchorText ? { anchorText } : {}) };
-    suggestions.push({
-      id,
-      suggestionType: SuggestionType.OTHER,
-      insertedText: "",
-      deletedText: "",
-      description,
-    });
-    allIds.add(id);
-  }
-
-  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars, ${allIds.size} suggestions) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
-  return { documentText, suggestionContent, suggestions, ...(suggestionsUnavailable ? { suggestionsUnavailable } : {}) };
+  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars${suggestionThreads ? `, ${suggestionThreads.length} suggestion threads` : ", no suggestion threads"}) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
+  return {
+    documentText, suggestionContent,
+    ...(suggestionsUnavailable ? { suggestionsUnavailable } : {}),
+    ...(suggestionThreads ? { suggestionThreads } : {}),
+  };
 }
 
 // A single reply within a comment thread (not the initial comment).

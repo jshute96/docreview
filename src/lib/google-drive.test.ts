@@ -484,23 +484,63 @@ describe("fetchDocData suggestion readability", () => {
     const result = await fetchDocData(auth, "doc1");
 
     // An empty list here is authoritative — the doc really has no suggestions.
-    expect(result.suggestions).toEqual([]);
+    expect(result.suggestionThreads).toEqual([]);
     expect(result.suggestionsUnavailable).toBeUndefined();
   });
 
   it("reports 'denied' when suggestions are withheld but the text reads", async () => {
     documentsGet
       .mockReset()
-      .mockRejectedValueOnce(
-        driveError(403, "The caller does not have permission to access the document suggestions")
-      )
+      // The threaded read is refused (no comment access); the text-only retry reads.
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
       .mockResolvedValueOnce(plainDocResponse());
 
     const result = await fetchDocData(auth, "doc1");
 
-    // The retry drops the suggestion fields, so the empty list proves nothing.
+    // One retry, with no suggestion or comment fields at all.
+    expect(documentsGet).toHaveBeenCalledTimes(2);
+    const retry = documentsGet.mock.calls[1][0];
+    expect(retry.commentsViewMode).toBeUndefined();
+    expect(retry.suggestionsViewMode).toBeUndefined();
+    // So the empty list proves nothing, and there's no thread list to sync.
     expect(result.documentText).toContain("Hello");
     expect(result.suggestionsUnavailable).toBe("denied");
+    expect(result.suggestionThreads).toBeUndefined();
+  });
+
+  it("reports 'error' when the text-only retry fails for a reason that may clear", async () => {
+    documentsGet
+      .mockReset()
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
+      .mockRejectedValueOnce(driveError(500, "Backend error"));
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(result.documentText).toBeNull();
+    expect(result.suggestionsUnavailable).toBe("error");
+  });
+
+  it("reports 'denied' when the text-only retry is refused too", async () => {
+    documentsGet
+      .mockReset()
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"));
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(result.suggestionsUnavailable).toBe("denied");
+  });
+
+  it("reports 'error' for a rate-limit 403 without retrying text only", async () => {
+    const err = Object.assign(driveError(403, "User rate limit exceeded"), {
+      errors: [{ reason: "userRateLimitExceeded" }],
+    });
+    documentsGet.mockReset().mockRejectedValue(err);
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(documentsGet).toHaveBeenCalledTimes(1);
+    expect(result.suggestionsUnavailable).toBe("error");
   });
 
   it("reports 'denied' when the document itself is inaccessible", async () => {
@@ -527,5 +567,73 @@ describe("fetchDocData suggestion readability", () => {
     documentsGet.mockReset().mockRejectedValue(err);
 
     await expect(fetchDocData(auth, "doc1")).rejects.toBe(err);
+  });
+});
+
+describe("fetchDocData suggestion threads", () => {
+  const auth = {} as Parameters<typeof fetchDocData>[0];
+
+  function docWithThreads() {
+    return {
+      data: {
+        tabs: [{ documentTab: { body: { content: [
+          { paragraph: { elements: [
+            { textRun: { content: "x", suggestedInsertionIds: ["suggest.open"] } },
+          ] } },
+        ] } } }],
+        suggestions: [
+          {
+            suggestionId: "suggest.open", status: "OPEN", summaryText: "Add: “x”",
+            headPost: { postId: "AAABhead1", author: { displayName: "A", me: true }, createTime: "2026-03-01T10:00:00Z", updateTime: "2026-03-01T11:00:00Z" },
+            replies: [
+              { postId: "doco.r1", author: { displayName: "B" }, content: "@me@example.com look", contentHtml: '@<a href="mailto:me@example.com">me@example.com</a> look', createTime: "2026-03-01T11:00:00Z" },
+            ],
+          },
+          {
+            suggestionId: "suggest.closed", status: "ACCEPTED", summaryText: "Replace: “a” with “b”",
+            headPost: { postId: "AAABhead2", author: { displayName: "B" }, createTime: "2026-02-01T10:00:00Z" },
+            replies: [{ postId: "doco.r2", author: { displayName: "A", me: true }, suggestionAction: "ACCEPT", createTime: "2026-02-02T10:00:00Z" }],
+          },
+        ],
+      },
+    };
+  }
+
+  it("requests the threads and parses them alongside the body", async () => {
+    documentsGet.mockReset().mockResolvedValue(docWithThreads());
+
+    const result = await fetchDocData(auth, "doc1", "Me@Example.com");
+
+    const call = documentsGet.mock.calls[0][0];
+    expect(call.commentsViewMode).toBe("COMMENTS_VIEW_MODE_INCLUDED");
+    expect(call.fields).toContain("suggestions(");
+    expect(result.suggestionThreads).toHaveLength(2);
+    const [open, closed] = result.suggestionThreads!;
+    expect(open.sync).toMatchObject({
+      id: "AAABhead1", suggestionId: "suggest.open", resolved: false,
+      isThreadAuthor: true, replyCount: 1, mentionedMeUnreplied: true,
+    });
+    expect(open.sync.replyMentionedMeFlags).toEqual([true]);
+    expect(open.sync.driveModifiedAt?.toISOString()).toBe("2026-03-01T11:00:00.000Z");
+    expect(closed.sync).toMatchObject({ resolved: true, iResolvedIt: true, lastResolveAction: "accept" });
+    expect(closed.thread.replies[0].action).toBe("accept");
+    // Display content comes from each thread's summary, open or closed.
+    expect(result.suggestionContent["suggest.closed"]).toEqual({ deletedText: "a", insertedText: "b" });
+    expect(result.suggestionContent["suggest.open"]).toEqual({ insertedText: "x", deletedText: "" });
+    expect(closed.sync.replyActionFlags).toEqual([true]);
+    expect(open.sync.replyActionFlags).toEqual([false]);
+  });
+
+  it("labels suggestions with their tab when the only top-level tab has child tabs", async () => {
+    const doc = docWithThreads();
+    doc.data.tabs = [{
+      tabProperties: { title: "Parent" }, documentTab: { body: { content: [] } },
+      childTabs: [{ tabProperties: { title: "Child" }, documentTab: doc.data.tabs[0].documentTab }],
+    } as never];
+    documentsGet.mockReset().mockResolvedValue(doc);
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(result.suggestionThreads![0].thread.tabName).toBe("Child");
   });
 });

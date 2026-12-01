@@ -1,0 +1,193 @@
+/**
+ * Small Docs and Drive REST helpers for live tests and fixture setup.
+ *
+ * These call the REST endpoints directly because the comment and suggestion
+ * requests (`insertComment`, `addCommentReply`, `acceptSuggestion`, suggest-mode
+ * writes) are newer than the pinned `@googleapis/docs` types.
+ *
+ * All calls go through `call()`, which spaces requests out so a test run never
+ * sends Google a burst of machine traffic.
+ */
+
+import type { OAuth2Client } from 'google-auth-library';
+
+const DOCS = 'https://docs.googleapis.com/v1/documents';
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+
+/** Minimum gap between two Google API calls made by tests. */
+const MIN_CALL_GAP_MS = 300;
+let lastCallAt = 0;
+
+async function call<T>(auth: OAuth2Client, method: 'GET' | 'POST' | 'PATCH', url: string, data?: unknown): Promise<T> {
+  const wait = lastCallAt + MIN_CALL_GAP_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastCallAt = Date.now();
+  const res = await auth.request<T>({ url, method, data });
+  return res.data;
+}
+
+// ── Response shapes (only the fields the tests read) ──
+
+export interface ApiPost {
+  postId: string;
+  content?: string;
+  author?: { displayName?: string; me?: boolean };
+  suggestionAction?: string;
+  commentAction?: string;
+  deleted?: boolean;
+}
+
+export interface ApiSuggestionThread {
+  suggestionId: string;
+  status: 'OPEN' | 'ACCEPTED' | 'REJECTED';
+  summaryText?: string;
+  headPost: ApiPost;
+  replies?: ApiPost[];
+}
+
+export interface ApiCommentThread {
+  commentId: string;
+  status: 'OPEN' | 'RESOLVED';
+  headPost: ApiPost;
+  replies?: ApiPost[];
+}
+
+interface ApiTextRun { startIndex?: number; textRun?: { content?: string } }
+interface ApiBodyElement { paragraph?: { elements?: ApiTextRun[] } }
+
+export interface ApiDocument {
+  documentId: string;
+  tabs?: { documentTab?: { body?: { content?: ApiBodyElement[] } } }[];
+  suggestions?: ApiSuggestionThread[];
+  comments?: ApiCommentThread[];
+}
+
+export interface BatchUpdateResponse {
+  replies?: { insertComment?: { commentThread?: ApiCommentThread } }[];
+  suggestionResponses?: { createdSuggestionIds?: string[] }[];
+  commentUpdateState?: string;
+}
+
+export interface DocRange { startIndex: number; endIndex: number }
+
+// ── Drive ──
+
+/** Create an empty Google Doc owned by the caller. Returns its file ID. */
+export async function createDoc(auth: OAuth2Client, title: string): Promise<string> {
+  const file = await call<{ id: string }>(auth, 'POST', `${DRIVE}?fields=id`, {
+    name: title,
+    mimeType: 'application/vnd.google-apps.document',
+  });
+  return file.id;
+}
+
+/** Share a doc with another user. Google sends no notification email. */
+export async function shareDoc(
+  auth: OAuth2Client, docId: string, email: string, role: 'reader' | 'commenter' | 'writer',
+): Promise<void> {
+  await call(auth, 'POST', `${DRIVE}/${docId}/permissions?sendNotificationEmail=false&fields=id`, {
+    type: 'user', role, emailAddress: email,
+  });
+}
+
+/** Move a doc the caller owns to the trash. */
+export async function trashDoc(auth: OAuth2Client, docId: string): Promise<void> {
+  await call(auth, 'PATCH', `${DRIVE}/${docId}?fields=id`, { trashed: true });
+}
+
+// ── Docs: reading ──
+
+/** Read a doc with its body (suggestions inline), suggestion threads and comment threads. */
+export function getDoc(auth: OAuth2Client, docId: string): Promise<ApiDocument> {
+  return call<ApiDocument>(
+    auth, 'GET',
+    `${DOCS}/${docId}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE` +
+    '&commentsViewMode=COMMENTS_VIEW_MODE_INCLUDED',
+  );
+}
+
+/**
+ * The first tab's body text, with suggested insertions and deletions inline.
+ * `base` is the document index of the first character, so the index of
+ * `text[i]` is `base + i`. That holds for bodies made only of plain paragraphs,
+ * which is all the fixture docs contain.
+ */
+export function docText(doc: ApiDocument): { text: string; base: number } {
+  const runs = (doc.tabs?.[0]?.documentTab?.body?.content ?? [])
+    .flatMap((el) => el.paragraph?.elements ?? []);
+  return {
+    text: runs.map((r) => r.textRun?.content ?? '').join(''),
+    base: runs[0]?.startIndex ?? 1,
+  };
+}
+
+/** The document range of the first occurrence of `needle` in `text`. */
+export function rangeOf(text: string, needle: string, base = 1): DocRange {
+  const at = text.indexOf(needle);
+  if (at < 0) throw new Error(`"${needle}" not found in the document text`);
+  return { startIndex: base + at, endIndex: base + at + needle.length };
+}
+
+// ── Docs: writing ──
+
+/**
+ * Send one `documents.batchUpdate`. With `suggest`, every edit in the batch is
+ * made as a suggestion instead of a direct edit. Throws if Google reports that
+ * a comment or suggestion in the batch was not saved.
+ */
+export async function batchUpdate(
+  auth: OAuth2Client, docId: string, requests: object[], opts: { suggest?: boolean } = {},
+): Promise<BatchUpdateResponse> {
+  const res = await call<BatchUpdateResponse>(auth, 'POST', `${DOCS}/${docId}:batchUpdate`, {
+    requests,
+    ...(opts.suggest ? { writeControl: { writeMode: 'SUGGEST' } } : {}),
+  });
+  if (res.commentUpdateState?.startsWith('ALL_FAILED')) {
+    throw new Error(`batchUpdate on ${docId}: comment update failed (${res.commentUpdateState})`);
+  }
+  return res;
+}
+
+// Request builders, to be passed to batchUpdate().
+
+export const insertTextReq = (index: number, text: string) =>
+  ({ insertText: { location: { index }, text } });
+
+export const deleteRangeReq = (range: DocRange) =>
+  ({ deleteContentRange: { range } });
+
+export const insertCommentReq = (range: DocRange, content: string) =>
+  ({ insertComment: { range, content } });
+
+/** Reply on a comment thread (`commentId`) or a suggestion thread (`suggestionId`). */
+export const replyReq = (
+  thread: { commentId: string } | { suggestionId: string },
+  content?: string,
+  commentAction?: 'RESOLVE' | 'REOPEN',
+) => ({
+  addCommentReply: {
+    ...thread,
+    post: { ...(content ? { content } : {}), ...(commentAction ? { commentAction } : {}) },
+  },
+});
+
+export const acceptSuggestionReq = (suggestionId: string) => ({ acceptSuggestion: { suggestionId } });
+export const rejectSuggestionReq = (suggestionId: string) => ({ rejectSuggestion: { suggestionId } });
+/** Withdraw a suggestion. Only its author can do this. */
+export const deleteSuggestionReq = (suggestionId: string) => ({ deleteSuggestion: { suggestionId } });
+
+/** The suggestion IDs a suggest-mode batch created, one per request in the batch. */
+export function createdSuggestionIds(res: BatchUpdateResponse): string[] {
+  return (res.suggestionResponses ?? []).map((r) => {
+    const ids = r.createdSuggestionIds ?? [];
+    if (ids.length !== 1) throw new Error(`expected one new suggestion per request, got ${ids.length}`);
+    return ids[0];
+  });
+}
+
+/** The comment thread IDs a batch of `insertComment` requests created, in request order. */
+export function createdCommentIds(res: BatchUpdateResponse): string[] {
+  return (res.replies ?? [])
+    .map((r) => r.insertComment?.commentThread?.commentId)
+    .filter((id): id is string => !!id);
+}

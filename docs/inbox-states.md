@@ -29,22 +29,26 @@ I am not longer interested in acting like the author.
      * The subsequent comment sync produces `shouldUnarchive` for relevant new activity (see "Smart Unarchive" below).
      * A Gmail-merged comment or suggestion is inserted (e.g., notifications for docs the user lacks comment access to).
 
-* For new suggestions:
-  1. If I am Author on the doc, new suggestions go to Inbox.
-  2. Otherwise (Reviewer), new suggestions start as Archived.
-  3. Exception: if a Gmail notification arrives for the suggestion, it goes to Inbox
-     (notification = interesting activity), unless it was Muted or is already resolved.
-  4. Exception: when the extension enriches a suggestion with participation data
-     (e.g., I created it), the comment rules below are applied to correct the
-     initial status.
+* For new suggestions: the same rules as new comments (below), using the authorship and
+  @-mentions in the suggestion's Docs API thread. Exceptions:
+  1. A suggestion that was already closed before the doc's last sync (or before the doc was
+     added) is history we couldn't see before: it starts Archived and read.
+  2. A suggestion first seen through a Gmail notification (e.g. on a doc where I can't see
+     comments) goes to Inbox (notification = interesting activity). Later notifications
+     don't change it; the Docs API sync owns the row once it can see the suggestion.
+     When the sync first links such a row and the thread has had no activity since the
+     doc's last sync, it is linked quietly: status and read state stay (an Inbox row whose
+     suggestion has closed moves to Archived) and the doc isn't unarchived.
 
 * For suggestion resolution (accepted/rejected):
-  1. If I accepted/rejected someone else's suggestion, it goes to Archived.
-  2. If it's my suggestion and it was accepted with no discussion replies, it goes
-     to Archived (nothing interesting to see — a silent accept).
-  3. If it's my suggestion and it was rejected, no status change (may need follow-up).
-  4. If it's my suggestion and it had discussion replies, no status change regardless
-     of accept/reject (there was a conversation worth reviewing).
+  1. If I accepted/rejected it, it goes to Archived — whoever wrote the suggestion,
+     just as a comment I resolve myself does.
+  2. If it's my suggestion and someone else accepted it with no discussion replies, it
+     goes to Archived (nothing interesting to see — a silent accept).
+  3. If it's my suggestion and someone else rejected it, no status change (may need
+     follow-up).
+  4. If it's my suggestion, someone else closed it, and it had discussion replies, no
+     status change regardless of accept/reject (there was a conversation worth reviewing).
 
 * For new comments, and new replies on a comment (First matching rule wins):
   1. If I resolved a comment that was in Inbox, it goes to Archived.
@@ -79,11 +83,9 @@ These comment changes trigger moving the document to Inbox:
      when a deletion lands in the same sync, since the flip is a state change no later sync would see again.
      A deletion arriving alongside a live new reply also still counts -- the reply is the activity.
 
-The same three unarchive rules apply to suggestions when the Chrome extension
-provides reply-authorship data (accept/reject counts as a reply, and the user's
-`isMine` flag on the last reply marks the thread read). Without the extension, suggestion
-unarchive falls back to "new suggestion on my own doc" since the Docs API and
-Gmail merge paths can't identify the authors.
+The same three unarchive rules apply to suggestions, using the Docs API suggestion thread's
+reply authorship (accept/reject counts as a reply, and being the author of the last reply marks
+the thread read). A suggestion is "resolved" when it is accepted or rejected.
 
 ---
 

@@ -74,6 +74,7 @@ using different APIs and different IDs.  See `docs/comment-tracking.md` and
   pnpm test:e2e                                                    # all suites
   ```
   See `testing/README.md` for setup and details.
+- **Live Google tests**: `testing/app-live/` and `testing/app-multiuser/` call real Google APIs as real test accounts, so they are not part of `pnpm test:e2e`. Run them on demand, one file at a time while iterating. Never script the Google sign-in: sessions come from a manual login (see `testing/app-multiuser/README.md`). Reuse the fixture docs from `testing/setup-fixtures.ts` instead of creating documents.
 - **Test coverage tracking**: `testing/TODO.md` lists user-facing behaviors that need e2e coverage. When adding or changing user-facing behaviors that don't yet have e2e tests, add an entry to this list.
 
 ### UI Controls
@@ -88,7 +89,7 @@ using different APIs and different IDs.  See `docs/comment-tracking.md` and
 ### Google Drive API Error Handling
 - **API routes**: Every catch block around Drive API calls must check `invalidGrantResponse(err)` from `google-drive.ts` before returning a generic 502. This returns a 401 with a clear reauth message when the OAuth token has expired.
 - **HTTP status checks**: Use `isDriveErrorCode(err, 404)` / `isDriveErrorCode(err, 403)` from `google-drive.ts` instead of raw `err.code === 404` — handles both numeric and string `err.code` and falls back to `err.status`. Use `getDriveErrorCode(err)` when you need the numeric code for logging. Avoid `catch (err: any)`; use plain `catch (err)` with these helpers.
-- **403/404 are expected outcomes** (file deleted, trashed, or access revoked), not failures: handle them explicitly in every catch block around a Drive/Docs call, log with `logWarning` (never `logError`), and return an empty-but-successful result on read paths / the real 403 or 404 status on write paths, never a blanket 502. A 404 is ambiguous — Drive returns it for both "deleted" and "you can't see this" — so only the refresh route infers `Doc.accessState` from it (see `docs/access-states.md`). Reference implementation: `threads/edit/route.ts` `writeErrorResponse()`.
+- **403/404 are expected outcomes** (file deleted, trashed, or access revoked), not failures: handle them explicitly in every catch block around a Drive/Docs call, log with `logWarning` (never `logError`), and return an empty-but-successful result on read paths / the real 403 or 404 status on write paths, never a blanket 502. A 404 is ambiguous — Drive returns it for both "deleted" and "you can't see this" — so only the refresh route infers `Doc.accessState` from it (see `docs/access-states.md`). Write routes should use `writeErrorResponse()` from `src/lib/write-errors.ts`, which handles these cases with per-route messages.
 - **Client components**: Use `apiFetch()` from `src/lib/api-fetch.ts` instead of raw `fetch()` for any request to a Drive-backed API route. It intercepts 401 responses, shows a single deduplicated reauth toast, and throws `ApiAuthError`.
 - **Catch blocks**: When a catch block shows a `toast.error`, guard it with `if (!isAuthError(err))` so generic error toasts are suppressed when the real cause is an expired token — otherwise the user sees duplicate/confusing toasts.
 
@@ -128,7 +129,7 @@ user before elaborating further. Default to action over planning.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 

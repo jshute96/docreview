@@ -3,7 +3,56 @@ import { logInfo, logWarning } from "@/lib/log";
 import { bumpLastCommentActivity } from "@/lib/sync-comments";
 import { parseGmailNotificationFromParsed, type ParsedEmail } from "@/lib/parse-gmail-notification";
 import { isDiscoId } from "@/lib/disco-id";
-import { CommentStatus, CommentType } from "@prisma/client";
+import { CommentStatus, CommentType, Prisma } from "@prisma/client";
+
+/**
+ * The notification's discussion ID if it's a real disco ID, else null (logged).
+ * `extractDiscoId` is an unvalidated regex capture off the notification URL, so
+ * a damaged link could in principle yield a malformed value; a malformed value
+ * would corrupt a row's join key, so it is never stored. Shared by the comment
+ * and suggestion merges.
+ */
+export function validGmailDiscoId(raw: string | null | undefined, googleDocId: string, tag: string): string | null {
+  if (isDiscoId(raw)) return raw;
+  if (raw) {
+    logWarning(`${tag} ${googleDocId}: skipping thread with unrecognized discussionId ${JSON.stringify(String(raw).slice(0, 40))}`);
+  }
+  return null;
+}
+
+/**
+ * Inserts a row for a thread only a Gmail notification knows about, keyed by its
+ * disco ID — unless a row with that ID already exists, in which case it is the
+ * API sync's to maintain and this is a no-op. Returns whether it inserted.
+ * Shared by the comment and suggestion merges.
+ */
+export async function insertGmailThreadIfAbsent(
+  docId: string,
+  googleCommentId: string,
+  data: Omit<Prisma.CommentUncheckedCreateInput, "docId" | "googleCommentId">,
+): Promise<boolean> {
+  const existing = await prisma.comment.findFirst({ where: { docId, googleCommentId } });
+  if (existing) return false;
+  const times = [data.driveCreatedAt, data.driveModifiedAt].map((t) => (t instanceof Date ? t : null));
+  // The check above is only a fast path: a thread sync running concurrently
+  // (a refresh, a reply route) can insert the same disco ID in between. Skip
+  // the duplicate instead of failing on the unique index, which would reject
+  // the whole refresh.
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.comment.create({ data: { ...data, docId, googleCommentId } });
+      await bumpLastCommentActivity(docId, times, tx);
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return false;
+    throw err;
+  }
+  return true;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+}
 
 /**
  * Merges comment data from a Gmail notification into the database.
@@ -46,23 +95,8 @@ export async function mergeCommentsFromGmail(
   let shouldUnarchive = false;
 
   for (const thread of parsed.comments) {
-    // `extractDiscoId` is an unvalidated regex capture off the notification URL,
-    // so a mangled link (quoted-printable damage, a truncated href) can yield a
-    // non-empty but malformed value. Validate rather than just checking for
-    // emptiness — this is the same join key the extension path guards, and a
-    // malformed value corrupts a row exactly as thoroughly as a placeholder.
-    if (!isDiscoId(thread.discussionId)) {
-      if (thread.discussionId) {
-        logWarning(`[Comments:Gmail] ${googleDocId}: skipping comment with unrecognized discussionId ${JSON.stringify(String(thread.discussionId).slice(0, 40))}`);
-      }
-      continue;
-    }
-
-    // Idempotency: skip if this discussion ID is already in the DB
-    const existing = await prisma.comment.findFirst({
-      where: { docId, googleCommentId: thread.discussionId },
-    });
-    if (existing) continue;
+    const discoId = validGmailDiscoId(thread.discussionId, googleDocId, "[Comments:Gmail]");
+    if (!discoId) continue;
 
     // Timestamps from reply data
     const firstReply = thread.replies[0];
@@ -72,32 +106,25 @@ export async function mergeCommentsFromGmail(
     // Drive's replyCount excludes the root comment; Gmail replies includes all posts
     const replyCount = Math.max(0, thread.replies.length - 1);
 
-    logInfo(`[Comments:Gmail] ${googleDocId}: inserted comment ${thread.discussionId} (no comment access)`);
-
-    await prisma.$transaction(async (tx) => {
-      await tx.comment.create({
-        data: {
-          docId,
-          googleCommentId: thread.discussionId,
-          type: CommentType.COMMENT,
-          resolved: false,
-          status: CommentStatus.INBOX,
-          mentionedMe: true,
-          mentionedMeUnreplied: true,
-          assignedToMe: thread.assignedTo === "you",
-          isThreadAuthor: false,
-          isReplyAuthor: false,
-          driveCreatedAt: createdAt,
-          driveModifiedAt: modifiedAt,
-          replyCount,
-          // Gmail never reports deleted replies, so slot space and render space
-          // coincide (see src/lib/read-state.ts). Both read counts default to 0,
-          // leaving the whole thread unread.
-          replySlotCount: replyCount,
-        },
-      });
-      await bumpLastCommentActivity(docId, [createdAt, modifiedAt], tx);
+    const didInsert = await insertGmailThreadIfAbsent(docId, discoId, {
+      type: CommentType.COMMENT,
+      resolved: false,
+      status: CommentStatus.INBOX,
+      mentionedMe: true,
+      mentionedMeUnreplied: true,
+      assignedToMe: thread.assignedTo === "you",
+      isThreadAuthor: false,
+      isReplyAuthor: false,
+      driveCreatedAt: createdAt,
+      driveModifiedAt: modifiedAt,
+      replyCount,
+      // Gmail never reports deleted replies, so slot space and render space
+      // coincide (see src/lib/read-state.ts). Both read counts default to 0,
+      // leaving the whole thread unread.
+      replySlotCount: replyCount,
     });
+    if (!didInsert) continue;
+    logInfo(`[Comments:Gmail] ${googleDocId}: inserted comment ${discoId} (no comment access)`);
 
     shouldUnarchive = true;
     inserted++;

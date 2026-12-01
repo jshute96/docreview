@@ -2,7 +2,7 @@
 
 Docreview requests the following Google account permissions when you first sign in:
 
-- **Read and write Google Drive** -- To find your documents, read comment threads, and reply to or resolve comments on your behalf.
+- **Read and write Google Drive** -- To find your documents, read comment threads, and reply to or resolve comments on your behalf. The same permission covers replying to, accepting, and rejecting suggestions.
 - **Read Google Docs** -- To read suggestions (tracked changes) on documents.
 - **Read Gmail** -- To detect documents shared with you via email notifications. Only emails from `drive-shares-dm-noreply@google.com` and `comments-noreply@docs.google.com` are read. No other email is accessed.
 

@@ -62,9 +62,11 @@ scripts/data-export.json
 
 .playwright-mcp/
 .chrome-test-profile/
+.chrome-test-profile-*/
 .chrome-test-extension-profile/
 
 testing/test_users.json
+testing/fixtures.json
 testing/extension-snapshot/snapshots
 testing/extension-snapshot/snapshots/
 testing/app-live/.auth/

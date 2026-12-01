@@ -79,7 +79,7 @@ function findDocUrlsInFramesFunc() {
 // them. "Installed here" covers the window.* console helpers too, not just
 // __docreviewDisco: they're assigned below the same early return.
 function injectDiscoIdHelpers() {
-  var VERSION = 4;
+  var VERSION = 5;
   if (window.__docreviewDisco) {
     // `>=`, not `===`: with two builds loaded at once (an unpacked dev build
     // alongside a packed one — a normal dev setup) a strict check makes each
@@ -571,8 +571,9 @@ function injectDiscoIdHelpers() {
   function getSuggestions(targetId) { return getSuggestionsRaw(targetId).entries; }
   function getComments(targetId) { return getCommentsRaw(targetId).entries; }
 
-  // Combined fetch: full suggestions + minimal comment info.
-  // Used by the Docreview page to get both in a single round-trip.
+  // Combined fetch: minimal info (id, originalContentDeleted, tabName) for every
+  // comment and suggestion — the only thread state Docreview can't get from
+  // Google's APIs. Used by the Docreview page in a single round-trip.
   // `missingIdCount` counts listitems whose disco ID couldn't be extracted and
   // were therefore dropped — a non-zero value means this scrape is incomplete.
   // It sums comments and suggestions: the two label filters are mutually
@@ -580,22 +581,24 @@ function injectDiscoIdHelpers() {
   // is still evidence the pane isn't wired up yet, which implicates suggestions
   // too — so it gates the whole scrape, not just the half it came from.
   function getCommentsAndSuggestions() {
-    var suggestions = getSuggestionsRaw();
+    var fullSuggestions = getSuggestionsRaw();
     var fullComments = getCommentsRaw();
-    // Strip comments down to just the fields the web app needs
-    var comments = [];
-    for (var i = 0; i < fullComments.entries.length; i++) {
-      var c = fullComments.entries[i];
-      comments.push({
-        id: c.id,
-        originalContentDeleted: c.originalContentDeleted,
-        tabName: c.tabName
-      });
+    // Strip both down to just the fields the web app needs
+    function toInfo(entries) {
+      var out = [];
+      for (var i = 0; i < entries.length; i++) {
+        out.push({
+          id: entries[i].id,
+          originalContentDeleted: entries[i].originalContentDeleted,
+          tabName: entries[i].tabName
+        });
+      }
+      return out;
     }
     return {
-      suggestions: suggestions.entries,
-      comments: comments,
-      missingIdCount: suggestions.missing + fullComments.missing
+      suggestions: toInfo(fullSuggestions.entries),
+      comments: toInfo(fullComments.entries),
+      missingIdCount: fullSuggestions.missing + fullComments.missing
     };
   }
 

@@ -13,7 +13,7 @@ Each tracked document has several properties:
 
 **Comments** are discussion threads on a document. Each thread has a top-level comment and zero or more replies.
 
-**Suggestions** are tracked changes (insertions, deletions, edits) proposed through Google Docs' suggestion mode. They appear in the same comment table but have some limitations -- you can't reply to them or navigate directly to them in the document.
+**Suggestions** are tracked changes (insertions, deletions, edits) proposed through Google Docs' suggestion mode. They appear in the same comment table and work much like comments: you can read and reply to their discussion threads, jump to them in the document, and accept or reject them from Docreview.
 
 ## Comment statuses
 
