@@ -311,3 +311,25 @@ export async function docTabIsShown(session: ExtensionSession, googleDocId: stri
   if (!tab) throw new Error('No tab has the doc open');
   return tab.active;
 }
+
+/**
+ * Wait until the extension's page helper in the Docs tab can list the doc's
+ * comments and suggestions with their IDs. For a doc that has at least one.
+ */
+export async function waitForDocScrape(docsPage: Page): Promise<void> {
+  type Scrape = { missingIdCount: number; comments: unknown[]; suggestions: unknown[] };
+  type Helper = { loadAllComments(): Promise<void>; fetchCommentsAndSuggestions(deadline: number): Promise<Scrape> };
+  await expect.poll(() => docsPage.evaluate(async () => {
+    const helper = (window as unknown as { __docreviewDisco?: Helper }).__docreviewDisco;
+    if (!helper) return 'the helper is not installed';
+    await helper.loadAllComments();
+    const scrape = await helper.fetchCommentsAndSuggestions(Date.now() + 3000);
+    const listed = scrape.comments.length + scrape.suggestions.length;
+    if (scrape.missingIdCount > 0) return `${scrape.missingIdCount} items without an ID`;
+    return listed > 0 ? 'ready' : 'no comments or suggestions listed';
+  }), {
+    message: 'the Docs tab can list its comments with their IDs',
+    intervals: [2000],
+    timeout: 45_000,
+  }).toBe('ready');
+}

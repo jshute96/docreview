@@ -191,12 +191,12 @@ suggestion threads can be covered there.
 
 ### Suggestions Display
 
-**Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`
+**Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`, `extension-google/scratch-doc.spec.ts`
 
 - [x] Suggestions appear in same table as comments
 - [ ] Orphaned suggestions (original content deleted) show "Original content deleted" warning (using state from the extension)
 - [ ] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
-- [ ] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
+- [x] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
 - [ ] Filter badges and show-mode buttons show count chips after their labels (badge count = current show mode only, ignoring other filters); tooltips add the filtered and per-mode counts when they differ
 - [ ] "Deleted" filter appears (between Resolved and Unread) only when at least one thread is orphaned; include/exclude filters on that state
 - [ ] When extension confirms comment is NOT orphaned but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
@@ -619,8 +619,9 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Extension Thread Info Fetching
 
-**Files:** `extension-google/doc-tab.spec.ts`
+**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/scratch-doc.spec.ts`
 
+- [ ] Thread info is available while a doc has exactly one open thread with its text (test written, marked `fixme`: the scrape finds no IDs)
 - [x] With the doc open in a tab, the comments page detects the extension and gets a complete thread-info result from it on load
 - [ ] `getComment(discoId)` finds a comment or a suggestion in anchored view without opening pane
 - [ ] `getComment(discoId)` opens pane and retries when the item is not in anchored view (resolved/unanchored)
@@ -659,6 +660,11 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] When all docreview tabs have stale bridges, warning is logged (no silent failure)
 
 ### Comment Activity Auto-Sync
+
+**Files:** `extension-google/scratch-doc.spec.ts`
+
+- [x] Resolving a comment in the Docs sidebar updates the open comments page and the database without a manual refresh
+- [ ] Accepting a suggestion in the Docs sidebar does the same (test written, marked `fixme`: the sync right after the accept usually leaves the row unresolved)
 - [ ] Detects: new comment, reply, resolve, accept suggestion, reject suggestion
 - [ ] Detects: edit comment (via "..." > Edit > Save), edit reply
 - [ ] Detects: delete comment thread (via "..." > Delete > confirm), delete reply

@@ -330,6 +330,7 @@ Shadcn/ui components:
 | `extension-google/playwright.config.ts` | Config for extension tests against real Google Docs (Next.js on port 3010; launches no browser) |
 | `extension-google/fixtures.ts` | Attaches to the running extension browser, points the extension at the test server (reloading it if its worker is stale), provides the Docs and docreview tabs |
 | `extension-google/doc-tab.spec.ts` | Extension with a Google Doc open: titlebar badge, detection by docreview, thread info, comment navigation |
+| `extension-google/scratch-doc.spec.ts` | Extension on the scratch doc: the Deleted badge for a comment whose text was removed, and activity in the Docs sidebar reaching docreview |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |

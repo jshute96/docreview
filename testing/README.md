@@ -179,6 +179,7 @@ testing/
     playwright.config.ts           — Next.js in online mode; launches no browser
     fixtures.ts                    — attach over CDP, configure the extension
     doc-tab.spec.ts                — badge, extension detection, thread info, comment navigation
+    scratch-doc.spec.ts            — Deleted badge, auto-sync from the Docs sidebar
     selection.spec.ts              — selection sync both ways, navigation to a resolved comment
   app-multiuser/
     README.md                      — how the two-user tests work

@@ -46,6 +46,18 @@ options page did not load, look at
 Closing the browser and starting it again with the launch script brings it
 back, and keeps the Google login.
 
+## Known failures
+
+Two tests in `scratch-doc.spec.ts` are marked `test.fixme`. Each describes
+behavior that should work and doesn't, with the details in a comment above it:
+
+- While a doc has exactly one open comment or suggestion with its text, the
+  extension finds no IDs for any of the doc's comments, so docreview gets no
+  thread state from it.
+- After a suggestion is accepted in the Docs sidebar, the sync the extension
+  triggers usually (about three runs in four) leaves the suggestion unresolved
+  in docreview until the next refresh.
+
 ## What the fixtures do
 
 `fixtures.ts` sets the browser up once per run:
@@ -91,6 +103,12 @@ the test ends, and the run stops.
   browser, so it can't tell which tab is in front.
 - Clicks in the Docs comment sidebar need real mouse input with the Docs tab in
   front: call `docsPage.bringToFront()` first.
+- `waitForDocScrape(docsPage)` waits until the extension's page helper can list
+  the doc's comments with their IDs. Use it before an action that makes
+  docreview ask the extension for thread state.
+- Write tests use the scratch doc and the helpers in `../app-multiuser/scratch.ts`,
+  with `tidyScratchDoc(owner)` in an `afterEach`. Set comments up through the
+  Docs API and do only the action under test in the Docs editor.
 - `recordConsole(page)` collects a page's console lines. The extension and
   docreview both log what they do (`[extension] ...` in the docreview tab,
   `[docreview] ...` in the Docs tab), which is often the only sign that a
