@@ -489,7 +489,7 @@ suggestion threads can be covered there.
 - [x] Author docs: all new comments go to Inbox
 - [x] Reviewer docs: only threads you participated in go to Inbox
 - [x] An @mention on a thread I'm not otherwise part of goes to Inbox
-- [ ] @mentions always go to Inbox (highest priority), including on a resolved thread
+- [x] @mentions always go to Inbox (highest priority), including on a resolved thread
 - [x] Muted comments stay muted unless new @mention
 
 ### Comment Updates
@@ -529,25 +529,25 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 **Files:** `app-multiuser/deleted-replies.spec.ts`
 
 - [x] A reply deleted in Docs disappears from the thread on the next refresh, and stays gone across repeated refreshes
-- [ ] Deleting a reply *below* the read point doesn't change the unread count (the boundary holds its slot instead of sliding onto an unread message)
-- [ ] Deleting a reply *above* the read point leaves the already-read part read
+- [x] Deleting a reply *below* the read point doesn't change the unread count (the boundary holds its slot instead of sliding onto an unread message)
+- [x] Deleting a reply *above* the read point leaves the already-read part read
 - [x] Deleting the only unread reply leaves the thread fully read (0 unread), instead of bumping the message before it back to unread
 - [x] Deleting an already-read reply leaves the surviving messages read
 - [x] Deleting an already-read reply doesn't resurface an archived thread
 - [x] Deleting a reply on an archived doc doesn't move the comment to Inbox or unarchive the doc (even as doc author, where all activity is otherwise relevant)
 - [x] A reply posted and deleted between two syncs (arrives as an already-dead slot) doesn't move the comment to Inbox or unarchive the doc
-- [ ] A deletion arriving in the same sync as a live new reply still moves the comment to Inbox and unarchives the doc
+- [x] A deletion arriving in the same sync as a live new reply still moves the comment to Inbox and unarchives the doc
 - [x] An edited reply still moves the comment to Inbox, unarchives the doc, and shows as unread
-- [ ] Someone else resolving a thread in the same window as a deleted reply still moves the doc to Inbox with the last live message unread
+- [x] Someone else resolving a thread in the same window as a deleted reply still returns the thread and the doc to the Inbox
 - [ ] Re-opening a resolved thread in the same window as a deleted reply still moves the comment to Inbox
 - [x] A reply posted and deleted, and another posted, between two syncs: the lasting reply is still detected, thread to Inbox, one message unread
 - [ ] The same on an archived doc unarchives the doc
-- [ ] An @mention in a reply posted after an earlier reply was deleted is still picked up (the "new replies" window isn't shifted by the deletion)
+- [x] An @mention in a reply posted after an earlier reply was deleted is still picked up (the "new replies" window isn't shifted by the deletion)
 - [x] A reply that arrives already deleted (posted and deleted between syncs) does NOT move my own archived thread to Inbox as if a stranger replied
 - [x] A muted thread with a deleted reply stays muted through a refresh
 - [x] Deleting the whole thread (first comment) removes the row, and refresh doesn't resurrect it — deleted threads come back from Drive now that deleted entries are requested
-- [ ] Per-message read-point controls land on the right message in a thread containing a deleted reply (the position drawn maps back to the right slot)
-- [ ] "Mark all read" then a refresh leaves a tombstoned thread fully read, with nothing re-marked unread
+- [x] Per-message read-point controls land on the right message in a thread containing a deleted reply (the position drawn maps back to the right slot)
+- [x] A thread with deleted replies that was read stays fully read on the next refresh
 - [ ] Folding counts only the messages actually drawn: a read run containing a tombstone doesn't hide the wrong messages
 - [x] Comment search doesn't match a thread on a deleted reply: Drive strips the placeholder's author and content, and neither reaches the search text
 
@@ -565,7 +565,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 - [x] Reply posts to Google Drive, syncs back
 - [x] Resolve posts to Drive, syncs back
-- [ ] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive)
+- [ ] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive) (test written, marked `fixme`: the restore often doesn't hold)
 
 ---
 
@@ -622,12 +622,13 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Quoted file content (the text the comment refers to)
 
 ### From Docs API (suggestions)
-- [ ] Suggestion IDs, inserted text, deleted text
+- [x] Suggestion IDs, inserted text, deleted text
 - [x] Suggestion type: insert, delete, edit, other (formatting/links)
-- [ ] Pending/accepted/rejected status
+- [x] Pending/accepted/rejected status
 - [x] A bold suggestion is detected as a non-text suggestion
 - [ ] Italic, link and other non-text suggestions are detected
-- [ ] Formatting suggestions show description (e.g. "Bold", "Add link: ...") and anchor text
+- [x] A bold suggestion shows Google's description of it
+- [ ] Other formatting suggestions (link and so on) show their description and anchor text
 - [x] Formatting suggestions classified as OTHER, not EDIT
 - [ ] Suggestions inside tables are detected and synced correctly
 - [ ] Suggestions inside table of contents are detected and synced correctly
@@ -901,7 +902,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] A comment selected in the doc's second tab is highlighted in docreview
 - [ ] Going back to a first-tab comment moves the highlight (test written, marked `fixme`: fails when other tests ran first in the same browser)
 - [ ] This all works on multi-level nested tabs too
-- [ ] Refresh on the comments/ page syncs suggestions
+- [x] Refresh on the comments/ page syncs suggestions
 - [ ] Refresh one suggestion from its thread on the comments/ page
 - [ ] Opening a doc auto-fetches suggestions (in comments/ page) when doc's stream view is ready
 

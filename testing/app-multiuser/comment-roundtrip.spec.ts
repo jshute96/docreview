@@ -8,7 +8,7 @@
 
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { getDoc, batchUpdate, replyReq } from '../shared/google-docs-api';
+import { getDoc, batchUpdate, replyReq, viewedByMeTime } from '../shared/google-docs-api';
 import { addComment, tidyScratchDoc } from './scratch';
 import {
   test, expect, ensureTracked, openComments, refreshComments, showAllThreads,
@@ -91,5 +91,28 @@ test.describe('Comment round trips', () => {
     const after = await dbThread(reviewer, googleDocId, commentId);
     expect(after).toMatchObject({ status: CommentStatus.INBOX, replyCount: 1 });
     expect(after!.readMessageCount).toBeLessThan(2);
+  });
+
+  // Known failure, found while writing these tests: fails often. A write
+  // through the API counts as a view of the doc in Drive, so docreview notes the
+  // time of the last view before a reply and sets it back afterwards. Its log
+  // shows that the value read back differed from the one it set in 65 of the
+  // 146 writes of one day ("[ViewedPin] Restored viewedByMeTime to X, verified
+  // Y"). Remove `fixme` when the restore holds.
+  test.fixme('a reply from docreview leaves the time the doc was last viewed in Drive unchanged', async ({ owner, reviewer }) => {
+    const { docId: googleDocId } = getFixtureDoc('scratch');
+    const word = uniqueWord('seen');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+    const commentId = await addComment(owner, `Owner comment ${word}`);
+    await openComments(reviewer, reviewerDocId);
+    const row = threadRow(reviewer.page, word);
+    await expandThread(row);
+
+    const viewedBefore = await viewedByMeTime(reviewer.google, googleDocId);
+    await row.locator('textarea[placeholder="Reply..."]').fill(`Reviewer reply ${word}`);
+    await row.getByTitle('Reply to this comment').click();
+    await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount, { timeout: 30_000 }).toBe(1);
+    // Read before this test reads the doc as the reviewer, which would count as a view itself.
+    expect(await viewedByMeTime(reviewer.google, googleDocId)).toBe(viewedBefore);
   });
 });

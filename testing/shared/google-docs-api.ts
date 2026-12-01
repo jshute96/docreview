@@ -145,6 +145,11 @@ export async function waitForCommentAccess(auth: OAuth2Client, docId: string, ca
   throw new Error(`Google still reports canComment=${!canComment} for the doc after the role change`);
 }
 
+/** When the caller last viewed the file, as Drive records it. Undefined if never. */
+export async function viewedByMeTime(auth: OAuth2Client, docId: string): Promise<string | undefined> {
+  return (await call<{ viewedByMeTime?: string }>(auth, 'GET', `${DRIVE}/${docId}?fields=viewedByMeTime`)).viewedByMeTime;
+}
+
 /** Move a doc the caller owns to the trash. */
 export async function trashDoc(auth: OAuth2Client, docId: string): Promise<void> {
   await call(auth, 'PATCH', `${DRIVE}/${docId}?fields=id`, { trashed: true });

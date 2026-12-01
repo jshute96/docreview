@@ -6,7 +6,7 @@
  */
 
 import { CommentStatus, DocStatus } from '@prisma/client';
-import { deleteDriveComment, editDriveReply } from '../shared/google-docs-api';
+import { batchUpdate, replyReq, deleteDriveComment, editDriveReply } from '../shared/google-docs-api';
 import {
   test, expect, ensureTracked, openComments, refreshComments, refreshCommentsUntil, showAllThreads,
   threadRow, expandThread, dbThread, docStatus, setDocStatus, uniqueWord, type TestUser,
@@ -213,5 +213,113 @@ test.describe('Deleted replies', () => {
     await refreshComments(page);
     expect(await row()).toBeNull();
     await expect(uiRow).toHaveCount(0);
+  });
+
+  test('the read point keeps its place when replies on either side of it are deleted', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('slot');
+    const page = owner.page;
+    const ownerDocId = await ensureTracked(owner, googleDocId);
+    const row = () => dbThread(owner, googleDocId, commentId);
+    const state = async () => {
+      const r = await row();
+      return r ? { live: r.replyCount, slots: r.replySlotCount, read: r.readMessageCount } : undefined;
+    };
+    const syncTo = (slots: number, live: number) => refreshCommentsUntil(page, async () => {
+      const r = await row();
+      return r?.replySlotCount === slots && r.replyCount === live;
+    });
+
+    const commentId = await addComment(owner, `Owner comment ${word}`);
+    const first = await addReply(reviewer, commentId, `First reply ${word}`);
+    await addReply(reviewer, commentId, `Second reply ${word}`);
+    const third = await addReply(reviewer, commentId, `Third reply ${word}`);
+    await openComments(owner, ownerDocId);
+    await syncTo(3, 3);
+    const uiRow = threadRow(page, `Owner comment ${word}`);
+    const readPoint = (action: string, position: number, total: number) =>
+      uiRow.getByRole('button', { name: `${action} message ${position} of ${total}`, exact: true });
+
+    // Read through the first reply: two of four messages read, two unread.
+    await expandThread(uiRow);
+    await readPoint('Mark read through', 2, 4).hover();
+    await readPoint('Mark read through', 2, 4).click();
+    await expect.poll(state).toEqual({ live: 3, slots: 3, read: 2 });
+
+    // The read reply is deleted. The two unread replies stay unread: the read
+    // point doesn't slide onto one of them.
+    await deleteReply(reviewer, commentId, first);
+    await syncTo(3, 2);
+    expect(await state()).toEqual({ live: 2, slots: 3, read: 1 });
+    await expect(uiRow.getByTitle('Messages below this line are unread')).toHaveText('2 unread');
+
+    // An unread reply is deleted. What was read stays read, and one message is unread.
+    await deleteReply(reviewer, commentId, third);
+    await syncTo(3, 1);
+    expect(await state()).toEqual({ live: 1, slots: 3, read: 1 });
+    await expect(uiRow.locator('.ml-8')).toHaveCount(1);
+    await expect(uiRow.locator('.ml-8')).toContainText(`Second reply ${word}`);
+
+    // The read-point button on the one reply that is left reads the thread.
+    // It is message 2 of 2 on the page, whatever its place among the deleted ones.
+    await readPoint('Mark read through', 2, 2).hover();
+    await readPoint('Mark read through', 2, 2).click();
+    await expect.poll(state).toEqual({ live: 1, slots: 3, read: 2 });
+    // Another refresh leaves it fully read.
+    await refreshComments(page);
+    expect(await state()).toEqual({ live: 1, slots: 3, read: 2 });
+  });
+
+  test('a deletion that comes with real activity does not hide it: a new reply, a mention and a resolve still count', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('mix');
+    const page = owner.page;
+    const ownerDocId = await ensureTracked(owner, googleDocId);
+    const row = () => dbThread(owner, googleDocId, commentId);
+    const syncTo = (slots: number, live: number) => refreshCommentsUntil(page, async () => {
+      const r = await row();
+      return r?.replySlotCount === slots && r.replyCount === live;
+    });
+    const readAndArchive = async () => {
+      const uiRow = threadRow(page, `Owner comment ${word}`);
+      const read = uiRow.getByTitle('Mark as read', { exact: true });
+      if (await read.count() > 0) await read.click();
+      await expect.poll(async () => { const r = await row(); return r ? r.readMessageCount - r.replyCount : undefined; }).toBe(1);
+      const hide = uiRow.getByTitle('Hide this comment', { exact: true });
+      if (await hide.count() > 0) await hide.click();
+      await expect.poll(async () => (await row())?.status).toBe(CommentStatus.ARCHIVED);
+      await archiveDoc(owner, ownerDocId);
+    };
+
+    const commentId = await addComment(owner, `Owner comment ${word}`);
+    const first = await addReply(reviewer, commentId, `First reply ${word}`);
+    await openComments(owner, ownerDocId);
+    await syncTo(1, 1);
+    await readAndArchive();
+
+    // One reply deleted and a new one posted before the next sync: the new reply counts.
+    await deleteReply(reviewer, commentId, first);
+    await addReply(reviewer, commentId, `Second reply ${word}`);
+    await syncTo(2, 1);
+    expect(await row()).toMatchObject({ status: CommentStatus.INBOX, readMessageCount: 1 });
+    expect(await docStatus(ownerDocId)).toBe(DocStatus.INBOX);
+    await readAndArchive();
+
+    // A reply posted and deleted, then a reply that mentions the owner: the mention is picked up.
+    const blip = await addReply(reviewer, commentId, `Short-lived reply ${word}`);
+    await deleteReply(reviewer, commentId, blip);
+    await addReply(reviewer, commentId, `+${owner.email} please check ${word}`);
+    await syncTo(4, 2);
+    expect(await row()).toMatchObject({ status: CommentStatus.INBOX, mentionedMe: true });
+    expect(await docStatus(ownerDocId)).toBe(DocStatus.INBOX);
+    await readAndArchive();
+
+    // A reply posted and deleted, and the thread resolved by the reviewer: the resolve counts.
+    const another = await addReply(reviewer, commentId, `Another short-lived reply ${word}`);
+    await deleteReply(reviewer, commentId, another);
+    await batchUpdate(reviewer.google, googleDocId, [replyReq({ commentId }, undefined, 'RESOLVE')]);
+    await refreshCommentsUntil(page, async () => (await row())?.resolved === true);
+    expect(await row()).toMatchObject({ resolved: true, status: CommentStatus.INBOX });
+    expect(await docStatus(ownerDocId)).toBe(DocStatus.INBOX);
   });
 });

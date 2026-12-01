@@ -115,4 +115,24 @@ test.describe('@-mentions', () => {
     });
     await expect(threadRow(reviewer.page, word).getByTitle(MENTIONED_BADGE)).toHaveCount(1);
   });
+
+  test('a mention in a reply on a resolved thread returns the thread to the Inbox', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('late');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+    const thread = () => dbThread(reviewer, googleDocId, commentId);
+
+    // An owner's comment that doesn't involve the reviewer, resolved by the owner.
+    const commentId = await addComment(owner, `Owner comment ${word}`);
+    await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, undefined, 'RESOLVE')]);
+    await openComments(reviewer, reviewerDocId);
+    await refreshCommentsUntil(reviewer.page, async () => (await thread())?.resolved === true);
+    expect(await thread()).toMatchObject({ resolved: true, status: CommentStatus.ARCHIVED, mentionedMe: false });
+
+    // A later reply mentions the reviewer. The thread stays resolved, and comes to the Inbox.
+    await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, `+${reviewer.email} see this ${word}`)]);
+    await refreshCommentsUntil(reviewer.page, async () => (await thread())?.mentionedMe === true);
+    expect(await thread()).toMatchObject({ mentionedMe: true, status: CommentStatus.INBOX });
+    await expect(threadRow(reviewer.page, `Owner comment ${word}`).getByTitle(MENTIONED_BADGE)).toHaveCount(1);
+  });
 });
