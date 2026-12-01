@@ -66,4 +66,34 @@ test.describe('Tab reuse for the Open button', () => {
       .toBe(first.discoId);
     expect(docTabs()).toHaveLength(1);
   });
+
+  test('a doc tab that moved on to another doc is not used again: Open brings up a new tab', async ({ appPage, docsPage, owner, session }) => {
+    const fixture = getFixtureDoc('threads');
+    const other = getFixtureDoc('tabs');
+    const thread = fixture.threads.commentOwnerOpen;
+    await openGoogleDoc(docsPage, other.docId);
+    await gotoComments(appPage, await ensureTracked(owner, fixture.docId));
+    await showAllThreads(appPage);
+    const open = threadRow(appPage, thread.text).getByTitle('Open the document at this comment');
+    const tabsWith = (docId: string) => session.context.pages().filter((p) => p.url().includes(`/document/d/${docId}/`));
+
+    // Open brings up a tab for the threads doc.
+    await appPage.bringToFront();
+    const [docTab] = await Promise.all([session.context.waitForEvent('page', { timeout: 30_000 }), open.click()]);
+    openedTabs.push(docTab);
+    await expect.poll(() => activeCommentId(docTab), { timeout: 45_000 }).toBe(thread.discoId);
+
+    // That tab then goes to another doc.
+    await openGoogleDoc(docTab, other.docId);
+    expect(tabsWith(fixture.docId)).toHaveLength(0);
+
+    // Open must not take over the tab that left: it brings up a new one, and the other doc stays where it is.
+    await appPage.bringToFront();
+    const [fresh] = await Promise.all([session.context.waitForEvent('page', { timeout: 30_000 }), open.click()]);
+    openedTabs.push(fresh);
+    await fresh.locator('.kix-appview-editor').waitFor({ timeout: 60_000 });
+    await expect.poll(() => activeCommentId(fresh), { timeout: 45_000 }).toBe(thread.discoId);
+    expect(tabsWith(fixture.docId)).toHaveLength(1);
+    expect(docTab.url()).toContain(`/document/d/${other.docId}/`);
+  });
 });

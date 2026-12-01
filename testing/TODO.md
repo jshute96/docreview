@@ -720,14 +720,14 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] A complete scrape disarms a retry armed by an earlier partial (no redundant extension round-trip fires afterwards)
 - [ ] Gmail notification whose `disco=` value is malformed (not merely absent) doesn't write it to `googleCommentId` — the comment is skipped, the suggestion is skipped too
 - [x] `loadAllComments()` short-circuits on subsequent calls after a successful settle, while items remain in the DOM
-- [ ] `loadAllComments()` opens pane, waits for pane stream view to stop mutating (250ms settle), closes pane when pane was closed
+- [x] `loadAllComments()` leaves the comments pane as it found it when it had to open it
 - [ ] `loadAllComments()` returns full comment list on slow-loading docs (pane populates incrementally — no early close)
 - [ ] `loadAllComments()` recovers on second call if first call timed out mid-load (partial DOM state must not be treated as complete)
-- [ ] `loadAllComments()` waits without closing when pane was already open
+- [x] `loadAllComments()` waits without closing when pane was already open
 - [ ] `loadAllComments()` waits for the "Show all comments" button to appear before clicking (slow page loads)
 - [ ] `loadAllComments()` detects zero-state on doc with no comments (returns quickly, no 5s timeout)
 - [x] `loadAllComments()` returns for view-only doc (bounded by 5s deadline; doesn't hang)
-- [ ] Refresh comment thread on comments/ page gets `originalContentDeleted` from extension
+- [x] Refresh comment thread on comments/ page gets `originalContentDeleted` from extension
 
 ### Content Script Re-injection on Extension Reload
 - [ ] After extension reload, content scripts are re-injected into existing Google Docs tabs (comment activity detection resumes without manual tab reload)
@@ -775,7 +775,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Falls back to page reload if navigation script fails
 - [ ] Doesn't trample diff/version-history views in Google Docs (from recent changes button or view activity menu) — opens another tab instead
 - [ ] When the tracked tab is in diff view but another tab already has the doc open in non-diff view (e.g., user duplicated the diff tab via Chrome's Duplicate Tab), reuses that sibling tab instead of opening a third one
-- [ ] When tracked tab navigates away to a different doc (or non-Docs page), tracking is dropped so the next Open creates a fresh tab instead of hijacking the navigated-away tab
+- [x] When tracked tab navigates away to a different doc (or non-Docs page), tracking is dropped so the next Open creates a fresh tab instead of hijacking the navigated-away tab
 - [x] When tracked tab is closed, mapping is cleaned up so the next Open opens a new tab rather than targeting the stale tabId
 - [ ] After the diff-view fallback creates an adjacent non-diff tab and the original diff tab is later closed, the next Open reuses the surviving non-diff tab (via URL scan) instead of opening another one
 - [ ] Navigation works on doc with no comments (no error from loadAllComments)
@@ -794,8 +794,9 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Returns resolved Google Docs URL
 
 ### Tab Reuse
-- [ ] Comments links reuse tabs via named window targets (dr-{docId})
-- [ ] Doc links reuse tabs via named window targets (doc-{docId})
+- [x] Comments links reuse tabs via named window targets (dr-{docId})
+- [x] Doc links carry their named window target (doc-{docId})
+- [ ] A second click on a doc link reuses the Google Docs tab
 - [x] Open on a thread reuses the doc tab it opened before
 - [ ] Handles tabs opened outside web app's browsing context
 

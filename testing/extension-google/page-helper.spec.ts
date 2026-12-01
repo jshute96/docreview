@@ -109,6 +109,22 @@ test.describe('Extension page helper', () => {
     expect(result.paneAfter).toBe(result.paneBefore);
     expect(result.secondCallMs).toBeLessThan(1000);
   });
+
+  test('loading all comments leaves an open comments pane open', async ({ docsPage }) => {
+    const result = await inDocs(docsPage, async (w) => {
+      const helper = w.__docreviewDisco as typeof w.__docreviewDisco & { openCommentsPane(): unknown; closeCommentsPane(): unknown; isCommentsPaneOpen(): boolean };
+      await helper.loadAllComments();
+      await helper.openCommentsPane();
+      // Give the pane a moment to draw before asking again.
+      await new Promise((r) => setTimeout(r, 1000));
+      const openBefore = helper.isCommentsPaneOpen();
+      await helper.loadAllComments();
+      const openAfter = helper.isCommentsPaneOpen();
+      await helper.closeCommentsPane();
+      return { openBefore, openAfter };
+    }, null);
+    expect(result).toEqual({ openBefore: true, openAfter: true });
+  });
 });
 
 test.describe('Extension page helper on a view-only doc', () => {

@@ -83,7 +83,16 @@ test.describe('Extension on the scratch doc', () => {
     // The expanded thread shows that its text is gone from the doc.
     const row = threadRow(appPage, word);
     await row.locator('tr').first().locator('td').first().click();
-    await expect(row.locator('p.text-amber-600')).toHaveText(/^Original content deleted/, { timeout: 30_000 });
+    const warning = row.locator('p.text-amber-600');
+    await expect(warning).toHaveText(/^Original content deleted/, { timeout: 30_000 });
+    // Refreshing the one thread reads it from Google, which doesn't know this
+    // state, and asks the extension for it again. The warning stays.
+    const reread = appPage.waitForResponse((r) => r.request().method() === 'POST' && /\/threads/.test(new URL(r.url()).pathname));
+    await row.getByTitle('Refresh this thread').click();
+    expect((await reread).ok()).toBe(true);
+    await expect(row.getByTitle('Refresh this thread')).toBeEnabled();
+    await expect(warning).toHaveText(/^Original content deleted/);
+    await expect(threadRow(appPage, word).getByText('Deleted', { exact: true })).toBeVisible();
   });
 
   // Known failure, found while writing these tests. While exactly one open

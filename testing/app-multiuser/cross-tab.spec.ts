@@ -79,6 +79,36 @@ test.describe('Changes reaching another tab', () => {
   });
 });
 
+test.describe('Links that reuse a tab', () => {
+  test('a doc\'s title in the doc list opens one comments tab, and a second click goes to that tab', async ({ reviewer }) => {
+    const fixture = getFixtureDoc('threads');
+    const docId = await ensureTracked(reviewer, fixture.docId);
+    const list = reviewer.page;
+    await gotoDocList(list);
+    const row = docRow(list, docId);
+    const title = row.getByTitle('Open document comments page');
+    // Each doc has its own named tab for comments and another for the Google doc.
+    await expect(title).toHaveAttribute('target', `dr-${fixture.docId}`);
+    await expect(row.getByTitle('Open this document')).toHaveAttribute('target', `doc-${fixture.docId}`);
+
+    const [comments] = await Promise.all([reviewer.context.waitForEvent('page'), title.click()]);
+    await comments.waitForURL(`${TEST_BASE_URL}/comments/${docId}`);
+    expect(reviewer.context.pages()).toHaveLength(2);
+    // A marker that a reload of the tab would remove.
+    await comments.evaluate(() => { (window as unknown as { __firstLoad?: boolean }).__firstLoad = true; });
+
+    await list.bringToFront();
+    await title.click();
+    // No third tab: the link loaded the same named tab again.
+    // (While the tab is loading, the check can't run in it. Try again then.)
+    await expect.poll(() => comments.evaluate(() => (window as unknown as { __firstLoad?: boolean }).__firstLoad ?? false).catch(() => true))
+      .toBe(false);
+    expect(reviewer.context.pages()).toHaveLength(2);
+    expect(comments.url()).toBe(`${TEST_BASE_URL}/comments/${docId}`);
+    await comments.close();
+  });
+});
+
 test.describe('A sync reaching another tab', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
 
