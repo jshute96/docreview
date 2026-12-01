@@ -76,7 +76,8 @@ Update this list when adding or changing user-facing behaviors.
 - [x] Manage Labels button opens label management
 - [x] The Help menu item opens the help dialog
 - [x] The menu lists its items, all enabled when online: help, refresh from Drive, refresh from Gmail, refresh selected, full refresh, add doc page, chrome extension, clear cache, delete all data, sign out
-- [ ] Menu actions: Refresh from Drive, Refresh from Gmail and Refresh selected each run their refresh
+- [x] Menu actions: Refresh from Drive and Refresh selected each run their refresh
+- [ ] Menu action: Refresh from Gmail runs its refresh
 
 ### Row Actions
 - [x] Clicking doc title navigates to comments page
@@ -345,21 +346,27 @@ suggestion threads can be covered there.
 
 ## Load Dialog (two-phase import)
 
+**Files:** `app-multiuser/load-dialog.spec.ts`
+
 ### Phase 1 — Scan
-- [ ] Source toggle: Drive or Gmail
-- [ ] Time window: by days, months, years, or "all"
+- [x] Source toggle switches between Drive and Gmail, and the Drive-only options hide for Gmail
+- [ ] A Gmail scan lists docs
+- [x] Time window: the unit list offers days, months, years and "all", and "all" needs no number
+- [ ] Time window by days, months and years limits the scan
 - [ ] Ownership filter (Drive only): all, only owned, only shared with me
 - [ ] Shared drives checkbox (Drive only)
-- [ ] Scan button with progress toast
+- [x] Scan lists the files found, with a "Found N documents" toast
+- [ ] Scan shows a progress toast while it runs
 - [ ] Error count shown if any docs couldn't be resolved
 
 ### Phase 2 — Review & Add
-- [ ] View toggle: New (untracked only) vs All (with NEW badges)
-- [ ] Remove individual docs via X button
-- [ ] Apply labels and notes to all imports
-- [ ] "Add to Inbox" toggle
-- [ ] Add button imports selected docs
-- [ ] Toast summarizes results (added, updated)
+- [x] View toggle: New (untracked only) vs All (with NEW badges)
+- [x] Remove individual docs via X button
+- [x] Apply a label, notes and a star to the imported docs
+- [x] "Add to Inbox" checked puts the imported doc in the Inbox
+- [ ] "Add to Inbox" unchecked leaves new docs archived
+- [x] Add button imports selected docs
+- [x] A "Load complete" toast follows the import
 
 ---
 
@@ -425,11 +432,18 @@ suggestion threads can be covered there.
 - [ ] A Gmail-discovered doc whose Drive metadata fetch fails transiently is not added as Not found/Denied; the Gmail timestamp is held so it is retried
 
 ### Full Refresh
-- [ ] Fetches metadata for every tracked document
+
+**Files:** `app-multiuser/refresh-menu.spec.ts`
+
+- [x] Full refresh sends a full-mode request, turns the refresh actions off while it runs, and shows the result summary (the request is answered by the test)
+- [ ] Full refresh fetches metadata for every tracked document (not run live: it calls Google for each doc the account tracks)
 - [ ] Syncs comments for all docs
 
 ### Selected Refresh
-- [ ] Only refreshes currently filtered/visible documents
+
+**Files:** `app-multiuser/refresh-menu.spec.ts`
+
+- [x] Only refreshes currently filtered/visible documents
 
 ### Single-Doc Refresh
 - [ ] Refresh button on comments page syncs metadata + comments + suggestions
@@ -721,17 +735,17 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Comment Navigation (Docreview → Google Docs)
 
-**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/selection.spec.ts`
+**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/selection.spec.ts`, `extension-google/tab-reuse.spec.ts`
 
 - [x] Clicking "Open" on comment selects it in the already-open Google Docs tab without a page reload or a new tab
 - [x] Opens resolved comments pane if needed
 - [ ] Closes resolved comments pane if not needed
-- [ ] First click opens new tab; subsequent clicks reuse same tab
+- [x] First click opens new tab; subsequent clicks reuse same tab
 - [ ] Falls back to page reload if navigation script fails
 - [ ] Doesn't trample diff/version-history views in Google Docs (from recent changes button or view activity menu) — opens another tab instead
 - [ ] When the tracked tab is in diff view but another tab already has the doc open in non-diff view (e.g., user duplicated the diff tab via Chrome's Duplicate Tab), reuses that sibling tab instead of opening a third one
 - [ ] When tracked tab navigates away to a different doc (or non-Docs page), tracking is dropped so the next Open creates a fresh tab instead of hijacking the navigated-away tab
-- [ ] When tracked tab is closed, mapping is cleaned up so the next Open opens a new tab rather than targeting the stale tabId
+- [x] When tracked tab is closed, mapping is cleaned up so the next Open opens a new tab rather than targeting the stale tabId
 - [ ] After the diff-view fallback creates an adjacent non-diff tab and the original diff tab is later closed, the next Open reuses the surviving non-diff tab (via URL scan) instead of opening another one
 - [ ] Navigation works on doc with no comments (no error from loadAllComments)
 - [ ] Navigation works on view-only doc (no hang from loadAllComments)
@@ -751,7 +765,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 ### Tab Reuse
 - [ ] Comments links reuse tabs via named window targets (dr-{docId})
 - [ ] Doc links reuse tabs via named window targets (doc-{docId})
-- [ ] Extension tracks docId → tabId for cross-context-group reuse
+- [x] Open on a thread reuses the doc tab it opened before
 - [ ] Handles tabs opened outside web app's browsing context
 
 ### Link Context Menu
@@ -835,14 +849,14 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] An inserted suggestion's text and type are correct in each tab, and the server labels the thread with its tab name
 - [ ] Deleted and edited suggestion text and type are correct across tabs
 - [ ] Resolved suggestions on non-first tabs are correctly marked resolved
-- [ ] Document text includes content from all tabs (for anchor matching)
+- [x] Document text includes content from all tabs (for anchor matching)
 - [ ] This all works on multi-level nested tabs too
 
 ### Comments
 - [x] Comments on non-first tabs appear in comments list
-- [ ] Comment quoted text is correct for comments on non-first tabs
-- [ ] Reply/resolve works for comments on non-first tabs
-- [ ] Comment deep links (?disco=) work for comments on non-first tabs
+- [x] Comment quoted text is correct for comments on non-first tabs
+- [x] Reply/resolve works for comments on non-first tabs
+- [x] The Open link of a comment on a non-first tab carries its `?disco=` ID
 - [ ] This all works on multi-level nested tabs too
 
 ### Chrome Extension

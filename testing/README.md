@@ -204,6 +204,7 @@ testing/
     tabs.spec.ts                   — navigation to a comment in a doc's second tab
     two-users.spec.ts              — both test users signed in, each in their own browser
     page-helper.spec.ts            — the helper that reads comments out of the Docs page
+    tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -224,6 +225,9 @@ testing/
     comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions
     comments-view.ts               — show-mode and filter helpers for the comments page specs
     read-point.spec.ts             — unread counts, per-message read point, folded read messages
+    load-dialog.spec.ts            — Load dialog: scan Drive, pick files, import
+    refresh-menu.spec.ts           — Refresh selected, Refresh from Drive, Full refresh
+    fixture-comments.ts            — cleanup of comments that tests add to fixture files
     suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
     thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
     deleted-replies.spec.ts        — read state when replies are deleted

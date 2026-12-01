@@ -174,12 +174,12 @@ export function getDriveComment(auth: OAuth2Client, fileId: string, commentId: s
   return call<DriveComment>(auth, 'GET', `${DRIVE}/${fileId}/comments/${commentId}?fields=${DRIVE_COMMENT_FIELDS}`);
 }
 
-/** The IDs of a file's comments that haven't been deleted (the first 100). */
-export async function listDriveCommentIds(auth: OAuth2Client, fileId: string): Promise<string[]> {
-  const res = await call<{ comments?: { id: string }[] }>(
-    auth, 'GET', `${DRIVE}/${fileId}/comments?pageSize=100&fields=comments(id)`,
+/** A file's comments that haven't been deleted (the first 100), with their text. */
+export async function listDriveComments(auth: OAuth2Client, fileId: string): Promise<{ id: string; content?: string }[]> {
+  const res = await call<{ comments?: { id: string; content?: string }[] }>(
+    auth, 'GET', `${DRIVE}/${fileId}/comments?pageSize=100&fields=comments(id,content)`,
   );
-  return (res.comments ?? []).map((c) => c.id);
+  return res.comments ?? [];
 }
 
 /** Delete a comment, with its replies. The caller wrote it or owns the file. */

@@ -9,10 +9,10 @@
  */
 
 import { CommentStatus, CommentType } from '@prisma/client';
-import type { OAuth2Client } from 'google-auth-library';
 import type { Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
-import { addDriveComment, getDriveComment, deleteDriveComment, listDriveCommentIds } from '../shared/google-docs-api';
+import { addDriveComment, getDriveComment } from '../shared/google-docs-api';
+import { deleteUnrecordedComments } from './fixture-comments';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import {
@@ -29,15 +29,6 @@ const KINDS: { name: Kind; fixture: FixtureName; mimeType: string; icon: string;
 
 /** Google can return the old state for a second or two after a write. */
 const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 15_000 };
-
-/** As the owner, delete the comments on a fixture file that its record doesn't list. */
-async function deleteUnrecordedComments(owner: OAuth2Client, name: FixtureName): Promise<void> {
-  const fixture = getFixtureDoc(name);
-  const recorded = new Set(Object.values(fixture.threads).map((t) => t.discoId));
-  for (const id of await listDriveCommentIds(owner, fixture.docId)) {
-    if (!recorded.has(id)) await deleteDriveComment(owner, fixture.docId, id);
-  }
-}
 
 for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
   test.describe(`Comments on the ${kind.name} fixture`, () => {
@@ -79,7 +70,7 @@ for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
     });
 
     test.describe('writing', () => {
-      test.afterEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, kind.fixture); });
+      test.afterEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, kind.fixture, /^Owner comment cell/); });
 
       test('a reply and a resolve from docreview reach Google', async ({ owner, reviewer }) => {
         const { docId: fileId } = getFixtureDoc(kind.fixture);

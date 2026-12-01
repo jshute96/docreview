@@ -39,9 +39,11 @@ scripts/run-test.sh testing/app-multiuser/doc-list.spec.ts             # read-on
 scripts/run-test.sh testing/app-multiuser/doc-list-view.spec.ts        # doc list sorting, filters, search, row actions
 scripts/run-test.sh testing/app-multiuser/doc-dialogs.spec.ts          # Edit, Edit All and Help dialogs
 scripts/run-test.sh testing/app-multiuser/add-doc.spec.ts              # Add page, Add dialog, /open
+scripts/run-test.sh testing/app-multiuser/load-dialog.spec.ts          # Load dialog: Drive scan and import
+scripts/run-test.sh testing/app-multiuser/refresh-menu.spec.ts         # refresh actions in the doc list menu
 scripts/run-test.sh testing/app-multiuser/signed-out.spec.ts           # no session: login redirects
 scripts/run-test.sh testing/app-multiuser/comments-detail.spec.ts      # read-only: header, views, thread panel
-scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # read-only: two-tab doc
+scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # two-tab doc
 scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
@@ -75,9 +77,9 @@ To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
 old doc is moved to the owner's trash. The `scratch` doc gains closed comment
 and suggestion threads on each run of the write tests, so recreate it now and
 then. `app-live/comments.spec.ts` uses the `scratch` doc too. The write tests
-on `sheet` and `slides` delete their comments, but Google keeps a record of
-each deleted comment that every later sync reads, so recreate those two after
-many runs.
+on `sheet`, `slides` and `tabs` delete their comments, but Google keeps a record of
+each deleted comment that every later sync reads, so recreate those three
+after many runs.
 
 Don't edit the fixture docs by hand. The read-only tests compare docreview with
 the states recorded in `fixtures.json`.

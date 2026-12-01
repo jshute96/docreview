@@ -335,6 +335,7 @@ Shadcn/ui components:
 | `extension-google/tabs.spec.ts` | Comment navigation into the second tab of the two-tab fixture doc |
 | `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, and a resolve in the Docs sidebar reaching each user's docreview |
 | `extension-google/page-helper.spec.ts` | The extension's page helper in a Docs tab: listing threads, lookups by ID, loading all comments, and a view-only doc |
+| `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, and a new one after it is closed |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
@@ -358,7 +359,10 @@ Shadcn/ui components:
 | `app-multiuser/comments-detail.spec.ts` | Comments page header, default view, muting, more filters, row contents, thread panel controls, bulk actions and sort freeze |
 | `app-multiuser/comments-view.ts` | Helpers that set the comments page's show mode and filters and check which fixture threads are shown |
 | `app-multiuser/read-point.spec.ts` | Read state inside a thread: unread counts after a sync, the per-message read point, and the fold over read messages |
-| `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc |
+| `app-multiuser/load-dialog.spec.ts` | Load dialog: a Drive scan, the New and All views, and importing a selected file with label, notes and star |
+| `app-multiuser/refresh-menu.spec.ts` | The doc list menu's Refresh selected, Refresh from Drive and Full refresh actions (Full refresh is answered by the test) |
+| `app-multiuser/fixture-comments.ts` | Deletes the comments a test added to a fixture file, leaving its recorded threads |
+| `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc, with a reply and resolve on a second-tab comment |
 | `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |
 | `app-multiuser/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |

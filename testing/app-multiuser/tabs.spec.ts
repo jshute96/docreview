@@ -1,13 +1,19 @@
 /**
- * A doc with two tabs: the static `tabs` fixture doc, which has a comment and a
- * suggestion in each tab. Nothing is written to Google.
+ * A doc with two tabs: the `tabs` fixture doc, which has a comment and a
+ * suggestion in each tab. The last test adds a comment of its own to the second
+ * tab and deletes it afterwards. The other tests write nothing to Google.
  */
 
 import { CommentType, SuggestionType } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { test, expect, trackFresh, openComments, threadRow, dbThread } from './fixtures';
+import { getDoc, batchUpdate, insertCommentReq, createdCommentIds, getDriveComment, rangeOf } from '../shared/google-docs-api';
+import { deleteUnrecordedComments } from './fixture-comments';
+import {
+  test, expect, trackFresh, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads,
+  threadRow, expandThread, dbThread, uniqueWord,
+} from './fixtures';
 
 test.describe('Fixture doc with two tabs', () => {
   test('threads in both tabs are synced, and suggestions carry their tab name', async ({ reviewer }) => {
@@ -37,5 +43,70 @@ test.describe('Fixture doc with two tabs', () => {
       expect(thread.tab, `${name}: the fixture records its tab`).toBeTruthy();
       expect.soft(suggestionThreads![thread.suggestionId!]?.tabName, `${name}: tab name`).toBe(thread.tab);
     }
+  });
+
+  test('a comment in the second tab shows its quoted text and links to the comment', async ({ reviewer }) => {
+    const fixture = getFixtureDoc('tabs');
+    const thread = fixture.threads.commentSecondTab;
+    const docId = await trackFresh(reviewer, fixture.docId);
+    await openComments(reviewer, docId);
+    const row = threadRow(reviewer.page, thread.text);
+    await expandThread(row);
+
+    // The doc text that docreview reads covers both tabs: "that part" is only in the second.
+    const content = await reviewer.api.get(`${TEST_BASE_URL}/api/docs/${docId}/content`);
+    expect(content.ok()).toBe(true);
+    expect(((await content.json()) as { documentText?: string }).documentText).toContain('that part');
+
+    // The quoted text comes from the second tab ("that part" is only there).
+    await expect(row.locator('div.border-l-2.bg-zinc-100')).toHaveText('that part');
+    // So nothing warns that the quoted text is gone from the doc.
+    await expect(row.locator('p.text-amber-600')).toHaveCount(0);
+    // Open goes to the doc with the comment selected.
+    const openLink = row.getByTitle('Open the document at this comment').first();
+    await expect(openLink).toHaveAttribute('href', new RegExp(`${fixture.docId}.*[?&]disco=${thread.discoId}`));
+  });
+
+  test.describe('writing', () => {
+    // The fixture doc keeps only its four recorded threads.
+    test.afterEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, 'tabs', /^Owner comment tab/); });
+
+    test('a reply and a resolve from docreview reach a comment in the second tab', async ({ owner, reviewer }) => {
+      const { docId: googleDocId } = getFixtureDoc('tabs');
+      const word = uniqueWord('tab');
+      const replyText = `Reviewer reply ${word}`;
+      const secondTab = (await getDoc(owner.google, googleDocId)).tabs?.[1];
+      const tabId = secondTab?.tabProperties?.tabId;
+      expect(tabId, 'the fixture doc has a second tab').toBeTruthy();
+      // Anchor the comment to the word "Second", wherever the tab's text has it.
+      const runs = (secondTab?.documentTab?.body?.content ?? []).flatMap((el) => el.paragraph?.elements ?? []);
+      const tabText = runs.map((r) => r.textRun?.content ?? '').join('');
+      const anchor = rangeOf(tabText, 'Second', runs[0]?.startIndex ?? 1, tabId);
+      const [commentId] = createdCommentIds(await batchUpdate(owner.google, googleDocId, [
+        insertCommentReq(anchor, `Owner comment ${word}`),
+      ]));
+      expect(commentId, 'the new comment has an ID').toBeTruthy();
+
+      const page = reviewer.page;
+      await gotoComments(page, await ensureTracked(reviewer, googleDocId));
+      await refreshCommentsUntil(page, async () => !!(await dbThread(reviewer, googleDocId, commentId)));
+      await showAllThreads(page);
+      const row = threadRow(page, word);
+      await expandThread(row);
+      await expect(row.locator('div.border-l-2.bg-zinc-100')).toHaveText('Second');
+
+      await row.locator('textarea[placeholder="Reply..."]').fill(replyText);
+      await row.getByTitle('Reply to this comment').click();
+      await expect(row.locator('.ml-8', { hasText: replyText })).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => (await getDriveComment(owner.google, googleDocId, commentId)).replies?.map((r) => r.content), {
+        intervals: [1000, 2000, 3000], timeout: 15_000,
+      }).toEqual([replyText]);
+
+      await row.getByTitle('Mark this comment as resolved').click();
+      await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.resolved, { timeout: 30_000 }).toBe(true);
+      await expect.poll(async () => (await getDriveComment(owner.google, googleDocId, commentId)).resolved, {
+        intervals: [1000, 2000, 3000], timeout: 15_000,
+      }).toBe(true);
+    });
   });
 });
