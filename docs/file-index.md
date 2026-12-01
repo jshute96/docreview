@@ -222,7 +222,7 @@ Shadcn/ui components:
 | `prisma-obscure.ts` | Prisma client extension that base64-encodes/decodes Doc.title, Doc.notes, Label.name transparently |
 | `sanitize-html.ts` | `sanitizeHtml()` — DOMPurify wrapper that scrubs Drive comment `htmlContent`/`quotedFileContent` before `dangerouslySetInnerHTML` and forces links to `target="_blank"`; strips tags on the server (no DOM) |
 | `comment-filters.ts` | Comment page filter predicates (show mode, tri-state badges, search) and the counts shown under each filter control, with their tooltips |
-| `deleted-content-warning.ts` | `deletedContentWarning()` — the "Original content deleted" message shown when the extension reports a thread's anchored text is gone; shared by the thread panel warning and the collapsed row's "Deleted" badge tooltip |
+| `deleted-content-warning.ts` | `deletedContentWarning()` — the "Original content deleted" message shown when the Docs API or the extension reports a thread's anchored text is gone; shared by the thread panel warning and the collapsed row's "Deleted" badge tooltip |
 | `bulk-edit.ts` | `BulkEditState` type and `cycleBulkEditState` helper for multi-doc editing |
 | `env-config.ts` | Client-accessible environment config — `CHROME_EXTENSION_URL` with env var override |
 | `tab-targets.ts` | Named window targets for tab reuse — `commentsTarget()`, `docTarget()`, `openCommentsPage()`, `openDocPage()` |

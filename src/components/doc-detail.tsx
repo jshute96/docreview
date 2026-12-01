@@ -7,7 +7,7 @@ import { RefreshCw, Trash2, Pencil, CircleHelp } from "lucide-react";
 import { HamburgerButton } from "@/components/hamburger-button";
 import { AccessState, CommentStatus, CommentType, DocRole, DocStatus, type Comment, type Label } from "@prisma/client";
 import type { DocWithComments, DocWithLabels } from "@/types";
-import type { CommentThread, ThreadMap, SuggestionContent } from "@/lib/google-drive";
+import type { CommentAnchorInfo, CommentThread, ThreadMap, SuggestionContent } from "@/lib/google-drive";
 import { GoogleMimeType } from "@/lib/mime-types";
 import { DocTypeIcon } from "@/components/doc-type-icon";
 import { LabelBadge } from "@/components/label-badge";
@@ -83,8 +83,9 @@ function keepSuggestionThreads(prev: ThreadMap, next: ThreadMap): ThreadMap {
   return { ...kept, ...next };
 }
 
-/** Merge new thread data into an existing map, preserving extension-sourced fields
- *  (originalContentDeleted, tabName) that Drive API data doesn't carry. */
+/** Merge new thread data into an existing map, preserving the anchor fields
+ *  (originalContentDeleted, tabName) that Drive API thread data doesn't carry.
+ *  They come from the Docs API's comment anchors and from the extension. */
 function mergeThreads(prev: ThreadMap, incoming: ThreadMap): ThreadMap {
   const merged = { ...prev, ...incoming };
   for (const id of Object.keys(incoming)) {
@@ -253,6 +254,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
         // Docs API suggestion threads, keyed by suggest.xxx (see SUGGESTION_KEY_PREFIX).
         if (data.suggestionThreads) setThreadMap(prev => mergeThreads(prev, data.suggestionThreads));
         if (data.documentText !== undefined) setDocumentText(data.documentText);
+        if (data.commentAnchors) mergeCommentAnchors(data.commentAnchors);
       }
     } catch { /* content is optional */ }
   }
@@ -341,14 +343,26 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
     partialScrapeRetries.current = 0;
   }
 
-  /** Merge extension comment info (originalContentDeleted) into existing thread map entries. */
-  function mergeCommentInfos(commentInfos: ExtensionCommentInfo[]) {
+  /** Merge the Docs API's comment anchor state (from /content or /refresh) into
+   *  the thread map. Same fields as the extension reports, so it goes through
+   *  the same merge. A missing tab name keeps the extension's: the API names
+   *  tabs only in multi-tab docs, while the extension always does. */
+  function mergeCommentAnchors(anchors: Record<string, CommentAnchorInfo>) {
+    mergeCommentInfos(
+      Object.entries(anchors).map(([id, a]) => ({ id, ...a })),
+      { keepTabName: true },
+    );
+  }
+
+  /** Merge comment anchor info (originalContentDeleted, tabName), from the
+   *  extension or the Docs API, into existing thread map entries. */
+  function mergeCommentInfos(commentInfos: ExtensionCommentInfo[], opts: { keepTabName?: boolean } = {}) {
     setThreadMap(prev => {
       const updates: ThreadMap = {};
       for (const ci of commentInfos) {
         const existing = prev[ci.id];
         const orphaned = ci.originalContentDeleted; // false = checked & not deleted, true = deleted
-        const tabName = ci.tabName || undefined;
+        const tabName = ci.tabName || (opts.keepTabName ? existing?.tabName : undefined);
         if (existing) {
           if (existing.originalContentDeleted !== orphaned ||
               existing.tabName !== tabName) {
@@ -545,10 +559,10 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   /** Thread entry for a comment, with the same fallback the row uses for its initial thread. */
   const threadFor = (c: Comment) =>
     suggestionOverlay[commentKey(c)] ?? threadMap[commentKey(c)] ?? (c.googleCommentId ? threadMap[c.googleCommentId] : undefined);
-  /** True when the extension reported this thread's anchored text was deleted
-   *  from the doc (same rule as the row's "Deleted" badge). Only known once the
-   *  extension has supplied state, so the filter is hidden until at least one
-   *  comment is in this state. */
+  /** True when the Docs API or the extension reported this thread's anchored
+   *  text was deleted from the doc (same rule as the row's "Deleted" badge).
+   *  Only known once one of them has supplied state, so the filter is hidden
+   *  until at least one comment is in this state. */
   const isDeleted = (c: Comment) =>
     !!deletedContentWarning(threadFor(c), c.type === CommentType.SUGGESTION, c.resolved);
   const hasAnyDeleted = comments.some(isDeleted);
@@ -625,7 +639,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       const res = await apiFetch(`/api/docs/${doc.docId}/refresh`, { method: "POST", contextId });
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
-      const { threads, viewedByMeTime: vbmt, suggestionContent, documentText, forbidden, canEdit: refreshedCanEdit, ...updated } = data;
+      const { threads, viewedByMeTime: vbmt, suggestionContent, documentText, commentAnchors, forbidden, canEdit: refreshedCanEdit, ...updated } = data;
       setDoc(updated as DocWithComments);
       setComments(updated.comments);
       setSortActive(true);
@@ -641,6 +655,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       if (vbmt !== undefined) setViewedByMeTime(vbmt);
       if (suggestionContent !== undefined) setSuggestionContent(prev => ({ ...prev, ...suggestionContent }));
       if (documentText !== undefined) setDocumentText(documentText);
+      if (commentAnchors) mergeCommentAnchors(commentAnchors);
       broadcastChange({ type: "comments", docId: doc.docId }, contextId);
       // Re-read the DOM-only thread flags from the extension, if it's there.
       await fetchExtensionThreadInfo();

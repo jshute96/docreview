@@ -26,7 +26,7 @@ export type FilterableComment = Pick<
 
 /** Page state the filters need that isn't on the comment row itself. */
 export interface FilterContext<C> {
-  /** Extension-reported "anchored text deleted" state (lives in the thread map). */
+  /** "Anchored text deleted" state from the Docs API or the extension (lives in the thread map). */
   isDeleted: (c: C) => boolean;
   /** The Deleted filter is ignored while hidden, so a stale "include" can't
    *  blank the table with no visible way to clear it. */

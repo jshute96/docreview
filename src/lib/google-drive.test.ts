@@ -22,6 +22,7 @@ import {
   getDriveErrorCode,
   isInvalidGrantError,
   commentsAreHidden,
+  commentAnchorInfo,
 } from "./google-drive";
 
 describe("parseGoogleDocId", () => {
@@ -610,5 +611,81 @@ describe("fetchDocData suggestion threads", () => {
     const result = await fetchDocData(auth, "doc1");
 
     expect(result.suggestionThreads![0].thread.tabName).toBe("Child");
+  });
+});
+
+describe("commentAnchorInfo", () => {
+  const anchors = new Map([["kix.a", "Tab 1"], ["kix.b", "Notes"]]);
+
+  it("flags a comment whose anchor no tab has as deleted content", () => {
+    const result = commentAnchorInfo(
+      [{ commentId: "c1", anchorId: "kix.a" }, { commentId: "c2", anchorId: "kix.gone" }],
+      anchors, false,
+    );
+    expect(result).toEqual({
+      c1: { originalContentDeleted: false },
+      c2: { originalContentDeleted: true },
+    });
+  });
+
+  it("gives no verdict for a comment that was never anchored", () => {
+    expect(commentAnchorInfo([{ commentId: "c1" }], anchors, false)).toEqual({});
+  });
+
+  it("names the tab only in multi-tab docs", () => {
+    const comments = [{ commentId: "c1", anchorId: "kix.b" }, { commentId: "c2", anchorId: "kix.gone" }];
+    expect(commentAnchorInfo(comments, anchors, true)).toEqual({
+      c1: { originalContentDeleted: false, tabName: "Notes" },
+      c2: { originalContentDeleted: true },
+    });
+    expect(commentAnchorInfo(comments, anchors, false).c1).toEqual({ originalContentDeleted: false });
+  });
+});
+
+describe("fetchDocData comment anchors", () => {
+  const auth = {} as Parameters<typeof fetchDocData>[0];
+  const body = { content: [{ paragraph: { elements: [{ textRun: { content: "Hi" } }] } }] };
+
+  it("reads anchors from every tab, including child tabs", async () => {
+    documentsGet.mockReset().mockResolvedValue({
+      data: {
+        tabs: [{
+          tabProperties: { title: "Main" },
+          documentTab: { body, commentAnchors: { "kix.a": { anchorId: "kix.a" } } },
+          childTabs: [{
+            tabProperties: { title: "Child" },
+            documentTab: { body, commentAnchors: { "kix.b": { anchorId: "kix.b" } } },
+          }],
+        }],
+        comments: [
+          { commentId: "c1", anchorId: "kix.a" },
+          { commentId: "c2", anchorId: "kix.b" },
+          { commentId: "c3", anchorId: "kix.gone" },
+        ],
+      },
+    });
+
+    const result = await fetchDocData(auth, "doc1");
+
+    // The mask has to ask for the comments and for child tabs' anchors.
+    const fields: string = documentsGet.mock.calls[0][0].fields;
+    expect(fields).toContain("comments(commentId,anchorId)");
+    expect(fields).toMatch(/childTabs\(.*commentAnchors/);
+    expect(result.commentAnchors).toEqual({
+      c1: { originalContentDeleted: false, tabName: "Main" },
+      c2: { originalContentDeleted: false, tabName: "Child" },
+      c3: { originalContentDeleted: true },
+    });
+  });
+
+  it("leaves comment anchors out when comments can't be read", async () => {
+    documentsGet
+      .mockReset()
+      .mockRejectedValueOnce(driveError(403, "The caller does not have permission"))
+      .mockResolvedValueOnce(plainDocResponse());
+
+    const result = await fetchDocData(auth, "doc1");
+
+    expect(result.commentAnchors).toBeUndefined();
   });
 });

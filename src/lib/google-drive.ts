@@ -602,6 +602,19 @@ export interface DocDataResult {
    *  `suggestions[]` (see docs-suggestion-threads.ts). Present exactly when
    *  `suggestionsUnavailable` is not; an empty array is authoritative. */
   suggestionThreads?: SuggestionThreadData[];
+  /** Anchor state of each comment thread, keyed by comment (disco) ID, from the
+   *  Docs API's `comments[]` and each tab's `commentAnchors`. Absent when
+   *  comments couldn't be read. Comments with no anchor have no entry. */
+  commentAnchors?: Record<string, CommentAnchorInfo>;
+}
+
+/** Where a comment's anchor is, as the Docs API reports it. */
+export interface CommentAnchorInfo {
+  /** True when no tab has the comment's anchor any more: the commented text
+   *  was deleted, so Google Docs no longer shows the comment in the margin. */
+  originalContentDeleted: boolean;
+  /** Title of the tab holding the anchor. Set only in docs with more than one tab. */
+  tabName?: string;
 }
 
 /**
@@ -644,11 +657,18 @@ export async function fetchDocData(
     }
     return parts.join(",");
   }
-  // tabProperties(title) names the tab each suggestion lives in.
+  // A field mask only returns what it names, so child tabs must be listed
+  // explicitly, nested to a fixed depth like the content fields. Without them,
+  // text and comment anchors in child tabs would be missing.
+  function tabFields(perTab: string, depth: number): string {
+    return depth > 0 ? `${perTab},childTabs(${tabFields(perTab, depth - 1)})` : perTab;
+  }
+  // tabProperties(title) names the tab each suggestion and comment lives in.
+  // commentAnchors lists the anchors still in the tab's text (see commentAnchorInfo).
   const tabsFields =
-    `tabs(tabProperties(title),documentTab(body(content(${contentFields(textRunFields, 2)}))))`;
+    `tabs(${tabFields(`tabProperties(title),documentTab(body(content(${contentFields(textRunFields, 2)})),commentAnchors)`, 2)})`;
   const tabsFieldsNoSuggestions =
-    `tabs(documentTab(body(content(${contentFields(textRunFieldsNoSuggestions, 2)}))))`;
+    `tabs(${tabFields(`documentTab(body(content(${contentFields(textRunFieldsNoSuggestions, 2)})))`, 2)})`;
 
   let res;
   let suggestionsUnavailable: SuggestionsUnavailable | undefined;
@@ -661,7 +681,7 @@ export async function fetchDocData(
         includeTabsContent: true,
         suggestionsViewMode: "SUGGESTIONS_INLINE",
         commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
-        fields: `${tabsFields},${SUGGESTION_THREAD_FIELDS}`,
+        fields: `${tabsFields},${SUGGESTION_THREAD_FIELDS},comments(commentId,anchorId)`,
       }),
       `[Docs] documents.get ${googleDocId}`
     );
@@ -725,6 +745,9 @@ export async function fetchDocData(
   // Each element remembers its tab's title so suggestions can be labelled with
   // the tab they're in (shown in the thread panel).
   const allContent: { el: docs_v1.Schema$StructuralElement; tabTitle?: string }[] = [];
+  // The tab title for each comment anchor still in the text ("" when the tab
+  // has no title), so comments can be checked for deleted anchors.
+  const anchorTabs = new Map<string, string>();
   let tabCount = 0;
   function collectTabContent(tabs: docs_v1.Schema$Tab[] | undefined): void {
     for (const tab of tabs ?? []) {
@@ -732,6 +755,9 @@ export async function fetchDocData(
       const tabTitle = tab.tabProperties?.title ?? undefined;
       for (const el of tab.documentTab?.body?.content ?? []) {
         allContent.push({ el, tabTitle });
+      }
+      for (const anchorId of Object.keys(tab.documentTab?.commentAnchors ?? {})) {
+        anchorTabs.set(anchorId, tabTitle ?? "");
       }
       if (tab.childTabs) collectTabContent(tab.childTabs);
     }
@@ -794,12 +820,48 @@ export async function fetchDocData(
     }
   }
 
-  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars${suggestionThreads ? `, ${suggestionThreads.length} suggestion threads` : ", no suggestion threads"}) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
+  // Comment anchors come from the same read as the suggestion threads, so they
+  // are missing exactly when the suggestions are.
+  const commentAnchors = suggestionsUnavailable
+    ? undefined
+    : commentAnchorInfo(res.data.comments ?? [], anchorTabs, multiTab);
+  const orphanCount = commentAnchors ? Object.values(commentAnchors).filter((a) => a.originalContentDeleted).length : 0;
+
+  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars${suggestionThreads ? `, ${suggestionThreads.length} suggestion threads` : ", no suggestion threads"}${commentAnchors ? `, ${Object.keys(commentAnchors).length} comment anchors (${orphanCount} deleted)` : ""}) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
   return {
     documentText, suggestionContent,
     ...(suggestionsUnavailable ? { suggestionsUnavailable } : {}),
     ...(suggestionThreads ? { suggestionThreads } : {}),
+    ...(commentAnchors ? { commentAnchors } : {}),
   };
+}
+
+/**
+ * Anchor state for each comment in a Docs API `comments[]` list, keyed by
+ * comment ID (the same ID Drive's comments API and the editor's `?disco=` links
+ * use). `anchorTabs` maps each anchor still present in some tab's
+ * `commentAnchors` to that tab's title.
+ *
+ * Deleting all of a comment's text removes its anchor from every tab, while the
+ * comment itself stays listed (open or resolved). That is the same state the
+ * Docs editor shows as "Original content deleted". Comments with no `anchorId`
+ * were never anchored to text, so they get no entry rather than a verdict.
+ */
+export function commentAnchorInfo(
+  comments: Pick<docs_v1.Schema$CommentThread, "commentId" | "anchorId">[],
+  anchorTabs: ReadonlyMap<string, string>,
+  multiTab: boolean,
+): Record<string, CommentAnchorInfo> {
+  const result: Record<string, CommentAnchorInfo> = {};
+  for (const c of comments) {
+    if (!c.commentId || !c.anchorId) continue;
+    const tabTitle = anchorTabs.get(c.anchorId);
+    result[c.commentId] = {
+      originalContentDeleted: tabTitle === undefined,
+      ...(multiTab && tabTitle ? { tabName: tabTitle } : {}),
+    };
+  }
+  return result;
 }
 
 // A single reply within a comment thread (not the initial comment).

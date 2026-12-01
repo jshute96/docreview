@@ -63,11 +63,10 @@ Easy:
   * not yet verified: commenter/viewer behavior
   * `summaryText` is parsed for the suggestion type ("Add “x”", "Delete “x”", "Replace …"), which assumes English; if Google localizes it, every suggestion becomes OTHER (and existing rows flip to OTHER)
   * the extension is still the only source for "original content deleted" on suggestions
-* for comments, the API can't tell us if they're attached to deleted text
-  * the extension detects this from the doc's "Original content deleted" marker,
-    but there's no way to know from the API alone
-  * the reported anchor location is immutable, from time of creation
+* comment anchors in the Drive API are immutable, from time of creation
+  * on Docs, the Docs API's `commentAnchors` now tells us which comments lost their anchored text (see docs/comment-tracking.md); Sheets and Slides still can't tell
   * the quoted text is also immutable
+    * on Docs, `commentAnchors` gives the anchor's current ranges, which could show the current quoted text
   * the quoted text doesn't pass through formatting, just plain text
     * nothing for images. for tables, seems to just give the top row.
     * we don't get clickable links in the view
@@ -102,7 +101,7 @@ The query also counts rows that legitimately lack `google_suggestion_id`: ones a
 * rename a label
 * help for URLs: where to reference /add?doc=ID, etc.
 * when the extension checks for redirect links, it briefly opens a tab to try loading the page.  There are alternative ways, but complicated and with caveats.
-* the Docs API's `comments[]` / `commentAnchors` (same documents.get call) could replace Drive comments.list and give current anchor ranges / orphan detection for comments
+* the Docs API's `comments[]` (same documents.get call) could replace Drive comments.list for Docs; it has the same live threads and replies but drops deleted ones (no tombstones), so the slot-based read tracking would need to change first, as for suggestions
 
 ## wishlish for google APIs
 * suggestions — mostly done as of the Docs API suggestion threads (documents.get commentsViewMode, batchUpdate accept/reject/reply)

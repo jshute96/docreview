@@ -182,6 +182,8 @@ suggestion threads can be covered there.
 - [ ] Suggestions appear in same table as comments
 - [ ] Orphaned suggestions (original content deleted) show "Original content deleted" warning (using state from the extension)
 - [ ] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
+- [ ] Orphaned comments on Docs show the "Deleted" badge and warning without the extension (Docs API `commentAnchors`, from `/content` and `/refresh`)
+- [ ] Comments in a multi-tab doc show their tab name without the extension
 - [ ] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
 - [ ] Filter badges and show-mode buttons show count chips after their labels (badge count = current show mode only, ignoring other filters); tooltips add the filtered and per-mode counts when they differ
 - [ ] "Deleted" filter appears (between Resolved and Unread) only when at least one thread is orphaned; include/exclude filters on that state
