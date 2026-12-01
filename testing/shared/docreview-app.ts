@@ -1,0 +1,135 @@
+/**
+ * Helpers for driving the docreview app in live tests: tracking a doc for a
+ * user, the comments page, and reading the user's rows from the test database.
+ * Shared by the suites that run against real Google Docs.
+ *
+ * URLs are absolute, because a browser the tests attach to has no `baseURL`.
+ */
+
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { getTestDb } from './test-db';
+import { TEST_BASE_URL } from './test-env';
+
+/** A signed-in docreview user, as far as these helpers need one. */
+export interface AppUser {
+  /** Docreview user ID in the test database. */
+  userId: string;
+  /** Docreview API requests signed in as this user. */
+  api: APIRequestContext;
+  /** Named in error messages when set. */
+  role?: string;
+}
+
+// ── Tracking docs in docreview ──
+
+async function findDocId(user: AppUser, googleDocId: string): Promise<string | undefined> {
+  const doc = await getTestDb().doc.findUnique({
+    where: { userId_googleDocId: { userId: user.userId, googleDocId } },
+    select: { docId: true },
+  });
+  return doc?.docId;
+}
+
+async function addDoc(user: AppUser, googleDocId: string): Promise<string> {
+  const res = await user.api.post(`${TEST_BASE_URL}/api/docs/add`, {
+    data: { url: `https://docs.google.com/document/d/${googleDocId}/edit` },
+  });
+  expect(res.ok(), `adding the doc as ${user.role ?? 'the test user'} returned ${res.status()}`).toBe(true);
+  const docId = await findDocId(user, googleDocId);
+  if (!docId) throw new Error(`the doc was not added for ${user.role ?? 'the test user'}`);
+  return docId;
+}
+
+/**
+ * Track a Google Doc in docreview from a clean slate: remove the user's
+ * existing record (with its comment rows and read state), then add the doc
+ * again. Returns the docreview doc ID.
+ */
+export async function trackFresh(user: AppUser, googleDocId: string): Promise<string> {
+  const existing = await findDocId(user, googleDocId);
+  if (existing) {
+    const res = await user.api.delete(`${TEST_BASE_URL}/api/docs/${existing}`);
+    expect(res.ok(), `removing the doc as ${user.role ?? 'the test user'} returned ${res.status()}`).toBe(true);
+  }
+  return addDoc(user, googleDocId);
+}
+
+/** Track a Google Doc in docreview, keeping the user's existing record if there is one. */
+export async function ensureTracked(user: AppUser, googleDocId: string): Promise<string> {
+  return (await findDocId(user, googleDocId)) ?? addDoc(user, googleDocId);
+}
+
+// ── Comments page ──
+
+/** Click Refresh on the comments page and wait for the refresh request to finish. */
+export async function refreshComments(page: Page): Promise<void> {
+  const [res] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.request().method() === 'POST' && /\/api\/docs\/[^/]+\/refresh$/.test(new URL(r.url()).pathname),
+      { timeout: 60_000 },
+    ),
+    page.locator('button[title="Refresh comments"]').click(),
+  ]);
+  expect(res.ok(), `refresh returned ${res.status()}`).toBe(true);
+  await expect(page.locator('button[title="Refresh comments"] svg.animate-spin')).toBeHidden();
+}
+
+/** Open a doc's comments page in `page` and wait until it can be used. */
+export async function gotoComments(page: Page, docId: string): Promise<void> {
+  // The page fetches the doc's threads from an effect, so that response shows
+  // the page has hydrated. A click before hydration does nothing.
+  await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === `/api/docs/${docId}/threads`, { timeout: 60_000 }),
+    page.goto(`${TEST_BASE_URL}/comments/${docId}`),
+  ]);
+}
+
+/** Open a doc's comments page, refresh it from Google and show all threads, closed ones included. */
+export async function openComments(user: { page: Page }, docId: string): Promise<void> {
+  await gotoComments(user.page, docId);
+  await refreshComments(user.page);
+  await showAllThreads(user.page);
+}
+
+/** Switch the comments page to show all threads, including resolved and archived ones. */
+export async function showAllThreads(page: Page): Promise<void> {
+  // The title continues with thread counts, so match its first words only.
+  await page.locator('button[title^="Show all comments including resolved"]').click();
+}
+
+/**
+ * A thread's block in the comment table (each thread is one `<tbody>`), found by
+ * text it shows. The match is case-sensitive, unlike Playwright's plain-string
+ * `hasText`, so "Owner comment" doesn't also match "Second owner comment".
+ */
+export function threadRow(page: Page, text: string): Locator {
+  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return page.locator('tbody').filter({ hasText: new RegExp(escaped) });
+}
+
+/** Expand a collapsed thread by clicking its date cell. */
+export async function expandThread(row: Locator): Promise<void> {
+  await row.locator('tr').first().locator('td').first().click();
+  await expect(row.locator('textarea[placeholder="Reply..."]')).toBeVisible();
+}
+
+/** A word no other thread in the doc contains, so it identifies one test's thread. */
+export function uniqueWord(prefix: string): string {
+  return `${prefix}${Date.now().toString(36)}`;
+}
+
+// ── Database ──
+
+/** The user's comment row for a thread, looked up by the thread's disco ID. */
+export async function dbThread(user: { userId: string }, googleDocId: string, discoId: string) {
+  return getTestDb().comment.findFirst({
+    where: { googleCommentId: discoId, doc: { userId: user.userId, googleDocId } },
+  });
+}
+
+/** The user's comment row for a suggestion, looked up by its `suggest.xxx` ID. */
+export async function dbSuggestion(user: { userId: string }, googleDocId: string, suggestionId: string) {
+  return getTestDb().comment.findFirst({
+    where: { googleSuggestionId: suggestionId, doc: { userId: user.userId, googleDocId } },
+  });
+}

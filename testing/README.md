@@ -11,6 +11,7 @@ infrastructure they need.
 | **App Live** | `app-live/` | Docreview with real Google OAuth and API access | Next.js on port 3010 + `docreview_test` DB + Google credentials |
 | **Extension Snapshot** | `extension-snapshot/` | Content script DOM injection against saved Google page snapshots | Python HTTP server (auto-started) |
 | **Extension Live** | `extension-live/` | Chrome extension interacting with running docreview | Next.js on port 3010 + `docreview_test` DB + extension loaded |
+| **Extension Google** | `extension-google/` | Chrome extension with a real Google Doc open | Next.js on port 3010 + `docreview_test` DB + a running, Google-signed-in extension browser |
 | **App Multi-User** | `app-multiuser/` | Two Google accounts commenting and suggesting on shared fixture docs | Next.js on port 3010 + `docreview_test` DB + manual login for two users + fixture docs |
 
 ## Quick start
@@ -38,6 +39,7 @@ pnpm test:e2e
 | `pnpm test:e2e:app-offline` | App offline tests only |
 | `pnpm test:e2e:extension-live` | Extension + app tests |
 | `pnpm test:e2e:app-live` | App with Google login tests |
+| `pnpm test:e2e:extension-google` | Extension tests against real Google Docs (see `extension-google/README.md`) |
 | `pnpm test:e2e:app-multiuser` | Two-user tests against real Google Docs (see `app-multiuser/README.md`) |
 | `pnpm dev:test-live` | Start dev server on port 3009, online mode (Google OAuth) |
 | `pnpm dev:test-offline` | Start dev server on port 3009, offline mode (auto-login) |
@@ -119,6 +121,8 @@ by replacing the database name with `docreview_test`.
 | `shared/test-session.ts` | Docreview session cookie for a test user, from test DB |
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers: docs, comments, suggestions, replies |
 | `shared/fixtures-file.ts` | Reader for the fixture docs recorded in `fixtures.json` |
+| `shared/docreview-app.ts` | Docreview page and tracking helpers for the live suites |
+| `shared/request-budget.ts` | Cap on docreview API requests per test, for the live suites |
 | `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests |
 | `fixtures.json` | Fixture doc IDs and thread states (gitignored) |
 | `setup-test-db.sh` | Create/migrate the test database |
@@ -147,6 +151,8 @@ testing/
     test-session.ts                — docreview session cookie for live tests
     google-docs-api.ts             — Docs and Drive REST helpers
     fixtures-file.ts               — reader for fixtures.json
+    docreview-app.ts               — docreview page and tracking helpers
+    request-budget.ts              — cap on docreview API requests per test
   extension-snapshot/
     playwright.config.ts           — static HTTP server on port 8889
     content-script.spec.ts         — DOM injection tests
@@ -164,13 +170,19 @@ testing/
   app-live/
     playwright.config.ts           — Next.js with Google OAuth (setup + test projects)
     auth.setup.ts                  — reads session from test DB, saves auth state
+    fixtures.ts                    — test object with the request budget
     login.spec.ts                  — bootstrap login + basic verification
     docs.spec.ts                   — doc list with real titles
     comments.spec.ts               — comment lifecycle on the scratch fixture doc: create, reply, resolve, reopen
+  extension-google/
+    README.md                      — how the tests attach to a signed-in browser
+    playwright.config.ts           — Next.js in online mode; launches no browser
+    fixtures.ts                    — attach over CDP, reload and configure the extension
+    doc-tab.spec.ts                — badge, extension detection, thread info, comment navigation
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
-    fixtures.ts                    — owner and reviewer fixtures, page helpers, request budget
+    fixtures.ts                    — owner and reviewer fixtures
     fixture-threads.spec.ts        — each user's view of the static fixture docs
     suggestion-roundtrip.spec.ts   — suggestions: accept, reject, replies, edit access, cross-tab
     comment-roundtrip.spec.ts      — comments: reply, resolve, return to Inbox

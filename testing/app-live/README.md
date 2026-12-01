@@ -44,3 +44,10 @@ scripts/run-test.sh testing/app-live/login.spec.ts    # login bootstrap + basic 
 scripts/run-test.sh testing/app-live/                 # all app-live tests
 scripts/run-test.sh testing/app-live/ --headed        # visible browser
 ```
+
+## Request budget
+
+Specs import `test` from `./fixtures`, which stops a test whose pages make more
+than 60 docreview API requests and fails it. The run then stops at the first
+failure. This keeps a page stuck in a reload loop from sending Google hundreds
+of calls a minute. See `../shared/request-budget.ts`.

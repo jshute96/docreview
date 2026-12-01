@@ -592,6 +592,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Links resolve doc URL at click time (Gmail changes content without reloading, so injection-time URLs go stale)
 
 ### Extension Thread Info Fetching
+
+**Files:** `extension-google/doc-tab.spec.ts`
+
+- [x] With the doc open in a tab, the comments page detects the extension and gets a complete thread-info result from it on load
 - [ ] `getComment(discoId)` finds a comment or a suggestion in anchored view without opening pane
 - [ ] `getComment(discoId)` opens pane and retries when the item is not in anchored view (resolved/unanchored)
 - [ ] `getCommentsAndSuggestions()` returns only `{ id, originalContentDeleted, tabName }` for comments and suggestions
@@ -641,7 +645,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Server uses hints for optimized sync (single-comment fetch when possible)
 
 ### Comment Navigation (Docreview → Google Docs)
-- [ ] Clicking "Open" on comment scrolls to it in Google Docs without page reload
+
+**Files:** `extension-google/doc-tab.spec.ts`
+
+- [x] Clicking "Open" on comment selects it in the already-open Google Docs tab without a page reload or a new tab
 - [ ] Opens resolved comments pane if needed
 - [ ] Closes resolved comments pane if not needed
 - [ ] First click opens new tab; subsequent clicks reuse same tab

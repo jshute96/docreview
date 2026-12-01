@@ -292,7 +292,7 @@ See `docs/chrome-console-debugging.md` for the three consoles (service worker, G
 
 ## Testing
 
-Automated tests live in `testing/extension-snapshot/` (DOM snapshot tests against saved Google page HTML) and `testing/extension-live/` (tests with the real extension loaded in Chrome). See `testing/chrome-extension.md` for the full test case catalog.
+Automated tests live in `testing/extension-snapshot/` (DOM snapshot tests against saved Google page HTML), `testing/extension-live/` (tests with the real extension loaded in Chrome) and `testing/extension-google/` (the extension with a real Google Doc open, attached to a browser you signed in to by hand). See `testing/chrome-extension.md` for the full test case catalog.
 
 The link context menu uses native browser UI that Playwright can't access, so it can only be tested manually. Open `testing/extension_link_tests.html` with the extension loaded and right-click each link to verify "Open in Docreview" appears or doesn't appear as expected.
 

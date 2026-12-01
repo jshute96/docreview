@@ -297,13 +297,15 @@ Shadcn/ui components:
 | `open-browser-live.sh` | Open a regular Chrome with a dedicated profile for online mode (Google session saved); `--user N` selects a separate profile per test user |
 | `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests through the Drive and Docs APIs, and record them in `fixtures.json` |
 | `fixtures.json` | IDs and thread states of the fixture docs (gitignored) |
-| `open-browser-with-extension.sh` | Open Chrome with the Docreview extension loaded |
+| `open-browser-with-extension.sh` | Open Chromium with the Docreview extension loaded and a debugging port that the `extension-google` tests attach to |
 | `test_users.json` | Test account credentials (gitignored) |
 | `shared/test-env.ts` | Shared config: test DB URL, port 3010, server command builder |
 | `shared/test-db.ts` | Prisma client for the test database (with base64 field encoding), used for DB assertions in tests |
 | `shared/test-drive.ts` | Google OAuth client for a test user, using OAuth tokens from the test database |
 | `shared/test-session.ts` | Docreview session cookie for a test user, read from the test database |
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers for tests: create and share docs, comments, suggestions, replies, accept/reject |
+| `shared/docreview-app.ts` | Helpers for driving docreview in live tests: tracking a doc, the comments page, the user's database rows |
+| `shared/request-budget.ts` | Stops a test's pages once they make too many docreview API requests, to protect Google API quota |
 | `shared/fixtures-file.ts` | Types and readers for the fixture docs recorded in `fixtures.json` |
 | `extension-snapshot/playwright.config.ts` | Config for DOM snapshot tests (Python HTTP server on port 8889) |
 | `extension-snapshot/content-script.spec.ts` | Playwright tests for content script DOM injection against saved snapshots |
@@ -319,13 +321,18 @@ Shadcn/ui components:
 | `extension-live/toolbar.spec.ts` | Toolbar icon click behavior: blank page opens docreview, non-doc shows error |
 | `extension-live/options.spec.ts` | Options page: UI, save/load, URL normalization, checkbox dependencies, URL behavior |
 | `app-live/playwright.config.ts` | Config for tests with real Google OAuth (setup project + storageState) |
+| `app-live/fixtures.ts` | Test object for app-live specs, with the per-test request budget |
 | `app-live/auth.setup.ts` | Setup project: reads session from test DB, sets cookie, saves auth state |
 | `app-live/login.spec.ts` | Bootstrap login test — run first to establish auth state |
 | `app-live/docs.spec.ts` | Doc list: verifies documents show real titles |
 | `app-live/comments.spec.ts` | Comment lifecycle on the scratch fixture doc: create, refresh, reply, resolve, reopen, resolve-with-text |
+| `extension-google/README.md` | How the extension tests attach to a signed-in browser, and their prerequisites |
+| `extension-google/playwright.config.ts` | Config for extension tests against real Google Docs (Next.js on port 3010; launches no browser) |
+| `extension-google/fixtures.ts` | Attaches to the running extension browser, reloads and configures the extension, provides the Docs and docreview tabs |
+| `extension-google/doc-tab.spec.ts` | Extension with a Google Doc open: titlebar badge, detection by docreview, thread info, comment navigation |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
-| `app-multiuser/fixtures.ts` | `owner` and `reviewer` test fixtures (docreview session + Google client each), page helpers and the per-test request budget |
+| `app-multiuser/fixtures.ts` | `owner` and `reviewer` test fixtures (docreview session + Google client each) |
 | `app-multiuser/fixture-threads.spec.ts` | Read-only tests: each user's view of the static fixture docs, including view-only access |
 | `app-multiuser/suggestion-roundtrip.spec.ts` | Suggestion round trips between two users: accept, reject, replies, edit access, withdrawn suggestion, cross-tab refresh |
 | `app-multiuser/comment-roundtrip.spec.ts` | Comment round trips between two users: reply, resolve, and a reply returning an archived comment to the Inbox |
