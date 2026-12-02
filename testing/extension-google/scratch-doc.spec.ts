@@ -1,7 +1,12 @@
 /**
- * The extension on the `scratch` fixture doc, where tests can write: state that
- * only the Docs page knows (a comment whose text was deleted), and activity in
- * the Docs editor reaching docreview by itself.
+ * The extension on the `scratch` fixture doc, where tests can write: a comment
+ * whose text was deleted, and activity in the Docs editor reaching docreview by
+ * itself.
+ *
+ * For comments, docreview also gets the deleted-text state from the Docs API,
+ * whose value wins over the extension's, so the Deleted badge test shows the
+ * two sources together. `app-multiuser/comment-anchors.spec.ts` covers the API
+ * alone. The extension is the only source for suggestions.
  *
  * Comments are set up through the Docs API. Only the action under test is done
  * in the Docs editor.
@@ -46,8 +51,8 @@ test.describe('Extension on the scratch doc', () => {
     const intactId = await addComment(owner, `Comment ${intact}`);
     await batchUpdate(owner.google, googleDocId, [replyReq({ commentId: intactId }, undefined, 'RESOLVE')]);
 
-    // Only the Docs page shows that a comment lost its text, so docreview
-    // learns it from the extension, with the doc open in a tab.
+    // Docreview learns that the comment lost its text from the Docs API, and
+    // from the extension with the doc open in a tab.
     await openGoogleDoc(docsPage, googleDocId);
     await gotoComments(appPage, await ensureTracked(owner, googleDocId));
     // Make sure the doc tab can list its comments before docreview asks for
@@ -90,7 +95,7 @@ test.describe('Extension on the scratch doc', () => {
     await row.locator('tr').first().locator('td').first().click();
     const warning = row.locator('p.text-amber-600');
     await expect(warning).toHaveText(/^Original content deleted/, { timeout: 30_000 });
-    // Refreshing the one thread reads it from Google, which doesn't know this
+    // Refreshing the one thread reads it from Drive, which doesn't have this
     // state. The warning survives the refresh. (This doesn't show whether the
     // refresh asked the extension again: the page also keeps what it had.)
     const [reread] = await Promise.all([

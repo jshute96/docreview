@@ -9,6 +9,7 @@
 import { AccessState, CommentType, DocRole } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
+import { TEST_BASE_URL } from '../shared/test-env';
 import type { FixtureRole } from '../shared/test-env';
 import { test, expect, trackFresh, openComments, threadRow, dbThread, type TestUser } from './fixtures';
 
@@ -72,6 +73,12 @@ test.describe('Fixture doc shared view-only', () => {
     // The page says why the list is empty, in place of "No comments yet".
     await expect(reviewer.page.getByText('Comments not visible on this document.')).toBeVisible();
     await expect(reviewer.page.getByText('No comments yet')).toHaveCount(0);
+    // The doc text still reads, but with no comment anchor state to report.
+    const content = await reviewer.api.get(`${TEST_BASE_URL}/api/docs/${docId}/content`);
+    expect(content.ok()).toBe(true);
+    const body = await content.json() as { documentText?: string; commentAnchors?: unknown };
+    expect(body.documentText).toBeTruthy();
+    expect(body.commentAnchors).toBeUndefined();
   });
 
   test('owner sees the threads the viewer cannot', async ({ owner }) => {

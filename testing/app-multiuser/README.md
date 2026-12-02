@@ -61,6 +61,7 @@ scripts/run-test.sh testing/app-multiuser/suggestion-kinds.spec.ts     # deletio
 scripts/run-test.sh testing/app-multiuser/thread-actions.spec.ts       # edit, delete, Reply & Archive, editor
 scripts/run-test.sh testing/app-multiuser/thread-panel-more.spec.ts    # panel controls, links, a failed edit
 scripts/run-test.sh testing/app-multiuser/deleted-replies.spec.ts      # read state when replies are deleted
+scripts/run-test.sh testing/app-multiuser/comment-anchors.spec.ts      # Deleted badge from the Docs API, no extension
 ```
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.
@@ -84,7 +85,9 @@ only the files that aren't recorded yet.
 To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
 old doc is moved to the owner's trash. The `scratch` doc gains closed comment
 and suggestion threads on each run of the write tests, so recreate it now and
-then. `app-live/comments.spec.ts` uses the `scratch` doc too. The write tests
+then. Some of those comments lost their text on purpose, so the scratch doc
+always has threads with the Deleted badge, and its comments page shows the
+Deleted filter. `app-live/comments.spec.ts` uses the `scratch` doc too. The write tests
 on `sheet`, `slides` and `tabs` delete their comments, but Google keeps a record of
 each deleted comment that every later sync reads, so recreate those three
 after many runs.
@@ -163,12 +166,9 @@ Three things to know about the Docs API:
 
 ## Known failures
 
-Two tests are marked `test.fixme`. Each describes behavior that should work and
+One test is marked `test.fixme`. It describes behavior that should work and
 doesn't, with the details in a comment above it:
 
 - `comment-roundtrip.spec.ts`: after a reply from docreview, the time Drive
   records for the user's last view of the doc often moves to about the time of
   the write, although docreview sets it back.
-- `rich-doc.spec.ts`: docreview never reads child tabs, so a comment in a child
-  tab gets a false "text no longer exists" warning and a suggestion there gets
-  no tab name.

@@ -115,7 +115,7 @@ One-line descriptions of every source file, grouped by layer.
 | `filter-bar.tsx` | Doc list filter bar — tri-state buttons for type/author/starred/labels/active/comments + title regex |
 | `hamburger-button.tsx` | Shared "more options" hamburger trigger for dropdown menus — one drawing for every menu, in three sizes (`default`, `compact`, `mini`) |
 | `comment-filter-bar.tsx` | Comment list filter bar — toggles for my threads/comments, starred, show mode, suggestions, unread, each with a count chip |
-| `comment-row.tsx` | Single comment row — expandable, shows content preview, thread panel, status actions; preserves extension-sourced fields (tabName) across refreshes |
+| `comment-row.tsx` | Single comment row — expandable, shows content preview, thread panel, status actions; preserves the anchor fields (originalContentDeleted, tabName) across refreshes |
 | `comment-thread-panel.tsx` | Expanded thread view — shows all replies, unread markers (rail + "N unread" divider) and per-message read-point controls, reply textarea, resolve/reopen buttons, and an edit/delete menu on your own comments and replies |
 | `add-doc-form.tsx` | Shared add/update/re-add doc form body — URL validation (Add mode) or fixed doc (Re-add mode), label picker, notes; used by dialogs and standalone page |
 | `add-doc-dialog.tsx` | Dialog wrapper for adding/updating a doc — renders `add-doc-form` inside a dialog, dynamic title and button text |
@@ -222,7 +222,8 @@ Shadcn/ui components:
 | `prisma-obscure.ts` | Prisma client extension that base64-encodes/decodes Doc.title, Doc.notes, Label.name transparently |
 | `sanitize-html.ts` | `sanitizeHtml()` — DOMPurify wrapper that scrubs Drive comment `htmlContent`/`quotedFileContent` before `dangerouslySetInnerHTML` and forces links to `target="_blank"`; strips tags on the server (no DOM) |
 | `comment-filters.ts` | Comment page filter predicates (show mode, tri-state badges, search) and the counts shown under each filter control, with their tooltips |
-| `deleted-content-warning.ts` | `deletedContentWarning()` — the "Original content deleted" message shown when the extension reports a thread's anchored text is gone; shared by the thread panel warning and the collapsed row's "Deleted" badge tooltip |
+| `comment-anchors.ts` | `applyCommentAnchor()` — lays the Docs API's comment anchor state over a thread; `withAnchorFields()` — keeps the extension's anchor fields when Drive threads are reloaded |
+| `deleted-content-warning.ts` | `deletedContentWarning()` — the "Original content deleted" message shown when the Docs API or the extension reports a thread's anchored text is gone; shared by the thread panel warning and the collapsed row's "Deleted" badge tooltip |
 | `bulk-edit.ts` | `BulkEditState` type and `cycleBulkEditState` helper for multi-doc editing |
 | `env-config.ts` | Client-accessible environment config — `CHROME_EXTENSION_URL` with env var override |
 | `tab-targets.ts` | Named window targets for tab reuse — `commentsTarget()`, `docTarget()`, `openCommentsPage()`, `openDocPage()` |

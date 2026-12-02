@@ -37,7 +37,7 @@ export async function GET(
     const isSlides = doc.mimeType === GoogleMimeType.Slides;
 
     if (isDoc) {
-      const { documentText, suggestionContent, suggestionThreads } = await fetchDocData(
+      const { documentText, suggestionContent, suggestionThreads, commentAnchors } = await fetchDocData(
         driveAuth, doc.googleDocId, session.user.email ?? undefined,
       );
       // Suggestion threads ride along: they come from the same documents.get
@@ -48,6 +48,7 @@ export async function GET(
         suggestions: suggestionContent,
         ...(suggestionThreads ? { suggestionThreads: threads } : {}),
         ...(documentText != null ? { documentText } : {}),
+        ...(commentAnchors ? { commentAnchors } : {}),
       });
     }
 

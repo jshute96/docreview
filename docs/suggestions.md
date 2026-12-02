@@ -298,6 +298,9 @@ Docs API; the extension never writes suggestion rows.
   a suggestion, laid over the Docs API thread (keyed by `suggest.xxx`) — on page load, when
   the doc tab becomes ready (`docReady`), and after a page Refresh. A per-thread Refresh asks
   for one item with `getCommentFromDoc()`, which finds suggestions as well as comments.
+  For comments, the Docs API's comment anchors supply the same two flags without the
+  extension (see "Comment anchors" in `comment-tracking.md`). The extension remains the only
+  source for suggestions.
 - **Sync hints.** When the user acts in the doc, the extension posts a hint to
   `POST /api/docs/sync-comments/[googleDocId]`; for a suggestion that runs the thread sync
   (`commentType: "suggestion"`).

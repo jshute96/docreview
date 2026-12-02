@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
 import { prisma } from "@/lib/prisma";
 import { getDriveClient, createDriveService, invalidGrantResponse, isInvalidGrantError, fetchCommentData, fetchDocData, fetchFileTextViaExport, driveUrlFor, isDriveErrorCode, commentsAreHidden, COMMENT_VISIBILITY_FIELDS } from "@/lib/google-drive";
-import type { ThreadMap, SuggestionContent, DriveDoc, DocDataResult } from "@/lib/google-drive";
+import type { ThreadMap, SuggestionContent, DriveDoc, DocDataResult, CommentAnchorInfo } from "@/lib/google-drive";
 import { upsertDocsAndSyncComments } from "@/lib/refresh";
 import { docWithCommentsInclude, stripServerOnly } from "@/lib/doc-queries";
 import { logError, logWarning } from "@/lib/log";
@@ -91,7 +91,11 @@ export async function POST(
   // Whether Drive refused comment access on this pass. Reported to the client so
   // a refresh can both raise and clear the "comments not visible" state.
   let commentsForbidden: boolean | undefined;
-  let uiContent: { suggestions: Record<string, SuggestionContent>; documentText: string | null } | null = null;
+  let uiContent: {
+    suggestions: Record<string, SuggestionContent>;
+    documentText: string | null;
+    commentAnchors?: Record<string, CommentAnchorInfo>;
+  } | null = null;
 
   if (driveDoc) {
     if (driveDoc.trashed) {
@@ -181,7 +185,11 @@ export async function POST(
         for (const t of docDataResult.suggestionThreads) threadMap[t.thread.id] = t.thread;
       }
       if (docDataResult) {
-        uiContent = { suggestions: docDataResult.suggestionContent, documentText: docDataResult.documentText };
+        uiContent = {
+          suggestions: docDataResult.suggestionContent,
+          documentText: docDataResult.documentText,
+          commentAnchors: docDataResult.commentAnchors,
+        };
       }
     }
   }
@@ -202,6 +210,7 @@ export async function POST(
     ...(uiContent && {
       suggestionContent: uiContent.suggestions,
       ...(uiContent.documentText != null && { documentText: uiContent.documentText }),
+      ...(uiContent.commentAnchors && { commentAnchors: uiContent.commentAnchors }),
     }),
   });
   });
