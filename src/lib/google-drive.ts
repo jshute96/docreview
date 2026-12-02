@@ -1058,9 +1058,17 @@ export async function deleteReply(
 
 /**
  * Runs a comment write with the file's viewedByMeTime pinned: reads it before
- * the write and restores it after. Without this, commenting from Docreview
- * marks the doc as viewed in Drive, which would clear its unread state even
- * though the user never opened it.
+ * and after the write, and sets it back if the write moved it. A write that
+ * marks the doc as viewed in Drive would clear its unread state even though
+ * the user never opened it.
+ *
+ * The time is set back only when it changed. When an update gives the file
+ * the time it already has, Drive moves the time to now about a second later,
+ * so an unconditional restore marks the doc as viewed.
+ *
+ * Not covered: a write through the Docs API (replies and actions on
+ * suggestions) moves the time a second or two after it returns, which is
+ * after the read here.
  */
 export async function withViewedTimePinned<T>(
   auth: Awaited<ReturnType<typeof getDriveClient>>,
@@ -1087,7 +1095,7 @@ export async function withViewedTimePinned<T>(
   const viewedAfter = await getViewed();
   logInfo(`[ViewedPin] After ${label}: viewedByMeTime=${fmt(viewedAfter)} (was ${fmt(viewedBefore)})`);
 
-  if (viewedBefore) {
+  if (viewedBefore && viewedAfter !== viewedBefore) {
     await drive.files.update({
       fileId: googleDocId,
       requestBody: { viewedByMeTime: viewedBefore },

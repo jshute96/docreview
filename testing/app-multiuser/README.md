@@ -163,12 +163,3 @@ Three things to know about the Docs API:
 - A read just after a post is edited or deleted can still return the old post
   for a second or two. Poll with a few spaced reads (`GOOGLE_POLL` in
   `shared/google-docs-api.ts`) when checking Google after such a write.
-
-## Known failures
-
-One test is marked `test.fixme`. It describes behavior that should work and
-doesn't, with the details in a comment above it:
-
-- `comment-roundtrip.spec.ts`: after a reply from docreview, the time Drive
-  records for the user's last view of the doc often moves to about the time of
-  the write, although docreview sets it back.

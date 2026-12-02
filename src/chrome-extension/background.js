@@ -671,9 +671,9 @@ async function navigateToComment(docId, discoId, docUrl, resolved, senderTab) {
     fallbackUrl = u.toString();
   }
 
-  if (!tabId) {
-    // No existing tab — open a new one. Use disco= URL if we have an ID,
-    // otherwise just open the doc at the top.
+  // Open the doc in a new tab and track it. Uses the disco= URL if we have an
+  // ID, otherwise the doc opens at the top.
+  async function openNewTab() {
     console.log('[background] opening new tab:', { hasDisco: !!discoId });
     var newTab = await createTabNextTo(fallbackUrl, senderTab);
     await setDocTab(docId, newTab.id);
@@ -682,6 +682,14 @@ async function navigateToComment(docId, discoId, docUrl, resolved, senderTab) {
     setDocTabName(newTab.id, docId);
     console.log('[background] new tab opened, tracking:', { docId, tabId: newTab.id });
     return { success: true, opened: true };
+  }
+
+  if (!tabId) return openNewTab();
+
+  // Whether the tab no longer exists. A call on a tab can also fail while the
+  // tab is still there (for example while it is being dragged).
+  async function tabIsGone() {
+    try { await chrome.tabs.get(tabId); return false; } catch (e) { return true; }
   }
 
   // Check if the tracked tab is in diff/version history view. If so, try to
@@ -715,10 +723,7 @@ async function navigateToComment(docId, discoId, docUrl, resolved, senderTab) {
         return { success: true, opened: true };
       } catch (e) {
         console.warn('[background] diff view tab disappeared, falling back to new tab:', e);
-        var newTab = await createTabNextTo(fallbackUrl, senderTab);
-        await setDocTab(docId, newTab.id);
-        setDocTabName(newTab.id, docId);
-        return { success: true, opened: true };
+        return openNewTab();
       }
     }
   }
@@ -727,10 +732,19 @@ async function navigateToComment(docId, discoId, docUrl, resolved, senderTab) {
   // inject — without it, Google Docs sometimes processes the click internally
   // (setting docos-docoview-active) without visually expanding the comment.
   // TODO: find a better signal than a fixed delay (e.g., tab 'activated' event)
+  //
+  // A tab that is closing can still be found by findDocTab and then be gone
+  // for these calls. Open a new tab then, so the click still shows the doc.
   console.log('[background] focusing existing tab:', tabId);
-  await chrome.tabs.update(tabId, { active: true });
-  var windowId = (await chrome.tabs.get(tabId)).windowId;
-  await chrome.windows.update(windowId, { focused: true });
+  try {
+    await chrome.tabs.update(tabId, { active: true });
+    var windowId = (await chrome.tabs.get(tabId)).windowId;
+    await chrome.windows.update(windowId, { focused: true });
+  } catch (e) {
+    if (!(await tabIsGone())) throw e;
+    console.warn('[background] tracked tab is gone, opening a new tab:', { docId, tabId }, e);
+    return openNewTab();
+  }
   await new Promise(function(r) { setTimeout(r, 300); });
 
   // If no disco ID, just focus the tab
@@ -742,12 +756,18 @@ async function navigateToComment(docId, discoId, docUrl, resolved, senderTab) {
   // Helpers are normally pre-installed at page load, but re-inject as a
   // safety net. navigateToCommentInPage depends on window.__docreviewDisco.
   console.log('[background] injecting navigation script for:', discoId);
+  // Whether the navigation script was started. Until then, a tab that turns
+  // out to be gone was already closing when the click came, and the doc opens
+  // in a new tab. A tab that goes away later was closed during the
+  // navigation, and nothing more is opened.
+  var navigationStarted = false;
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tabId },
       func: injectDiscoIdHelpers,
       world: 'MAIN'
     });
+    navigationStarted = true;
     var results = await chrome.scripting.executeScript({
       target: { tabId: tabId },
       func: navigateToCommentInPage,
@@ -757,8 +777,18 @@ async function navigateToComment(docId, discoId, docUrl, resolved, senderTab) {
     var result = results && results[0] && results[0].result;
     return result || { success: false, error: 'no result from injected script' };
   } catch(err) {
-    // Script injection failed — fall back to opening with disco= URL
-    await chrome.tabs.update(tabId, { url: fallbackUrl });
+    // Script injection failed. Fall back to opening with the disco= URL.
+    try {
+      await chrome.tabs.update(tabId, { url: fallbackUrl });
+    } catch (e) {
+      if (!(await tabIsGone())) throw e;
+      if (navigationStarted) {
+        console.log('[background] doc tab was closed during navigation:', { docId, tabId });
+        return { success: false, error: 'the doc tab was closed' };
+      }
+      console.warn('[background] tracked tab is gone, opening a new tab:', { docId, tabId }, e);
+      return openNewTab();
+    }
     return { success: true, fallback: true };
   }
 }
