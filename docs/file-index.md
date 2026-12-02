@@ -236,7 +236,7 @@ Shadcn/ui components:
 | `parse-gmail-notification.ts` | Gmail notification parser — extracts structured data from raw `.eml` content (or a pre-parsed `ParsedEmail`) for comment and sharing notifications; `SharingNotification` includes optional sharer-supplied `shareMessage` extracted from the plaintext body and falls back to the Reply-To header for sharer name/email |
 | `progress-events.ts` | Shared progress event types (`ProgressEvent`, `OnProgress`) used by SSE server (sse.ts) and client (stream-progress.ts) |
 | `promise-utils.ts` | `withProgressLogging()` — wraps promises with periodic log messages for long-running operations |
-| `request-context.ts` | `runWithRequestId(method, req, fn)` and `getRequestId()` — AsyncLocalStorage-based request ID context for correlating log lines across a single API request; extracts URL and client context ID from request; logs `[API] METHOD /path` silently on entry |
+| `request-context.ts` | `runWithRequestId(method, req, fn)` and `getRequestId()` — AsyncLocalStorage-based request ID context for correlating log lines across a single API request; extracts URL and client context ID from request; logs `[API] METHOD /path` silently on entry, and the status of an error response |
 | `sse.ts` | Server-side SSE (Server-Sent Events) streaming — `createProgressStream()` wraps long-running API operations, sends progress/result/error events over a ReadableStream |
 | `status.ts` | Read/write `Status` table — tracks `driveChangesPageToken` and `lastGmailUpdateTimestamp` per user for incremental sync |
 | `stream-progress.ts` | Client-side SSE reader + toast handlers — `fetchWithProgress()` reads SSE streams, `handleRefreshProgress()` maps events to Sonner toasts, `formatResultParts()` formats result summaries |

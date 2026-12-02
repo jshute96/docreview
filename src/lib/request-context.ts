@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { logSilent } from "./log";
+import { logSilent, logSilentWarning } from "./log";
 
 // --- Per-request context tracking via AsyncLocalStorage ---
 //
@@ -53,8 +53,52 @@ export function runWithRequestId<T>(method: string, req: RequestLike, fn: () => 
   return requestIdStore.run({ requestId: id }, () => {
     if (reason) logSilent(`[CrossTab] ${reason}`);
     logSilent(`[API] ${method} ${req.nextUrl.pathname}`);
-    return fn();
+    const t0 = Date.now();
+    const result = fn();
+    // Many routes answer a 4xx or 5xx without logging anything, and a handler
+    // that throws becomes a 500 that Next.js prints only to the console. Record
+    // both here, so the log file shows that the request failed.
+    if (result instanceof Promise) {
+      const path = req.nextUrl.pathname;
+      return result.then(
+        async (res: unknown) => {
+          if (res instanceof Response && res.status >= 400) {
+            await logErrorStatus(method, path, res, Date.now() - t0);
+          }
+          return res;
+        },
+        (err: unknown) => {
+          logSilentWarning(`[API] ${method} ${path} → threw (${Date.now() - t0}ms)`);
+          throw err;
+        },
+      ) as T;
+    }
+    return result;
   });
+}
+
+/** Longest `error` text copied into the log. Some routes return a Google error
+ *  message as their `error`, which isn't guaranteed to be short. */
+const MAX_ERROR_TEXT = 200;
+
+/** Log an error response's status, with the `error` text of a JSON body. A 5xx
+ *  is a warning; a 4xx (refused, not found) is an expected outcome. */
+async function logErrorStatus(method: string, path: string, res: Response, ms: number): Promise<void> {
+  let detail = "";
+  if (res.headers.get("content-type")?.includes("application/json")) {
+    try {
+      const body = (await res.clone().json()) as { error?: unknown };
+      if (typeof body?.error === "string") {
+        const text = body.error.length > MAX_ERROR_TEXT ? `${body.error.slice(0, MAX_ERROR_TEXT)}…` : body.error;
+        detail = `: ${text}`;
+      }
+    } catch {
+      // Not readable as JSON: log the status alone.
+    }
+  }
+  const line = `[API] ${method} ${path} → ${res.status}${detail} (${ms}ms)`;
+  if (res.status >= 500) logSilentWarning(line);
+  else logSilent(line);
 }
 
 /** Return the current request's context ID, or "--------" if called
