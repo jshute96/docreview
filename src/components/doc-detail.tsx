@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { signOut } from "next-auth/react";
 import { toast } from "sonner";
-import { RefreshCw, Trash2, Pencil, CircleHelp } from "lucide-react";
+import { RefreshCw, Trash2, CircleHelp } from "lucide-react";
 import { HamburgerButton } from "@/components/hamburger-button";
 import { AccessState, CommentStatus, CommentType, DocRole, DocStatus, type Comment, type Label } from "@prisma/client";
 import type { DocWithComments, DocWithLabels } from "@/types";
@@ -41,14 +41,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FriendlyDate } from "@/components/friendly-date";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { DialogButtons } from "@/components/dialog-buttons";
-import { formatDate, pluralize } from "@/lib/utils";
+import { pluralize } from "@/lib/utils";
 import { createMatcher } from "@/lib/highlight";
 import { broadcastChange, useCrossTabListener, crossTabReason, type CrossTabReceivedEvent } from "@/lib/cross-tab";
 import { apiFetch, generateContextId, isAuthError, THREAD_LOAD_MESSAGES } from "@/lib/api-fetch";
@@ -156,31 +149,6 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   const [viewedByMeTime, setViewedByMeTime] = useState<string | null>(null);
   const [showUntrackDialog, setShowUntrackDialog] = useState(false);
   const [showReAddDialog, setShowReAddDialog] = useState(false);
-  const [showViewedTimeDialog, setShowViewedTimeDialog] = useState(false);
-  const [viewedTimeInput, setViewedTimeInput] = useState("");
-  const [savingViewedTime, setSavingViewedTime] = useState(false);
-
-  const viewedTimeInputValid = !isNaN(new Date(viewedTimeInput).getTime()) && viewedTimeInput.trim() !== "";
-
-  async function handleSaveViewedTime() {
-    setSavingViewedTime(true);
-    try {
-      const res = await apiFetch(`/api/docs/${doc.docId}/viewed-time`, {
-        method: "PUT",
-        body: JSON.stringify({ viewedByMeTime: new Date(viewedTimeInput).toISOString() }),
-        contextId: generateContextId(),
-      });
-      if (!res.ok) throw new Error("Save failed");
-      const data = await res.json();
-      setViewedByMeTime(data.viewedByMeTime);
-      setShowViewedTimeDialog(false);
-      toast.success("Viewed time updated");
-    } catch (err) {
-      if (!isAuthError(err)) toast.error("Failed to update viewed time");
-    } finally {
-      setSavingViewedTime(false);
-    }
-  }
 
   // Derive searchable text from threadMap (author names + all reply content).
   // Tombstones are skipped: Drive strips a deleted reply's author and content, so
@@ -1122,19 +1090,9 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
             <span className="font-medium text-zinc-400">Modified:</span>{" "}
             <FriendlyDate date={doc.lastModifiedInDrive} />
           </span>
-          <span className="inline-flex items-center gap-1">
+          <span>
             <span className="font-medium text-zinc-400">Viewed:</span>{" "}
-            {viewedByMeTime ? <FriendlyDate date={viewedByMeTime} /> : "—"}
-            <button
-              onClick={() => {
-                setViewedTimeInput(viewedByMeTime ? formatDate(new Date(viewedByMeTime)) : "");
-                setShowViewedTimeDialog(true);
-              }}
-              className="text-zinc-400 hover:text-zinc-600 transition-colors"
-              title="Edit viewed time"
-            >
-              <Pencil className="h-3 w-3" />
-            </button>
+            <FriendlyDate date={viewedByMeTime} />
           </span>
           <span>
             <span className="font-medium text-zinc-400">DocId:</span>{" "}
@@ -1142,30 +1100,6 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
           </span>
         </div>
 
-        <Dialog open={showViewedTimeDialog} onOpenChange={setShowViewedTimeDialog}>
-          <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
-            <DialogHeader>
-              <DialogTitle>Edit Viewed Time</DialogTitle>
-            </DialogHeader>
-            <div className="p-6 pt-1">
-              <input
-                type="text"
-                value={viewedTimeInput}
-                onChange={(e) => setViewedTimeInput(e.target.value)}
-                placeholder="YYYY-MM-DD HH:MM:SS"
-                className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm font-mono focus:border-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400"
-              />
-            </div>
-            <div className="p-6 pt-0">
-              <DialogButtons
-                onConfirm={handleSaveViewedTime}
-                onCancel={() => setShowViewedTimeDialog(false)}
-                confirmLabel={savingViewedTime ? "Saving…" : "OK"}
-                disabled={savingViewedTime || !viewedTimeInputValid}
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
         <div className="flex flex-wrap items-center gap-2 mt-2 text-sm text-zinc-600">
           <span className="font-medium text-zinc-400">Labels:</span>
           <StarButton starred={doc.isStarred} onToggle={handleToggleStar} />

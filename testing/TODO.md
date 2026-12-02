@@ -48,6 +48,7 @@ only for behavior that a test can't practically cover yet, with the reason.
 - [x] A doc with real threads shows its Drive title and its inbox, open and unread counts; archiving it from the row hides it until the Inbox filter is turned off
 - [x] Document rows display with title links to /comments/
 - [x] Doc rows have action buttons (Open, Archive/Unarchive)
+- [x] Last Change dates and the Last Change header stay on one line in a narrow window
 - [x] Document rows show: type icon, title, role badge, star, comment counts (unread/inbox/open), label badges, truncated notes (full on hover), archive button, edit button
 - [x] Row highlighting: amber for a doc with an unanswered @mention
 - [ ] Row highlighting: red background for a doc with a comment assigned to me
@@ -571,12 +572,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Reply & Resolve
 
-**Files:** `app-live/comments.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`
+**Files:** `app-live/comments.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`
 
 - [x] Reply posts to Google Drive, syncs back
 - [x] Resolve posts to Drive, syncs back
-- [x] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive)
-- [ ] viewedByMeTime pinned during a reply or an action on a suggestion (not working: the Docs API moves the time a second or two after the write returns, after docreview has read it)
 
 ---
 

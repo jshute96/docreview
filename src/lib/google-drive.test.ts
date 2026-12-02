@@ -2,11 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
-const { commentsList, filesGet, filesUpdate } = vi.hoisted(() => ({
-  commentsList: vi.fn(), filesGet: vi.fn(), filesUpdate: vi.fn(),
+const { commentsList } = vi.hoisted(() => ({
+  commentsList: vi.fn(),
 }));
 vi.mock("@googleapis/drive", () => ({
-  drive: vi.fn(() => ({ comments: { list: commentsList }, files: { get: filesGet, update: filesUpdate } })),
+  drive: vi.fn(() => ({ comments: { list: commentsList } })),
 }));
 
 const { documentsGet } = vi.hoisted(() => ({ documentsGet: vi.fn() }));
@@ -27,7 +27,6 @@ import {
   isInvalidGrantError,
   commentsAreHidden,
   commentAnchorInfo,
-  withViewedTimePinned,
 } from "./google-drive";
 
 describe("driveUrlFor", () => {
@@ -722,42 +721,6 @@ describe("fetchDocData comment anchors", () => {
     const result = await fetchDocData(auth, "doc1");
 
     expect(result.commentAnchors).toBeUndefined();
-  });
-});
-
-describe("withViewedTimePinned", () => {
-  const auth = {} as Parameters<typeof withViewedTimePinned>[0];
-  const viewed = (t: string | undefined) => ({ data: { viewedByMeTime: t } });
-
-  it("does not update the file when the write left the time unchanged", async () => {
-    filesGet.mockReset().mockResolvedValue(viewed("2026-01-01T00:00:00.000Z"));
-    filesUpdate.mockReset();
-
-    expect(await withViewedTimePinned(auth, "doc1", "reply", async () => "done")).toBe("done");
-
-    expect(filesUpdate).not.toHaveBeenCalled();
-  });
-
-  it("sets the time back when the write moved it", async () => {
-    filesGet.mockReset()
-      .mockResolvedValueOnce(viewed("2026-01-01T00:00:00.000Z"))
-      .mockResolvedValue(viewed("2026-01-02T00:00:00.000Z"));
-    filesUpdate.mockReset().mockResolvedValue({});
-
-    await withViewedTimePinned(auth, "doc1", "reply", async () => "done");
-
-    expect(filesUpdate).toHaveBeenCalledWith(expect.objectContaining({
-      fileId: "doc1", requestBody: { viewedByMeTime: "2026-01-01T00:00:00.000Z" },
-    }));
-  });
-
-  it("does not update a file that was never viewed", async () => {
-    filesGet.mockReset().mockResolvedValueOnce(viewed(undefined)).mockResolvedValue(viewed("2026-01-02T00:00:00.000Z"));
-    filesUpdate.mockReset();
-
-    await withViewedTimePinned(auth, "doc1", "reply", async () => "done");
-
-    expect(filesUpdate).not.toHaveBeenCalled();
   });
 });
 

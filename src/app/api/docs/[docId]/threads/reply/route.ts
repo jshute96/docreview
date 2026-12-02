@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
 import { prisma } from "@/lib/prisma";
-import { getDriveClient, replyToComment, withViewedTimePinned } from "@/lib/google-drive";
+import { getDriveClient, replyToComment } from "@/lib/google-drive";
 import { PostWriteError, writeErrorResponse } from "@/lib/write-errors";
 import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { postContentTooLong, writeSuggestion } from "@/lib/docs-suggestion-threads";
@@ -64,9 +64,9 @@ export async function POST(
     return NextResponse.json({ error: "Only suggestions can be accepted or rejected" }, { status: 400 });
   }
 
-  // Set once the reply/resolve itself lands. Everything after that point —
-  // restoring viewedByMeTime, re-reading the thread — must never be reported as
-  // "failed", or the user will post the same reply twice.
+  // Set once the reply/resolve itself lands. A failure after that point, such
+  // as re-reading the thread, must never be reported as "failed", or the user
+  // will post the same reply twice.
   let writeLanded = false;
 
   try {
@@ -76,11 +76,8 @@ export async function POST(
 
     // Single API call handles reply, resolve, or both
     if (trimmed || resolve) {
-      await withViewedTimePinned(driveAuth, doc.googleDocId, `reply/resolve comment=${commentId}`, async () => {
-        const result = await replyToComment(driveAuth, doc.googleDocId, commentId, trimmed, resolve);
-        writeLanded = true;
-        return result;
-      });
+      await replyToComment(driveAuth, doc.googleDocId, commentId, trimmed, resolve);
+      writeLanded = true;
     }
 
     // Refresh thread data from Drive using shared single-comment sync
@@ -153,10 +150,8 @@ async function replyToSuggestionRoute(
   let writeLanded = false;
   try {
     const driveAuth = await getDriveClient(userId);
-    await withViewedTimePinned(driveAuth, doc.googleDocId, `${action ?? "reply"} suggestion=${suggestionId}`, async () => {
-      await writeSuggestion(driveAuth, doc.googleDocId, suggestionId, { reply: trimmed || undefined, action });
-      writeLanded = true;
-    });
+    await writeSuggestion(driveAuth, doc.googleDocId, suggestionId, { reply: trimmed || undefined, action });
+    writeLanded = true;
 
     const result = await syncSingleSuggestion(doc, suggestionId, driveAuth, userEmail);
     if (result.unavailable) throw new PostWriteError(new Error(`suggestion threads unavailable (${result.unavailable})`));

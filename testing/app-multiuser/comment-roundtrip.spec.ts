@@ -8,7 +8,7 @@
 
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { getDoc, batchUpdate, replyReq, viewedByMeTime } from '../shared/google-docs-api';
+import { getDoc, batchUpdate, replyReq } from '../shared/google-docs-api';
 import { addComment, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, ensureTracked, openComments, refreshComments, showAllThreads,
@@ -91,27 +91,5 @@ test.describe('Comment round trips', () => {
     const after = await dbThread(reviewer, googleDocId, commentId);
     expect(after).toMatchObject({ status: CommentStatus.INBOX, replyCount: 1 });
     expect(after!.readMessageCount).toBeLessThan(2);
-  });
-
-  // Docreview reads the time the doc was last viewed before and after a reply,
-  // and sets it back only if the reply moved it. Drive records a view about a
-  // second after an update that holds the time the file already has, so the
-  // test waits before it reads the time again.
-  test('a reply from docreview leaves the time the doc was last viewed in Drive unchanged', async ({ owner, reviewer }) => {
-    const { docId: googleDocId } = getFixtureDoc('scratch');
-    const word = uniqueWord('seen');
-    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
-    const commentId = await addComment(owner, `Owner comment ${word}`);
-    await openComments(reviewer, reviewerDocId);
-    const row = threadRow(reviewer.page, word);
-    await expandThread(row);
-
-    const viewedBefore = await viewedByMeTime(reviewer.google, googleDocId);
-    await row.locator('textarea[placeholder="Reply..."]').fill(`Reviewer reply ${word}`);
-    await row.getByTitle('Reply to this comment').click();
-    await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount, { timeout: 30_000 }).toBe(1);
-    await reviewer.page.waitForTimeout(3000);
-    // The test reads the view time here, before any Docs API read as the reviewer, because such a read may count as a view.
-    expect(await viewedByMeTime(reviewer.google, googleDocId)).toBe(viewedBefore);
   });
 });

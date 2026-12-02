@@ -7,7 +7,6 @@ import { DocRole } from "@prisma/client";
 import { OFFLINE_MODE, OfflineModeError } from "@/lib/offline";
 import { logError, logWarning, logInfo } from "@/lib/log";
 import { withProgressLogging } from "./promise-utils";
-import { formatDate } from "./utils";
 import { GoogleMimeType, SUPPORTED_MIME_TYPES, normalizeMimeType } from "@/lib/mime-types";
 import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
 import { computeMentionedMeUnreplied } from "@/lib/mentions";
@@ -1103,58 +1102,6 @@ export async function deleteReply(
   const t0 = Date.now();
   await drive.replies.delete({ fileId: googleDocId, commentId, replyId });
   logInfo(`[Drive] replies.delete ${googleDocId} comment=${commentId} reply=${replyId} (${Date.now() - t0}ms)`);
-}
-
-/**
- * Runs a comment write with the file's viewedByMeTime pinned: reads it before
- * and after the write, and sets it back if the write moved it. A write that
- * marks the doc as viewed in Drive would clear its unread state even though
- * the user never opened it.
- *
- * The time is set back only when it changed. When an update gives the file
- * the time it already has, Drive moves the time to now about a second later,
- * so an unconditional restore marks the doc as viewed.
- *
- * Not covered: a write through the Docs API (replies and actions on
- * suggestions) moves the time a second or two after it returns, which is
- * after the read here.
- */
-export async function withViewedTimePinned<T>(
-  auth: Awaited<ReturnType<typeof getDriveClient>>,
-  googleDocId: string,
-  label: string,
-  fn: () => Promise<T>,
-): Promise<T> {
-  const drive = createDrive({ version: "v3", auth });
-  const getViewed = async () => {
-    const r = await drive.files.get({
-      fileId: googleDocId,
-      fields: "viewedByMeTime",
-      supportsAllDrives: true,
-    });
-    return r.data.viewedByMeTime ?? null;
-  };
-  const fmt = (t: string | null) => (t ? formatDate(new Date(t)) : "null");
-
-  const viewedBefore = await getViewed();
-  logInfo(`[ViewedPin] Before ${label}: viewedByMeTime=${fmt(viewedBefore)} (doc=${googleDocId})`);
-
-  const result = await fn();
-
-  const viewedAfter = await getViewed();
-  logInfo(`[ViewedPin] After ${label}: viewedByMeTime=${fmt(viewedAfter)} (was ${fmt(viewedBefore)})`);
-
-  if (viewedBefore && viewedAfter !== viewedBefore) {
-    await drive.files.update({
-      fileId: googleDocId,
-      requestBody: { viewedByMeTime: viewedBefore },
-      fields: "viewedByMeTime",
-    });
-    const viewedRestored = await getViewed();
-    logInfo(`[ViewedPin] Restored viewedByMeTime to ${fmt(viewedBefore)}, verified ${fmt(viewedRestored)}`);
-  }
-
-  return result;
 }
 
 // Exports a Google Workspace file as plain text via the Drive API.

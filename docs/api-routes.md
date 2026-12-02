@@ -115,14 +115,6 @@ text only (via Drive export).
 
 Google API: Docs (Drive for Slides).
 
-### `/api/docs/[docId]/viewed-time` — Update viewed time
-
-PUT `{ viewedByMeTime: string }`. Stamps the doc's `viewedByMeTime` in Drive
-so Google treats it as recently viewed. A time equal to the one the file
-already has is not written, because Drive would then move the time to now.
-
-Google API: Drive.
-
 ## Comments and Threads
 
 ### `/api/docs/[docId]/comments` — Bulk comment updates
@@ -227,10 +219,7 @@ when the Docs API won't return suggestion threads, for the same reason as above.
 POST `{ commentId, content?, resolve?, suggestionAction? }`. Posts a reply,
 optionally resolving or reopening the thread. Returns 400 for a Markdown file,
 whose comments no API can change (see "Markdown files" in
-`docs/comment-tracking.md`); the edit route does the same. Reads
-`viewedByMeTime` before and after the write, and sets it back if the write moved
-it, so that the write doesn't mark the doc as viewed in Drive. The time is not written back when it
-is unchanged: after such an update, Drive moves the time to now.
+`docs/comment-tracking.md`); the edit route does the same.
 
 **Suggestions** go through the Docs API's `batchUpdate` instead: `content`
 becomes an `addCommentReply`, and `suggestionAction: "accept" | "reject"` an
@@ -247,9 +236,9 @@ auto-unarchives the parent doc when that sync says so.
 
 As with the edit route, a Drive 403 returns a 403 ("You don't have permission to
 comment on this document.") and a 404 a 404, rather than a generic 502. Once the
-reply itself has landed, nothing after it (restoring `viewedByMeTime`, re-reading
-the thread) is reported as a failure — those return a 502 saying the reply was
-posted but couldn't be re-read, so the user doesn't post it twice. A rate-limit
+reply itself has landed, a later failure (such as re-reading the thread) returns
+a 502 saying the reply was posted but couldn't be re-read, so the user doesn't
+post it twice. A rate-limit
 error (Google reports these as 403 too) returns a 429 asking the user to try again,
 not a permission message. Offline mode returns 503. The client shows the route's
 message, falling back to a generic one. (`writeErrorResponse` in
@@ -261,13 +250,12 @@ Google API: Drive (Docs for suggestions).
 
 `PATCH { commentId, replyId?, content }` edits the text of a comment or one of
 its replies. `DELETE { commentId, replyId? }` deletes a reply, or the whole
-thread when `replyId` is omitted. Both pin `viewedByMeTime` like the reply
-route.
+thread when `replyId` is omitted.
 
 Drive only permits these on entries the signed-in user authored, so a Drive 403
 is returned as a 403 with an ownership message rather than a generic 502, and a
 Drive 404 (already deleted) as a 404. As in the reply route, once the write has
-landed, a later failure (restoring `viewedByMeTime`, the re-read) is a 502 saying
+landed, a later failure (such as the re-read) is a 502 saying
 the change was saved.
 
 Drive answers an edit of a comment that was deleted elsewhere with an unnamed

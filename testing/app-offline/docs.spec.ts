@@ -28,6 +28,25 @@ test.describe('Docs list page', () => {
     expect(rowCount).toBeGreaterThan(0);
   });
 
+  test('Last Change dates and header stay on one line in a narrow window', async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 800 });
+    await expect(page.locator('table tbody tr').first()).toBeVisible({ timeout: 5_000 });
+
+    // FriendlyDate spans carry the full timestamp as their tooltip. An inline
+    // span that wraps has more than one client rect (one per line box).
+    const lineCounts = await page.locator('table tbody td span[title]').evaluateAll(spans =>
+      spans
+        .filter(s => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s.getAttribute('title') ?? ''))
+        .map(s => s.getClientRects().length));
+    expect(lineCounts.length).toBeGreaterThan(0);
+    expect(lineCounts.every(n => n === 1)).toBe(true);
+
+    const header = page.getByRole('button', { name: 'Last Change' });
+    const box = await header.boundingBox();
+    const lineHeight = await header.evaluate(el => parseFloat(getComputedStyle(el).lineHeight));
+    expect(box!.height).toBeLessThan(lineHeight * 1.5);
+  });
+
   test('doc rows have title links to /comments/', async ({ page }) => {
     const table = page.locator('table');
     await expect(table).toBeVisible({ timeout: 5_000 });
@@ -90,6 +109,7 @@ test.describe('Individual doc page', () => {
 
     // Should show the doc metadata section
     await expect(page.locator('text=Created:')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('text=Viewed:')).toBeVisible();
     expect(page.url()).toContain('/comments/');
 
     // Should have a back link to docs list (the logo)

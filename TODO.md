@@ -1,7 +1,4 @@
 required cleanup:
-* decide whether to keep last-view-time pinning on Reply/Resolve
-  * is it doing anything useful?  docs' diff viewer is ignoring it.
-  * clean up UI for edit-last-viwed-timestamp
 * remove Redirect logging
 
 P0:

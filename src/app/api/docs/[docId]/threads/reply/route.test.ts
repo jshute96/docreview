@@ -17,9 +17,6 @@ vi.mock("@/lib/google-drive", async () => {
     ...actual,
     getDriveClient: vi.fn(),
     replyToComment: vi.fn(),
-    // Runs the wrapped write directly — the viewedByMeTime pin itself needs
-    // Drive file mocks these tests don't care about.
-    withViewedTimePinned: vi.fn(async (_a: unknown, _b: unknown, _c: unknown, fn: () => unknown) => fn()),
   };
 });
 vi.mock("@/lib/sync-comments", () => ({
