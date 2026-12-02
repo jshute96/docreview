@@ -9,7 +9,7 @@
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { getDoc, batchUpdate, replyReq, viewedByMeTime } from '../shared/google-docs-api';
-import { addComment, tidyScratchDoc } from './scratch';
+import { addComment, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, ensureTracked, openComments, refreshComments, showAllThreads,
   threadRow, expandThread, dbThread, uniqueWord, type TestUser,

@@ -9,10 +9,8 @@ import type { Page } from '@playwright/test';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { ensureTracked, showAllThreads, threadRow } from '../shared/docreview-app';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { test, expect, openGoogleDoc, openGoogleFile } from './fixtures';
+import { test, expect, openGoogleDoc, openGoogleFile, closeAfterTest } from './fixtures';
 
-/** Browser tabs the badge opened, closed after each test so none is left in the attached browser. */
-const openedTabs: Page[] = [];
 
 /** Click the titlebar badge and return the browser tab it opens. */
 async function clickBadge(docsPage: Page): Promise<Page> {
@@ -22,14 +20,13 @@ async function clickBadge(docsPage: Page): Promise<Page> {
     docsPage.waitForEvent('popup'),
     docsPage.locator('#dr-badge .dr-link').click(),
   ]);
-  openedTabs.push(opened);
+  closeAfterTest(opened);
   return opened;
 }
 
 test.describe('Titlebar badge', () => {
   // The first test leaves the doc untracked for a while. Track it again whatever happens.
   test.afterEach(async ({ owner }) => {
-    for (const tab of openedTabs.splice(0)) await tab.close().catch(() => { /* already closed */ });
     await ensureTracked(owner, getFixtureDoc('tabs').docId);
   });
 

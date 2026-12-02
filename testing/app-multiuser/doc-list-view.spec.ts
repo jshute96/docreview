@@ -13,7 +13,7 @@ import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { test, expect } from './fixtures';
 import {
-  NAMES, NOTES, LABEL_A, LABEL_B, FILTER, arrange, reset, gotoDocList, docLink, docRow, type DocIds,
+  NAMES, NOTES, LABEL_A, LABEL_B, DOC_FILTER, arrange, reset, gotoDocList, docLink, docRow, type DocIds,
 } from './doc-list-state';
 
 /** Check that, of the six fixture files, the list shows exactly these. */
@@ -135,18 +135,18 @@ test.describe('Doc list page', () => {
     // active turns it off. From there, two quick clicks reach "exclude".
     await gotoDocList(page);
     await expectListed(page, docIds, without('slides'));
-    await withClicks(page.getByTitle(FILTER.inbox), 1);
+    await withClicks(page.getByTitle(DOC_FILTER.inbox), 1);
     await expectListed(page, docIds, NAMES);
     await expect(page).toHaveTitle('Docreview: All docs');
-    await withClicks(page.getByTitle(FILTER.inbox), 3);
+    await withClicks(page.getByTitle(DOC_FILTER.inbox), 3);
     await expectListed(page, docIds, ['slides']);
     await expect(page).toHaveTitle('Docreview: !Inbox');
 
     // Author, Starred and Comments start off: one click includes, two exclude.
-    await withClicks(page.getByTitle(FILTER.author), 1);
+    await withClicks(page.getByTitle(DOC_FILTER.author), 1);
     await expectListed(page, docIds, ['sheet']);
     await expect(page).toHaveTitle('Docreview: Author');
-    await withClicks(page.getByTitle(FILTER.author), 2);
+    await withClicks(page.getByTitle(DOC_FILTER.author), 2);
     await expectListed(page, docIds, without('sheet', 'slides'));
     await expect(page).toHaveTitle('Docreview: !Author');
 
@@ -160,10 +160,10 @@ test.describe('Doc list page', () => {
     // (A write test that died before closing its thread in Google leaves one on `scratch`.)
     const openOnScratch = await getTestDb().comment.count({ where: { docId: docIds.scratch, resolved: false } });
     expect(openOnScratch, 'open threads recorded for the scratch doc').toBe(0);
-    await withClicks(page.getByTitle(FILTER.comments), 1);
+    await withClicks(page.getByTitle(DOC_FILTER.comments), 1);
     await expectListed(page, docIds, ['threads', 'tabs', 'sheet']);
     await expect(page).toHaveTitle('Docreview: Comments');
-    await withClicks(page.getByTitle(FILTER.comments), 2);
+    await withClicks(page.getByTitle(DOC_FILTER.comments), 2);
     await expectListed(page, docIds, ['viewer', 'scratch']);
 
     // Labels: a doc must have all included labels, and none of the excluded ones.
@@ -264,7 +264,7 @@ test.describe('Doc list page', () => {
     await expect(otherRow).toHaveCount(0);
 
     // With the Inbox filter turned off the other tab lists it, and can move it back.
-    await other.getByTitle(FILTER.inbox).click();
+    await other.getByTitle(DOC_FILTER.inbox).click();
     await otherRow.getByTitle('Move to inbox').click();
     await expect.poll(async () => (await doc())?.status).toBe(DocStatus.INBOX);
     await expect(row).toHaveCount(1);

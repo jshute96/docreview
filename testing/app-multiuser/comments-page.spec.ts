@@ -11,7 +11,7 @@ import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc, type FixtureThread } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { test, expect, trackFresh, openComments } from './fixtures';
-import { MODE, FILTER, Filters, byTitle, shown, expectShown } from './comments-view';
+import { MODE, FILTER, REVIEWER, Filters, byTitle, shown, expectShown } from './comments-view';
 
 test.describe('Comments page on the threads fixture doc', () => {
   test('show modes and filters select the expected threads', async ({ reviewer }) => {
@@ -19,12 +19,10 @@ test.describe('Comments page on the threads fixture doc', () => {
     const { threads } = fixture;
     const page = reviewer.page;
     await openComments(reviewer, await trackFresh(reviewer, fixture.docId));
-    const mine = (t: FixtureThread) => t.author === 'reviewer';
-    const involved = (t: FixtureThread) => mine(t) || t.repliedBy.includes('reviewer');
+    const { mine, involved, open } = REVIEWER;
 
     const filters = new Filters(page);
     const all = () => true;
-    const open = (t: FixtureThread) => t.status === 'open';
     const suggestion = (t: FixtureThread) => t.kind === 'suggestion';
 
     // Show modes. On a doc the user only reviews, the Inbox starts with the open

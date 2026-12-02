@@ -10,7 +10,7 @@
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { deleteDriveComment } from '../shared/google-docs-api';
-import { scratchDocId, addComment, tidyScratchDoc } from './scratch';
+import { scratchDocId, addComment, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, trackFresh, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads,
   threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,

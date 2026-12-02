@@ -4,8 +4,8 @@
  */
 
 import type { OAuth2Client } from 'google-auth-library';
-import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
-import { deleteDriveComment, listDriveComments } from '../shared/google-docs-api';
+import { getFixtureDoc, type FixtureName } from './fixtures-file';
+import { deleteDriveComment, listDriveComments } from './google-docs-api';
 
 /** The text that the Sheet and Slides write tests of both suites start their comments with. */
 export const TEST_COMMENT = /^Owner comment (pane|cell)/;

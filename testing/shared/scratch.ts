@@ -1,16 +1,15 @@
 /**
- * Shared setup and cleanup for write tests on the `scratch` fixture doc. Used
- * by this suite and by the extension suite.
+ * Setup and cleanup for write tests on the `scratch` fixture doc, for the
+ * two-user suite and the extension suite.
  */
 
 import { DocStatus } from '@prisma/client';
-import { getFixtureDoc } from '../shared/fixtures-file';
-import { setShareRole, waitForCommentAccess, waitForEditAccess, getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, replyReq, deleteReplyReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds } from '../shared/google-docs-api';
-import { getTestDb } from '../shared/test-db';
-import { TEST_BASE_URL } from '../shared/test-env';
+import { getFixtureDoc } from './fixtures-file';
+import { setShareRole, waitForCommentAccess, waitForEditAccess, getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, replyReq, deleteReplyReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds } from './google-docs-api';
+import { getTestDb } from './test-db';
 import type { OAuth2Client } from 'google-auth-library';
-import type { ApiPost } from '../shared/google-docs-api';
-import type { AppUser } from '../shared/docreview-app';
+import type { ApiPost } from './google-docs-api';
+import { setDocStatus, type AppUser } from './docreview-app';
 
 /** A user who can change the doc through the Google APIs. */
 type DocUser = { google: OAuth2Client };
@@ -125,7 +124,6 @@ export async function returnToInbox(user: AppUser): Promise<void> {
     select: { docId: true, status: true },
   });
   if (tracked && tracked.status !== DocStatus.INBOX) {
-    const res = await user.api.patch(`${TEST_BASE_URL}/api/docs/${tracked.docId}`, { data: { status: DocStatus.INBOX } });
-    if (!res.ok()) throw new Error(`Returning the scratch doc to the Inbox of ${user.role ?? 'the test user'} failed with status ${res.status()}`);
+    await setDocStatus(user, tracked.docId, DocStatus.INBOX);
   }
 }

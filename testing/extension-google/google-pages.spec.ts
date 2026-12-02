@@ -7,20 +7,14 @@
  * reviewer's share of the `scratch` doc through the Drive API and restores it.
  */
 
-import type { Page } from '@playwright/test';
 import type { ExtensionSession, SessionUser } from './fixtures';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { unshareDoc } from '../shared/google-docs-api';
-import { restoreScratchShare } from '../app-multiuser/scratch';
+import { restoreScratchShare } from '../shared/scratch';
 import { ensureTracked } from '../shared/docreview-app';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { test, expect } from './fixtures';
+import { test, expect, closeAfterTest } from './fixtures';
 
-/** Browser tabs a test opened, closed afterwards so none is left in the attached browser. */
-const openedTabs: Page[] = [];
-test.afterEach(async () => {
-  for (const tab of openedTabs.splice(0)) await tab.close().catch(() => { /* already closed */ });
-});
 
 test.describe('Extension in Google Drive', () => {
   test('a file in the list has a docreview icon that opens the file in docreview', async ({ docsPage, owner }) => {
@@ -45,7 +39,7 @@ test.describe('Extension in Google Drive', () => {
       docsPage.waitForEvent('popup', { timeout: 30_000 }), // the Drive page's own new tab
       icon.click(),
     ]);
-    openedTabs.push(opened);
+    closeAfterTest(opened);
     await opened.waitForURL(`${TEST_BASE_URL}/comments/${docId}`, { timeout: 30_000 });
   });
 });

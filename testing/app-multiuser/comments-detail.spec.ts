@@ -15,11 +15,9 @@ import { TEST_BASE_URL } from '../shared/test-env';
 import {
   test, expect, trackFresh, gotoComments, openComments, refreshComments, showAllThreads, threadRow, expandThread, dbThread,
 } from './fixtures';
-import { MODE, FILTER, Filters, byTitle, expectShown } from './comments-view';
+import { MODE, FILTER, REVIEWER, Filters, byTitle, expectShown } from './comments-view';
 
-const mine = (t: FixtureThread) => t.author === 'reviewer';
-const involved = (t: FixtureThread) => mine(t) || t.repliedBy.includes('reviewer');
-const open = (t: FixtureThread) => t.status === 'open';
+const { mine, involved, open } = REVIEWER;
 
 /**
  * Mark every thread shown as read. A first sync leaves the threads that don't
@@ -287,8 +285,7 @@ test.describe('Comments page in detail', () => {
     await page.getByTitle('Collapse all comment threads').click();
     await expect(previews).toHaveCount(total);
 
-    await page.getByTitle('Mark all visible comments as read').click();
-    await expect.poll(async () => (await rows()).filter((r) => r.readMessageCount < r.replyCount + 1).length).toBe(0);
+    await markAllRead(page, docId);
     await moreActions('Mark all visible read comments as unread');
     await expect.poll(async () => (await rows()).filter((r) => r.readMessageCount < r.replyCount + 1).length).toBe(total);
 

@@ -150,7 +150,7 @@ makes itself are not counted.
 - `waitForDocScrape(docsPage)` waits until the extension's page helper can list
   the doc's comments with their IDs. Use it before an action that makes
   docreview ask the extension for thread state.
-- Write tests use the scratch doc and the helpers in `../app-multiuser/scratch.ts`,
+- Write tests use the scratch doc and the helpers in `../shared/scratch.ts`,
   with `tidyScratchDoc(owner)` in an `afterEach`. Set comments up through the
   Docs API and do only the action under test in the Docs editor.
 - `recordConsole(page)` collects a page's console lines. The extension and

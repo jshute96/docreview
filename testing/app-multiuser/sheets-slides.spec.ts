@@ -9,12 +9,11 @@
  */
 
 import { CommentStatus, CommentType } from '@prisma/client';
-import type { Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
-import { addDriveComment, getDriveComment } from '../shared/google-docs-api';
-import { deleteUnrecordedComments, TEST_COMMENT } from './fixture-comments';
+import { addDriveComment, getDriveComment, GOOGLE_POLL } from '../shared/google-docs-api';
+import { deleteUnrecordedComments, TEST_COMMENT } from '../shared/fixture-comments';
 import { getTestDb } from '../shared/test-db';
-import { TEST_BASE_URL } from '../shared/test-env';
+import { gotoDocList, docLink } from './doc-list-state';
 import {
   test, expect, trackFresh, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads, showOpenThreads,
   threadRow, expandThread, dbThread, uniqueWord, syncDocRecord,
@@ -26,9 +25,6 @@ const KINDS: { name: Kind; fixture: FixtureName; mimeType: string; icon: string;
   { name: 'sheet', fixture: 'sheet', mimeType: 'application/vnd.google-apps.spreadsheet', icon: 'Google Sheet', filter: 'Sheets' },
   { name: 'slides', fixture: 'slides', mimeType: 'application/vnd.google-apps.presentation', icon: 'Google Slide', filter: 'Slides' },
 ];
-
-/** Google can return the old state for a second or two after a write. */
-const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 15_000 };
 
 for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
   test.describe(`Comments on the ${kind.name} fixture`, () => {
@@ -125,18 +121,12 @@ for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
   });
 }
 
-/** Load the doc list and wait until its buttons respond: a click before hydration does nothing. */
-async function gotoDocList(page: Page): Promise<void> {
-  await page.goto(`${TEST_BASE_URL}/docs`);
-  await page.waitForLoadState('networkidle');
-}
-
 test.describe('Doc list with a Doc, a Sheet and a Slides file', () => {
   test('rows show the file type, and each type filter includes and excludes its type', async ({ reviewer }) => {
     const page = reviewer.page;
     const docIds = {} as Record<Kind, string>;
     for (const kind of KINDS) docIds[kind.name] = await trackFresh(reviewer, getFixtureDoc(kind.fixture).docId);
-    const link = (kind: Kind) => page.locator(`a[href="/comments/${docIds[kind]}"]`);
+    const link = (kind: Kind) => docLink(page, docIds[kind]);
     /** Check that the list shows the rows of exactly these types. */
     const expectListed = async (listed: Kind[]) => {
       for (const kind of KINDS) await expect(link(kind.name), kind.name).toHaveCount(listed.includes(kind.name) ? 1 : 0);

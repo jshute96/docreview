@@ -7,18 +7,12 @@
  * again, and the browser's Docs tab is left on another doc.
  */
 
-import type { Page } from '@playwright/test';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
-import { test, expect, openGoogleDoc, activeCommentId } from './fixtures';
+import { test, expect, openGoogleDoc, activeCommentId, closeAfterTest, expectNotReloaded, markDocument } from './fixtures';
 
-/** Browser tabs the test opened, closed afterwards so none is left in the attached browser. */
-const openedTabs: Page[] = [];
 
 test.describe('Tab reuse for the Open button', () => {
-  test.afterEach(async () => {
-    for (const tab of openedTabs.splice(0)) await tab.close().catch(() => { /* already closed */ });
-  });
 
   test('Open uses a new tab once, selects later comments in that tab, and opens a new one after it is closed', async ({ appPage, docsPage, owner, session }) => {
     const fixture = getFixtureDoc('threads');
@@ -37,7 +31,7 @@ test.describe('Tab reuse for the Open button', () => {
       session.context.waitForEvent('page', { timeout: 30_000 }),
       open(first.text).click(),
     ]);
-    openedTabs.push(docTab);
+    closeAfterTest(docTab);
     await docTab.locator('.kix-appview-editor').waitFor({ timeout: 60_000 });
     expect(docTab.url()).toContain(`/document/d/${fixture.docId}/`);
     await expect.poll(() => activeCommentId(docTab), { message: 'the first comment is selected in the new tab', timeout: 45_000 })
@@ -45,13 +39,13 @@ test.describe('Tab reuse for the Open button', () => {
     expect(docTabs()).toHaveLength(1);
 
     // A second Open, for another comment, selects it in the same tab without a reload.
-    await docTab.evaluate(() => { (window as unknown as { __drStillHere?: boolean }).__drStillHere = true; });
+    await markDocument(docTab);
     await appPage.bringToFront();
     await open(second.text).click();
     await expect.poll(() => activeCommentId(docTab), { message: 'the second comment is selected in the same tab', timeout: 45_000 })
       .toBe(second.discoId);
     expect(docTabs()).toHaveLength(1);
-    expect(await docTab.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
+    await expectNotReloaded(docTab);
 
     // With that tab closed, Open brings up a new one. It must not act on the tab that is gone.
     await docTab.close();
@@ -63,7 +57,7 @@ test.describe('Tab reuse for the Open button', () => {
       session.context.waitForEvent('page', { timeout: 30_000 }),
       open(first.text).click(),
     ]);
-    openedTabs.push(again);
+    closeAfterTest(again);
     await again.locator('.kix-appview-editor').waitFor({ timeout: 60_000 });
     await expect.poll(() => activeCommentId(again), { message: 'the comment is selected in the replacement tab', timeout: 45_000 })
       .toBe(first.discoId);
@@ -83,7 +77,7 @@ test.describe('Tab reuse for the Open button', () => {
     // Open brings up a tab for the threads doc.
     await appPage.bringToFront();
     const [docTab] = await Promise.all([session.context.waitForEvent('page', { timeout: 30_000 }), open.click()]);
-    openedTabs.push(docTab);
+    closeAfterTest(docTab);
     await expect.poll(() => activeCommentId(docTab), { timeout: 45_000 }).toBe(thread.discoId);
 
     // That tab then goes to another doc.
@@ -93,7 +87,7 @@ test.describe('Tab reuse for the Open button', () => {
     // Open must not take over the tab that left: it brings up a new one, and the other doc stays where it is.
     await appPage.bringToFront();
     const [fresh] = await Promise.all([session.context.waitForEvent('page', { timeout: 30_000 }), open.click()]);
-    openedTabs.push(fresh);
+    closeAfterTest(fresh);
     await fresh.locator('.kix-appview-editor').waitFor({ timeout: 60_000 });
     await expect.poll(() => activeCommentId(fresh), { timeout: 45_000 }).toBe(thread.discoId);
     expect(tabsWith(fixture.docId)).toHaveLength(1);

@@ -7,13 +7,13 @@
 
 import { CommentStatus } from '@prisma/client';
 import { batchUpdate, replyReq } from '../shared/google-docs-api';
-import { TEST_BASE_URL } from '../shared/test-env';
 import {
   test, expect, ensureTracked, openCommentsUntil, refreshCommentsUntil,
   threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,
 } from './fixtures';
-import { scratchDocId, suggestWord, addComment, tidyScratchDoc } from './scratch';
+import { scratchDocId, suggestWord, addComment, tidyScratchDoc } from '../shared/scratch';
 import { Filters } from './comments-view';
+import { gotoDocList, docRow } from './doc-list-state';
 
 const MENTIONED_BADGE = 'You were @mentioned in this thread';
 const MENTIONED_FILTER = 'Comments where you were @mentioned';
@@ -45,9 +45,8 @@ test.describe('@-mentions', () => {
     await expect(row.locator('tr').first()).toHaveClass(/bg-amber-100/);
     // The doc's row in the doc list is amber too.
     const list = await reviewer.context.newPage();
-    await list.goto(`${TEST_BASE_URL}/docs`);
-    const docRow = list.locator('tr', { has: list.locator(`a[href="/comments/${reviewerDocId}"]`) });
-    await expect(docRow).toHaveClass(/bg-amber-100/);
+    await gotoDocList(list);
+    await expect(docRow(list, reviewerDocId)).toHaveClass(/bg-amber-100/);
     await list.close();
     // The @Mentioned filter keeps the thread when it includes, and drops it when it excludes.
     const filters = new Filters(reviewer.page);
@@ -71,8 +70,8 @@ test.describe('@-mentions', () => {
     // Answered and read, the row is no longer amber, and neither is the doc's row in the doc list.
     await expect(row.locator('tr').first()).not.toHaveClass(/bg-amber/);
     const listAfter = await reviewer.context.newPage();
-    await listAfter.goto(`${TEST_BASE_URL}/docs`);
-    const docRowAfter = listAfter.locator('tr', { has: listAfter.locator(`a[href="/comments/${reviewerDocId}"]`) });
+    await gotoDocList(listAfter);
+    const docRowAfter = docRow(listAfter, reviewerDocId);
     await expect(docRowAfter).toHaveCount(1);
     await expect(docRowAfter).not.toHaveClass(/bg-amber/);
     await listAfter.close();

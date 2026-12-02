@@ -5,14 +5,11 @@
  */
 
 import { CommentStatus } from '@prisma/client';
-import { getDoc, setShareRole, waitForEditAccess } from '../shared/google-docs-api';
+import { getDoc, setShareRole, waitForEditAccess, GOOGLE_POLL } from '../shared/google-docs-api';
 import {
   test, expect, ensureTracked, openCommentsUntil, threadRow, expandThread, dbThread, dbSuggestion, uniqueWord, type TestUser,
 } from './fixtures';
-import { scratchDocId, suggestWord, addComment, tidyScratchDoc, restoreScratchShare } from './scratch';
-
-/** Polling for reads that follow an edit or delete: Google can return the old state for a second or two. */
-const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 15_000 };
+import { scratchDocId, suggestWord, addComment, tidyScratchDoc, restoreScratchShare } from '../shared/scratch';
 
 async function googleComment(user: TestUser, commentId: string) {
   return (await getDoc(user.google, scratchDocId())).comments?.find((c) => c.commentId === commentId);

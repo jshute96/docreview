@@ -10,8 +10,8 @@
 
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { getDoc, docText, batchUpdate, replyReq, acceptSuggestionReq, deleteSuggestionReq } from '../shared/google-docs-api';
-import { suggestWord, tidyScratchDoc } from './scratch';
+import { getDoc, docText, batchUpdate, replyReq, acceptSuggestionReq, deleteSuggestionReq, GOOGLE_POLL } from '../shared/google-docs-api';
+import { suggestWord, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, ensureTracked, gotoComments, openComments, refreshComments, showAllThreads,
   threadRow, expandThread, dbSuggestion, uniqueWord, type TestUser,
@@ -27,8 +27,6 @@ async function suggestionThread(user: TestUser, googleDocId: string, suggestionI
  * the old post for a second or two after the write succeeds. The intervals keep
  * this to about six reads at most.
  */
-const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 15_000 };
-
 /** The text of each reply on a suggestion thread that isn't deleted. */
 async function liveReplyTexts(user: TestUser, googleDocId: string, suggestionId: string): Promise<string[]> {
   const { thread } = await suggestionThread(user, googleDocId, suggestionId);

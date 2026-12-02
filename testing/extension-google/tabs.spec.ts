@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
 import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
 import {
-  test, expect, openGoogleDoc, ensureCommentsOpen, activeCommentId, recordConsole, waitForDocScrape,
+  test, expect, openGoogleDoc, ensureCommentsOpen, activeCommentId, recordConsole, waitForDocScrape, expectNotReloaded, markDocument,
 } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -59,7 +59,7 @@ test.describe('Extension on a doc with two tabs', () => {
     await showAllThreads(appPage);
 
     // A value on the doc page that a reload or a navigation would wipe out.
-    await docsPage.evaluate(() => { (window as unknown as { __drStillHere?: boolean }).__drStillHere = true; });
+    await markDocument(docsPage);
     const tabsBefore = session.context.pages().length;
     const docConsole = recordConsole(docsPage);
     await appPage.bringToFront();
@@ -73,7 +73,7 @@ test.describe('Extension on a doc with two tabs', () => {
     expect(docConsole.lines.filter((l) => l.includes('comment not found'))).toEqual([]);
     // The doc switched tabs in place: same page, another tab in its address.
     await expect.poll(shownDocTab, { message: 'the Docs page shows another tab than the first' }).toMatch(/^t\.(?!0$)/);
-    expect(await docsPage.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
+    await expectNotReloaded(docsPage);
     expect(session.context.pages().length).toBe(tabsBefore);
   });
 
@@ -139,7 +139,7 @@ test.describe('Extension on a doc with a table and a child tab', () => {
     await expect.poll(shownDocTab).toBe('t.0');
     await gotoComments(appPage, await ensureTracked(owner, fixture.docId));
     await showAllThreads(appPage);
-    await docsPage.evaluate(() => { (window as unknown as { __drStillHere?: boolean }).__drStillHere = true; });
+    await markDocument(docsPage);
 
     await appPage.bringToFront();
     await threadRow(appPage, thread.text).getByTitle('Open the document at this comment').click();
@@ -147,6 +147,6 @@ test.describe('Extension on a doc with a table and a child tab', () => {
       message: 'the comment in the child tab becomes the selected one', timeout: 30_000,
     }).toBe(thread.discoId);
     await expect.poll(shownDocTab, { message: 'the Docs page shows another tab than the first' }).toMatch(/^t\.(?!0$)/);
-    expect(await docsPage.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
+    await expectNotReloaded(docsPage);
   });
 });

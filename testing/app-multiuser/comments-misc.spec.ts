@@ -8,15 +8,15 @@
  */
 
 import { getFixtureDoc, type FixtureThread } from '../shared/fixtures-file';
-import { batchUpdate, deleteSuggestionReq, getDoc } from '../shared/google-docs-api';
+import { batchUpdate, deleteSuggestionReq, getDoc, GOOGLE_POLL } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { scratchDocId, suggestWord, tidyScratchDoc } from './scratch';
+import { scratchDocId, suggestWord, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, trackFresh, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads, showOpenThreads,
   threadRow, expandThread, dbSuggestion, uniqueWord,
 } from './fixtures';
-import { MODE, FILTER, byTitle } from './comments-view';
+import { MODE, FILTER, REVIEWER, byTitle } from './comments-view';
 
 test.describe('Comments page counts and colors', () => {
   test('the view and filter buttons show how many threads they cover, and read rows are tinted', async ({ reviewer }) => {
@@ -26,9 +26,7 @@ test.describe('Comments page counts and colors', () => {
     await openComments(reviewer, await trackFresh(reviewer, fixture.docId)); // ends on the All view
     const count = (keep: (t: FixtureThread) => boolean) => String(threads.filter(keep).length);
     const chip = (title: string) => byTitle(page, title).locator('span.rounded-full');
-    const mine = (t: FixtureThread) => t.author === 'reviewer';
-    const involved = (t: FixtureThread) => mine(t) || t.repliedBy.includes('reviewer');
-    const open = (t: FixtureThread) => t.status === 'open';
+    const { mine, involved, open } = REVIEWER;
 
     // Each view button carries its own total.
     await expect(chip(MODE.all)).toHaveText(count(() => true));
@@ -104,7 +102,7 @@ test.describe('Withdrawn suggestion', () => {
     await batchUpdate(reviewer.google, googleDocId, [deleteSuggestionReq(suggestionId)]);
     await expect.poll(async () => (
       (await getDoc(owner.google, googleDocId)).suggestions?.some((s) => s.suggestionId === suggestionId && s.status === 'OPEN') ?? false
-    ), { intervals: [1000, 2000, 3000], timeout: 20_000 }).toBe(false);
+    ), GOOGLE_POLL).toBe(false);
     // The owner's page still lists the row, and now opens it and reads the thread again.
     await expandThread(row);
     await row.getByTitle('Refresh this thread').click();

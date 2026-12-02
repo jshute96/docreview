@@ -9,18 +9,10 @@
  */
 
 import { DocStatus } from '@prisma/client';
-import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
-import { getTestDb } from '../shared/test-db';
+import { getFixtureDoc } from '../shared/fixtures-file';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { test, expect, ensureTracked, type TestUser } from './fixtures';
-import { LABEL_A, reset, gotoDocList, docLink } from './doc-list-state';
-
-function tracked(user: TestUser, name: FixtureName) {
-  return getTestDb().doc.findUnique({
-    where: { userId_googleDocId: { userId: user.userId, googleDocId: getFixtureDoc(name).docId } },
-    include: { labels: { include: { label: true } } },
-  });
-}
+import { test, expect, ensureTracked } from './fixtures';
+import { LABEL_A, reset, gotoDocList, docLink, makeLabel, trackedDoc as tracked } from './doc-list-state';
 
 test.describe('Load dialog', () => {
   test.afterEach(async ({ reviewer }) => {
@@ -39,8 +31,7 @@ test.describe('Load dialog', () => {
       const doc = await tracked(reviewer, name);
       if (doc) expect((await reviewer.api.delete(`${TEST_BASE_URL}/api/docs/${doc.docId}`)).ok()).toBe(true);
     }
-    const label = await reviewer.api.post(`${TEST_BASE_URL}/api/labels`, { data: { name: LABEL_A } });
-    expect(label.ok()).toBe(true);
+    await makeLabel(reviewer, LABEL_A);
 
     await gotoDocList(page);
     await page.getByTitle('Scan Drive or Gmail for documents to add').click();

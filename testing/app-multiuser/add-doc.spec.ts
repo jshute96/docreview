@@ -10,21 +10,12 @@
 import { DocStatus } from '@prisma/client';
 import type { Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
-import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import { test, expect, ensureTracked, type TestUser } from './fixtures';
-import { LABEL_A, reset, gotoDocList, docLink } from './doc-list-state';
+import { LABEL_A, reset, gotoDocList, docLink, makeLabel, trackedDoc as tracked } from './doc-list-state';
 
 const KIND_PATH: Partial<Record<FixtureName, string>> = { sheet: 'spreadsheets', slides: 'presentation' };
 const fileUrl = (name: FixtureName) => `https://docs.google.com/${KIND_PATH[name]}/d/${getFixtureDoc(name).docId}/edit`;
-
-/** The reviewer's docreview record of a fixture file, if there is one. */
-function tracked(user: TestUser, name: FixtureName) {
-  return getTestDb().doc.findUnique({
-    where: { userId_googleDocId: { userId: user.userId, googleDocId: getFixtureDoc(name).docId } },
-    include: { labels: { include: { label: true } } },
-  });
-}
 
 /** Remove the user's docreview record of a fixture file, if there is one. */
 async function untrack(user: TestUser, name: FixtureName): Promise<void> {
@@ -32,11 +23,6 @@ async function untrack(user: TestUser, name: FixtureName): Promise<void> {
   if (!doc) return;
   const res = await user.api.delete(`${TEST_BASE_URL}/api/docs/${doc.docId}`);
   expect(res.ok(), `removing ${name} returned ${res.status()}`).toBe(true);
-}
-
-async function makeLabel(user: TestUser, name: string): Promise<void> {
-  const res = await user.api.post(`${TEST_BASE_URL}/api/labels`, { data: { name } });
-  expect(res.ok(), `creating label ${name} returned ${res.status()}`).toBe(true);
 }
 
 /** Load the Add page and wait until its form responds. */

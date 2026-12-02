@@ -5,7 +5,9 @@ description: >
   Use this skill whenever the user asks to interactively test the docreview UI,
   open the browser for testing, test comments or Google Docs integration,
   do end-to-end browser testing, or verify UI behavior after code changes.
-  Also triggers on /test-ui.
+  Also use it on your own initiative while developing a feature or a fix that
+  changes user-facing behavior, to check that it works in the running app
+  before reporting it as done. Also triggers on /test-ui.
 ---
 
 # Interactive Docreview UI Testing
@@ -13,6 +15,18 @@ description: >
 You are testing the Docreview app interactively using Playwright MCP browser tools. You interact with real production Google services (Docs, Drive, Gmail), so be careful and deliberate.
 
 $ARGUMENTS
+
+## When to Use This During Development
+
+Use this skill without being asked while you build a user-facing feature or fix:
+
+- Try the change in the running app as you go, and again when it is finished.
+  Don't hand a feature to the user to test by hand when you can check it here.
+- The only step that needs the user is a Google login when a test user's session
+  has expired (see "Test Server and Login").
+- Once the feature works, turn what you checked into an e2e test in `testing/`
+  (see "E2E tests for new behavior" in `AGENTS.md`).
+- Report what you checked, and anything you could not check and why.
 
 ## Safety Rules
 

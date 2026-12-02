@@ -9,16 +9,13 @@
  */
 
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { scratchDocId, addComment, tidyScratchDoc, returnToInbox } from '../app-multiuser/scratch';
+import { scratchDocId, addComment, tidyScratchDoc, returnToInbox } from '../shared/scratch';
 import {
   ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, uniqueWord,
 } from '../shared/docreview-app';
-import { test, expect, openGoogleDoc, ensureGoogleDocOpen, recordConsole } from './fixtures';
+import { test, expect, openGoogleDoc, ensureGoogleDocOpen, recordConsole, THREAD_INFO, sidebarThread } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
-
-/** A complete thread-info result logged by docreview: a count, and no items dropped. */
-const THREAD_INFO = /^\[extension\] getThreadInfo: (\d+) items(?!.*dropped)/;
 
 test.describe('Extension with two signed-in users', () => {
   test('a commenter\'s docreview reads thread state from their own doc tab', async ({ reviewerBrowser }) => {
@@ -71,7 +68,7 @@ test.describe('Extension with two signed-in users', () => {
       // The reviewer resolves the comment in the Docs editor. The sidebar only
       // reacts to real mouse input, which needs its tab in front.
       await reviewerBrowser.docsPage.bringToFront();
-      const item = reviewerBrowser.docsPage.locator('#docos-stream-view .docos-anchoreddocoview', { hasText: word }).first();
+      const item = sidebarThread(reviewerBrowser.docsPage, word);
       await item.click();
       await item.locator('[aria-label="Mark as resolved and hide discussion"]').click();
 

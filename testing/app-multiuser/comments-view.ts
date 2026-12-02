@@ -20,6 +20,16 @@ export async function shown(page: Page, threads: Threads): Promise<string[]> {
   return names(threads, (t) => rows.some((row) => row.includes(t.text)));
 }
 
+/** What the fixture's record of a thread means for the reviewer, whom these specs run as. */
+export const REVIEWER = {
+  /** The reviewer started the thread. */
+  mine: (t: FixtureThread) => t.author === 'reviewer',
+  /** The reviewer started the thread or replied on it. */
+  involved: (t: FixtureThread) => t.author === 'reviewer' || t.repliedBy.includes('reviewer'),
+  /** The thread is open. */
+  open: (t: FixtureThread) => t.status === 'open',
+};
+
 export const MODE = {
   inbox: 'Show inbox comments',
   open: 'Show all unresolved comments',

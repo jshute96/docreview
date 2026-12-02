@@ -246,6 +246,12 @@ export function getDoc(auth: OAuth2Client, docId: string): Promise<ApiDocument> 
 }
 
 /**
+ * Options for `expect.poll` on a read from Google that follows a write: Google
+ * can return the old state for a second or two.
+ */
+export const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 20_000 };
+
+/**
  * The first tab's body text, with suggested insertions and deletions inline.
  * `base` is the document index of the first character, so the index of
  * `text[i]` is `base + i`. That holds for bodies made only of plain paragraphs.

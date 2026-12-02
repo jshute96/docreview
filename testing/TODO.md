@@ -3,7 +3,9 @@
 User-facing behaviors and their Playwright e2e test coverage status.
 Checked items have existing tests; unchecked items still need coverage.
 
-Update this list when adding or changing user-facing behaviors.
+When adding or changing user-facing behavior, add an e2e test in the same change
+whenever that is practical, and check the item off here. Add an unchecked item
+only for behavior that a test can't practically cover yet, with the reason.
 
 * Checked items (`[x]`) are done.
 * Items with `[*]` have caveats and might not be possible to cover in automated tests.

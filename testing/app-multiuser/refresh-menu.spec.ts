@@ -10,8 +10,8 @@
  */
 
 import type { Page, Request } from '@playwright/test';
-import { scratchDocId, addComment, tidyScratchDoc } from './scratch';
-import { getDriveComment } from '../shared/google-docs-api';
+import { scratchDocId, addComment, tidyScratchDoc } from '../shared/scratch';
+import { getDriveComment, GOOGLE_POLL } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import { test, expect, ensureTracked, dbThread, uniqueWord, type TestUser } from './fixtures';
@@ -48,9 +48,7 @@ test.describe('Doc list refresh menu', () => {
     expect(await dbThread(owner, googleDocId, commentId)).toBeNull();
     // The refresh reads comments through the Drive API. Wait until that API has
     // the new comment, so one refresh is enough.
-    await expect.poll(() => getDriveComment(owner.google, googleDocId, commentId).then((c) => c.id, () => undefined), {
-      intervals: [1000, 2000, 3000], timeout: 20_000,
-    }).toBe(commentId);
+    await expect.poll(() => getDriveComment(owner.google, googleDocId, commentId).then((c) => c.id, () => undefined), GOOGLE_POLL).toBe(commentId);
 
     await gotoDocList(page);
     // Narrow the list to the scratch doc. Refresh selected acts on what is shown.

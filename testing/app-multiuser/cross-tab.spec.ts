@@ -10,7 +10,7 @@ import { DocStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { scratchDocId, addComment, tidyScratchDoc } from './scratch';
+import { scratchDocId, addComment, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, uniqueWord,
 } from './fixtures';

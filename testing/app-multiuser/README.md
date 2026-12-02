@@ -122,7 +122,7 @@ docreview `page`, an `api` request context for docreview's own routes, and a
 - `threadRow(page, text)` finds a thread in the table by text it shows.
 - `dbThread` and `dbSuggestion` read the user's comment row from the test database.
 
-Write tests on the scratch doc use `scratch.ts`: `suggestWord` and `addComment`
+Write tests on the scratch doc use `shared/scratch.ts`: `suggestWord` and `addComment`
 add a thread as either user, and `tidyScratchDoc(owner)` in an `afterEach`
 closes whatever is still open and returns the doc to the owner's Inbox.
 `addReply` and `deleteReply` post and remove a reply on a comment.
@@ -158,8 +158,8 @@ Three things to know about the Docs API:
 - Inserted suggestion text shifts the document indexes after it, so make
   multiple suggestions from the bottom of the doc up, or read the doc again.
 - A read just after a post is edited or deleted can still return the old post
-  for a second or two. Poll with a few spaced reads (see `GOOGLE_POLL` in
-  `suggestion-roundtrip.spec.ts`) when checking Google after such a write.
+  for a second or two. Poll with a few spaced reads (`GOOGLE_POLL` in
+  `shared/google-docs-api.ts`) when checking Google after such a write.
 
 ## Known failures
 

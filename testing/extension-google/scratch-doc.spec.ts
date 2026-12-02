@@ -7,14 +7,14 @@
  * in the Docs editor.
  */
 
-import { scratchDocId, addComment, suggestWord, tidyScratchDoc } from '../app-multiuser/scratch';
+import { scratchDocId, addComment, suggestWord, tidyScratchDoc } from '../shared/scratch';
 import {
   getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, deleteRangeReq, replyReq, createdCommentIds,
 } from '../shared/google-docs-api';
 import {
   ensureTracked, clickToExclude, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, dbSuggestion, uniqueWord,
 } from '../shared/docreview-app';
-import { test, expect, openGoogleDoc, waitForDocScrape } from './fixtures';
+import { test, expect, openGoogleDoc, waitForDocScrape, sidebarThread } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -136,7 +136,7 @@ test.describe('Extension on the scratch doc', () => {
     // Resolve it in the Docs editor. The sidebar only reacts to real mouse
     // input, which needs its tab in front.
     await docsPage.bringToFront();
-    const item = docsPage.locator('#docos-stream-view .docos-anchoreddocoview', { hasText: word }).first();
+    const item = sidebarThread(docsPage, word);
     await item.click();
     await item.locator('[aria-label="Mark as resolved and hide discussion"]').click();
 
@@ -170,7 +170,7 @@ test.describe('Extension on the scratch doc', () => {
     expect(await dbSuggestion(owner, googleDocId, suggestionId)).toMatchObject({ resolved: false });
 
     await docsPage.bringToFront();
-    const item = docsPage.locator('#docos-stream-view .docos-anchoreddocoview', { hasText: word }).first();
+    const item = sidebarThread(docsPage, word);
     await item.click();
     await item.locator('[aria-label="Accept suggestion"]').click();
 

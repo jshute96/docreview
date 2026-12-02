@@ -8,12 +8,12 @@ import { AccessState } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { shareDoc, setShareRole, unshareDoc, trashDoc, untrashDoc, waitForCommentAccess } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
-import { TEST_BASE_URL } from '../shared/test-env';
 import {
   test, expect, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread,
   dbThread, uniqueWord, type TestUser,
 } from './fixtures';
-import { addComment, tidyScratchDoc, restoreScratchShare } from './scratch';
+import { gotoDocList, docLink, docRow } from './doc-list-state';
+import { addComment, tidyScratchDoc, restoreScratchShare } from '../shared/scratch';
 
 async function accessState(docId: string): Promise<AccessState | undefined> {
   return (await getTestDb().doc.findUnique({ where: { docId }, select: { accessState: true } }))?.accessState;
@@ -48,13 +48,12 @@ test.describe('Access changes', () => {
     await expect(page.locator('.bg-red-50', { hasText: banner })).toBeVisible();
     await expect(page.getByTitle('Open document', { exact: true })).toHaveClass(/line-through/);
     const list = await reviewer.context.newPage();
-    await list.goto(`${TEST_BASE_URL}/docs`);
-    await list.waitForLoadState('networkidle');
+    await gotoDocList(list);
     // Turn the Inbox filter off, so the doc is listed whatever its Inbox state.
     await list.getByTitle('Inbox (unarchived) docs').click();
-    const link = list.locator(`a[href="/comments/${docId}"]`);
+    const link = docLink(list, docId);
     await expect(link).toHaveClass(/line-through/);
-    await expect(list.locator('tr', { has: link }).getByText(marker)).toBeVisible();
+    await expect(docRow(list, docId).getByText(marker)).toBeVisible();
     await list.close();
 
     await shareDoc(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
@@ -124,13 +123,12 @@ test.describe('A doc in the trash', () => {
 
     // The doc list keeps the file, struck through and marked.
     const list = await owner.context.newPage();
-    await list.goto(`${TEST_BASE_URL}/docs`);
-    await list.waitForLoadState('networkidle');
+    await gotoDocList(list);
     // Turn the Inbox filter off, so the file is listed whatever its Inbox state.
     await list.getByTitle('Inbox (unarchived) docs').click();
-    const link = list.locator(`a[href="/comments/${docId}"]`);
+    const link = docLink(list, docId);
     await expect(link).toHaveClass(/line-through/);
-    await expect(list.locator('tr', { has: link }).getByText('(In trash)')).toBeVisible();
+    await expect(docRow(list, docId).getByText('(In trash)')).toBeVisible();
     await list.close();
 
     await untrashDoc(owner.google, fixture.docId);

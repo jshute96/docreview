@@ -8,8 +8,8 @@ import { CommentType, SuggestionType } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { getDoc, batchUpdate, insertCommentReq, createdCommentIds, getDriveComment, rangeOf } from '../shared/google-docs-api';
-import { deleteUnrecordedComments } from './fixture-comments';
+import { getDoc, batchUpdate, insertCommentReq, createdCommentIds, getDriveComment, rangeOf, GOOGLE_POLL } from '../shared/google-docs-api';
+import { deleteUnrecordedComments } from '../shared/fixture-comments';
 import {
   test, expect, trackFresh, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads,
   threadRow, expandThread, dbThread, uniqueWord, syncDocRecord,
@@ -108,15 +108,11 @@ test.describe('Fixture doc with two tabs', () => {
       await row.locator('textarea[placeholder="Reply..."]').fill(replyText);
       await row.getByTitle('Reply to this comment').click();
       await expect(row.locator('.ml-8', { hasText: replyText })).toBeVisible({ timeout: 30_000 });
-      await expect.poll(async () => (await getDriveComment(owner.google, googleDocId, commentId)).replies?.map((r) => r.content), {
-        intervals: [1000, 2000, 3000], timeout: 15_000,
-      }).toEqual([replyText]);
+      await expect.poll(async () => (await getDriveComment(owner.google, googleDocId, commentId)).replies?.map((r) => r.content), GOOGLE_POLL).toEqual([replyText]);
 
       await row.getByTitle('Mark this comment as resolved').click();
       await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.resolved, { timeout: 30_000 }).toBe(true);
-      await expect.poll(async () => (await getDriveComment(owner.google, googleDocId, commentId)).resolved, {
-        intervals: [1000, 2000, 3000], timeout: 15_000,
-      }).toBe(true);
+      await expect.poll(async () => (await getDriveComment(owner.google, googleDocId, commentId)).resolved, GOOGLE_POLL).toBe(true);
     });
   });
 });

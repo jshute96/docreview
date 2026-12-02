@@ -9,7 +9,7 @@ import {
   test, expect, ensureTracked, openComments, openCommentsUntil, refreshComments, refreshCommentsUntil, showAllThreads,
   threadRow, expandThread, dbSuggestion, dbThread, uniqueWord, docStatus,
 } from './fixtures';
-import { scratchDocId, suggestWord, addComment, tidyScratchDoc, returnToInbox } from './scratch';
+import { scratchDocId, suggestWord, addComment, tidyScratchDoc, returnToInbox } from '../shared/scratch';
 
 test.describe('Read state and Inbox state', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });

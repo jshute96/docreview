@@ -8,7 +8,7 @@
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { ensureTracked, showAllThreads, threadRow, expandThread } from '../shared/docreview-app';
 import {
-  test, expect, openGoogleDoc, ensureGoogleDocOpen, ensureCommentsOpen, activeCommentId, docTabIsShown, recordConsole,
+  test, expect, openGoogleDoc, ensureGoogleDocOpen, ensureCommentsOpen, activeCommentId, docTabIsShown, recordConsole, expectNotReloaded, markDocument, sidebarThread,
 } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -48,7 +48,7 @@ test.describe('Comment selection between the doc tab and docreview', () => {
     const other = fixture.threads.commentOwnerOpen;
     const thread = fixture.threads.commentReviewerOpen;
     const rowTop = threadRow(appPage, thread.text).locator('tr').first();
-    const inSidebar = (text: string) => docsPage.locator('#docos-stream-view .docos-anchoreddocoview', { hasText: text }).first();
+    const inSidebar = (text: string) => sidebarThread(docsPage, text);
 
     // Load the doc again: an earlier test or run can have left the comments pane
     // open, which hides the sidebar, or left this comment selected already.
@@ -69,7 +69,7 @@ test.describe('Comment selection between the doc tab and docreview', () => {
 
   test('Open on a resolved comment shows it in the doc tab through the comments pane', async ({ appPage, docsPage, session }) => {
     const thread = getFixtureDoc('threads').threads.commentResolved;
-    await docsPage.evaluate(() => { (window as unknown as { __drStillHere?: boolean }).__drStillHere = true; });
+    await markDocument(docsPage);
     const tabsBefore = session.context.pages().length;
 
     await appPage.bringToFront();
@@ -86,7 +86,7 @@ test.describe('Comment selection between the doc tab and docreview', () => {
     docConsole.stop();
 
     expect(docConsole.lines.filter((l) => l.includes('comment not found'))).toEqual([]);
-    expect(await docsPage.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
+    await expectNotReloaded(docsPage);
     expect(session.context.pages().length).toBe(tabsBefore);
   });
 });

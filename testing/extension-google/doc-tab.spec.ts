@@ -9,13 +9,10 @@
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
 import {
-  test, expect, openGoogleDoc, ensureGoogleDocOpen, ensureCommentsOpen, activeCommentId, recordConsole,
+  test, expect, openGoogleDoc, ensureGoogleDocOpen, ensureCommentsOpen, activeCommentId, recordConsole, THREAD_INFO, expectNotReloaded, markDocument,
 } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
-
-/** A complete thread-info result logged by docreview: a count, and no items dropped. */
-const THREAD_INFO = /^\[extension\] getThreadInfo: (\d+) items(?!.*dropped)/;
 
 test.describe('Extension with a Google Doc open', () => {
   test('the doc titlebar gets the docreview badge', async ({ docsPage }) => {
@@ -59,7 +56,7 @@ test.describe('Extension with a Google Doc open', () => {
     await showAllThreads(appPage);
 
     // A value on the doc page that a reload or a navigation would wipe out.
-    await docsPage.evaluate(() => { (window as unknown as { __drStillHere?: boolean }).__drStillHere = true; });
+    await markDocument(docsPage);
     const tabsBefore = session.context.pages().length;
 
     const docConsole = recordConsole(docsPage);
@@ -81,7 +78,7 @@ test.describe('Extension with a Google Doc open', () => {
     docConsole.stop();
 
     expect(docConsole.lines.filter((l) => l.includes('comment not found'))).toEqual([]);
-    expect(await docsPage.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
+    await expectNotReloaded(docsPage);
     expect(docsPage.url()).not.toContain('disco=');
     expect(session.context.pages().length).toBe(tabsBefore);
   });

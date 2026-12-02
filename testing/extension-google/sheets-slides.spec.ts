@@ -10,16 +10,13 @@
 
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { addDriveComment } from '../shared/google-docs-api';
-import { deleteUnrecordedComments, TEST_COMMENT } from '../app-multiuser/fixture-comments';
+import { deleteUnrecordedComments, TEST_COMMENT } from '../shared/fixture-comments';
 import {
   ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, uniqueWord, syncDocRecord,
 } from '../shared/docreview-app';
-import { test, expect, openGoogleFile, activeCommentId, recordConsole, waitForDocScrape } from './fixtures';
+import { test, expect, openGoogleFile, activeCommentId, recordConsole, waitForDocScrape, THREAD_INFO, expectNotReloaded, markDocument } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
-
-/** A complete thread-info result logged by docreview: a count, and no items dropped. */
-const THREAD_INFO = /^\[extension\] getThreadInfo: (\d+) items(?!.*dropped)/;
 
 for (const { name, kind, label } of [
   { name: 'sheet', kind: 'spreadsheets', label: 'Google Sheet' },
@@ -58,7 +55,7 @@ for (const { name, kind, label } of [
       await showAllThreads(appPage);
       expect(await activeCommentId(docsPage)).not.toBe(thread.discoId);
 
-      await docsPage.evaluate(() => { (window as unknown as { __drStillHere?: boolean }).__drStillHere = true; });
+      await markDocument(docsPage);
       const tabsBefore = session.context.pages().length;
       await appPage.bringToFront();
       await threadRow(appPage, thread.text).getByTitle('Open the document at this comment').click();
@@ -66,7 +63,7 @@ for (const { name, kind, label } of [
       await expect.poll(() => activeCommentId(docsPage), {
         message: "the comment is the selected one in the file's tab", timeout: 45_000,
       }).toBe(thread.discoId);
-      expect(await docsPage.evaluate(() => (window as unknown as { __drStillHere?: boolean }).__drStillHere)).toBe(true);
+      await expectNotReloaded(docsPage);
       expect(session.context.pages().length).toBe(tabsBefore);
     });
 

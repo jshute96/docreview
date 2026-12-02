@@ -11,7 +11,7 @@ import {
   test, expect, ensureTracked, gotoComments, openCommentsUntil, refreshComments, refreshCommentsUntil, showAllThreads,
   threadRow, expandThread, dbThread, docStatus, setDocStatus, uniqueWord, type TestUser,
 } from './fixtures';
-import { scratchDocId, addComment, addReply, deleteReply, tidyScratchDoc } from './scratch';
+import { scratchDocId, addComment, addReply, deleteReply, tidyScratchDoc } from '../shared/scratch';
 
 /** Archive the user's docreview record of a doc. `tidyScratchDoc` returns the scratch doc to the owner's Inbox. */
 const archiveDoc = (user: TestUser, docId: string) => setDocStatus(user, docId, DocStatus.ARCHIVED);

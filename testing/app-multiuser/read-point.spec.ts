@@ -9,8 +9,8 @@
 
 import { CommentStatus } from '@prisma/client';
 import type { Locator } from '@playwright/test';
-import { scratchDocId, addComment, addReply, tidyScratchDoc } from './scratch';
-import { getDriveComment } from '../shared/google-docs-api';
+import { scratchDocId, addComment, addReply, tidyScratchDoc } from '../shared/scratch';
+import { getDriveComment, GOOGLE_POLL } from '../shared/google-docs-api';
 import {
   test, expect, ensureTracked, gotoComments, refreshComments, refreshCommentsUntil, showAllThreads, showOpenThreads, threadRow, expandThread, dbThread, uniqueWord,
   type TestUser,
@@ -246,9 +246,7 @@ test.describe('Read state inside a thread', () => {
     for (const n of [1, 2]) await addReply(owner, commentId, `Owner reply ${n} ${word}`);
 
     // Wait until Google lists all three replies, so that one sync sees the whole thread.
-    await expect.poll(async () => (await getDriveComment(reviewer.google, googleDocId, commentId)).replies?.length, {
-      intervals: [1000, 2000, 3000], timeout: 20_000,
-    }).toBe(3);
+    await expect.poll(async () => (await getDriveComment(reviewer.google, googleDocId, commentId)).replies?.length, GOOGLE_POLL).toBe(3);
     // The reviewer's first sync of this thread.
     expect(await dbThread(reviewer, googleDocId, commentId)).toBeNull();
     await gotoComments(page, await ensureTracked(reviewer, googleDocId));

@@ -11,7 +11,7 @@ import type { Page, Request } from '@playwright/test';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { TEST_BASE_URL } from '../shared/test-env';
 import { test, expect, ensureTracked, type TestUser } from './fixtures';
-import { docLink } from './doc-list-state';
+import { docLink, gotoDocList } from './doc-list-state';
 
 const isMetadata = (r: Request) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/docs/metadata';
 
@@ -23,11 +23,6 @@ function recordTitleRequests(page: Page): { ids: string[]; stop(): void } {
   };
   page.on('request', onRequest);
   return { ids, stop: () => page.off('request', onRequest) };
-}
-
-async function loadDocList(page: Page): Promise<void> {
-  await page.goto(`${TEST_BASE_URL}/docs`);
-  await page.waitForLoadState('networkidle');
 }
 
 /** The cache keys in the page's local storage. All of them start with "docr:". */
@@ -71,7 +66,7 @@ test.describe('Doc title cache in the browser', () => {
 
     // Load the page once first, so that the server has compiled it and the
     // time measured below doesn't include that. Then empty the cache again.
-    await loadDocList(page);
+    await gotoDocList(page);
     await page.evaluate(() => {
       for (const key of Object.keys(localStorage).filter((k) => k.startsWith('docr:'))) localStorage.removeItem(key);
     });
@@ -79,7 +74,7 @@ test.describe('Doc title cache in the browser', () => {
     await recordHideTime(page);
     // With no cache, the load asks for the title.
     const first = recordTitleRequests(page);
-    await loadDocList(page);
+    await gotoDocList(page);
     first.stop();
     expect(first.ids).toContain(fixture.docId);
     await expect(docLink(page, docId)).toHaveText(fixture.title);
@@ -89,7 +84,7 @@ test.describe('Doc title cache in the browser', () => {
 
     // The second load takes the title from the cache.
     const second = recordTitleRequests(page);
-    await loadDocList(page);
+    await gotoDocList(page);
     second.stop();
     expect(second.ids).not.toContain(fixture.docId);
     await expect(docLink(page, docId)).toHaveText(fixture.title);
@@ -100,7 +95,7 @@ test.describe('Doc title cache in the browser', () => {
     const page = reviewer.page;
     const fixture = getFixtureDoc('threads');
     await ensureTracked(reviewer, fixture.docId);
-    await loadDocList(page);
+    await gotoDocList(page);
     expect(await cacheKeys(page)).toContain(titleKey(reviewer, fixture.docId));
 
     // Plant two entries for docs that don't exist: one old, one new.
@@ -111,7 +106,7 @@ test.describe('Doc title cache in the browser', () => {
       localStorage.setItem(oldK, entry(new Date(Date.now() - 31 * 24 * 60 * 60 * 1000)));
       localStorage.setItem(newK, entry(new Date()));
     }, [oldKey, newKey]);
-    await loadDocList(page);
+    await gotoDocList(page);
     const afterReload = await cacheKeys(page);
     expect(afterReload).not.toContain(oldKey);
     expect(afterReload).toContain(newKey);
@@ -124,7 +119,7 @@ test.describe('Doc title cache in the browser', () => {
     expect(await cacheKeys(page)).toEqual([]);
     // The next load fetches the titles again.
     const reload = recordTitleRequests(page);
-    await loadDocList(page);
+    await gotoDocList(page);
     reload.stop();
     expect(reload.ids).toContain(fixture.docId);
   });
@@ -136,7 +131,7 @@ test.describe('Doc title cache in the browser', () => {
     await recordHideTime(page);
     await page.route(`${TEST_BASE_URL}/api/docs/metadata`, (route) => route.abort());
 
-    await loadDocList(page);
+    await gotoDocList(page);
     // With no cache and no answer there is no title to show, but the list is there.
     await expectPageShown(page);
     await expect(docLink(page, docId)).toBeVisible();

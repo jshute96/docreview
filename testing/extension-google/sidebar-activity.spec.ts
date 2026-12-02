@@ -8,11 +8,11 @@
  */
 
 import type { Locator, Page } from '@playwright/test';
-import { scratchDocId, addComment, addReply, suggestWord, tidyScratchDoc } from '../app-multiuser/scratch';
+import { scratchDocId, addComment, addReply, suggestWord, tidyScratchDoc } from '../shared/scratch';
 import {
   ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,
 } from '../shared/docreview-app';
-import { test, expect, openGoogleDoc, recordConsole, type SessionUser } from './fixtures';
+import { test, expect, openGoogleDoc, recordConsole, type SessionUser, sidebarThread } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -34,7 +34,7 @@ async function openThread({ appPage, docsPage, owner }: Tabs, word: string, know
   expect(await known(), 'docreview has the thread before the action').toBe(true);
   // The sidebar only reacts to real mouse input, which needs its tab in front.
   await docsPage.bringToFront();
-  const item = docsPage.locator('#docos-stream-view .docos-anchoreddocoview', { hasText: word }).first();
+  const item = sidebarThread(docsPage, word);
   await item.click();
   return item;
 }

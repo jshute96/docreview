@@ -15,7 +15,7 @@ import { getTestDb } from '../shared/test-db';
 import { PROJECT_ROOT } from '../shared/test-env';
 import { test, expect, gotoComments } from './fixtures';
 import {
-  NOTES, LABEL_A, LABEL_B, FILTER, arrange, reset, gotoDocList, docRow,
+  NOTES, LABEL_A, LABEL_B, DOC_FILTER, arrange, reset, gotoDocList, docRow,
 } from './doc-list-state';
 
 const EDIT = 'Edit document labels and notes';
@@ -86,7 +86,7 @@ test.describe('Doc list dialogs', () => {
     // filter off, the other tab shows the saved state.
     await expect(docRow(page, docId)).toHaveCount(0);
     await expect(docRow(other, docId)).toHaveCount(0);
-    await other.getByTitle(FILTER.inbox).click();
+    await other.getByTitle(DOC_FILTER.inbox).click();
     const otherRow = docRow(other, docId);
     await expect(otherRow.getByTitle('You are an author of this document')).toHaveCount(1);
     await expect(otherRow.getByTitle('Starred', { exact: true })).toHaveCount(1);

@@ -18,6 +18,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import {
   test as base, chromium, expect, type APIRequestContext, type Browser, type BrowserContext, type Page, type Worker,
+  type Locator,
 } from '@playwright/test';
 import type { OAuth2Client } from 'google-auth-library';
 import { getTestDb, disconnectTestDb } from '../shared/test-db';
@@ -270,7 +271,7 @@ async function withBudget(session: ExtensionSession, label: string, use: () => P
 
 export const test = base.extend<
   {
-    docsPage: Page; appPage: Page; owner: SessionUser; requestBudget: void;
+    docsPage: Page; appPage: Page; owner: SessionUser; requestBudget: void; openedTabs: void;
     /** The second test user's browser, for tests with two signed-in users. Each test that uses it runs under its own request budget. */
     reviewerBrowser: ExtensionSession;
   },
@@ -305,9 +306,49 @@ export const test = base.extend<
   requestBudget: [async ({ session }, use) => {
     await withBudget(session, "The owner's docreview tab", use);
   }, { auto: true }],
+
+  // Closes the browser tabs that the test passed to `closeAfterTest`.
+  openedTabs: [async ({}, use) => {
+    try {
+      await use();
+    } finally {
+      for (const tab of openedTabs.splice(0)) await tab.close().catch(() => { /* already closed */ });
+    }
+  }, { auto: true }],
 });
 
 export { expect };
+
+const openedTabs: Page[] = [];
+
+/**
+ * Note a browser tab that the test opened. It is closed after the test, so
+ * that none is left in the attached browser. Returns the tab.
+ */
+export function closeAfterTest(tab: Page): Page {
+  openedTabs.push(tab);
+  return tab;
+}
+
+/** A complete thread-info result logged by docreview: a count, and no items dropped. */
+export const THREAD_INFO = /^\[extension\] getThreadInfo: (\d+) items(?!.*dropped)/;
+
+type Marked = { __drStillHere?: boolean };
+
+/** Mark the page's document, so that `expectNotReloaded` can show later that it is still the same one. */
+export async function markDocument(page: Page): Promise<void> {
+  await page.evaluate(() => { (window as unknown as Marked).__drStillHere = true; });
+}
+
+/** Check that the page hasn't loaded a new document since `markDocument`. */
+export async function expectNotReloaded(page: Page): Promise<void> {
+  expect(await page.evaluate(() => (window as unknown as Marked).__drStillHere), 'the page was not reloaded').toBe(true);
+}
+
+/** The thread whose text has `text`, in the comments sidebar of a Google Doc. */
+export function sidebarThread(docsPage: Page, text: string): Locator {
+  return docsPage.locator('#docos-stream-view .docos-anchoreddocoview', { hasText: text }).first();
+}
 
 /** Open a Google Sheet or Slides file in the Docs tab and wait for the extension's titlebar badge. */
 export async function openGoogleFile(docsPage: Page, kind: 'spreadsheets' | 'presentation', fileId: string): Promise<void> {

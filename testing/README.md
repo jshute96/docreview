@@ -122,6 +122,8 @@ by replacing the database name with `docreview_test`.
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers: docs, comments, suggestions, replies |
 | `shared/fixtures-file.ts` | Reader for the fixture docs recorded in `fixtures.json` |
 | `shared/docreview-app.ts` | Docreview page and tracking helpers for the live suites |
+| `shared/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc |
+| `shared/fixture-comments.ts` | Cleanup of comments that tests add to fixture files |
 | `shared/request-budget.ts` | Caps on docreview API requests and page loads per test, for the live suites |
 | `setup-fixtures.ts` | Create the fixture files (Google Docs, a Sheet and a Slides file) for the two-user tests |
 | `fixtures.json` | Fixture doc IDs and thread states (gitignored) |
@@ -171,6 +173,8 @@ testing/
     google-docs-api.ts             — Docs and Drive REST helpers
     fixtures-file.ts               — reader for fixtures.json
     docreview-app.ts               — docreview page and tracking helpers
+    scratch.ts                     — setup and cleanup for the scratch doc
+    fixture-comments.ts            — cleanup of comments that tests add to fixture files
     request-budget.ts              — caps on docreview API requests and page loads per test
   extension-snapshot/
     playwright.config.ts           — static HTTP server on port 8889
@@ -233,7 +237,6 @@ testing/
     read-point.spec.ts             — unread counts, per-message read point, folded read messages
     load-dialog.spec.ts            — Load dialog: scan Drive, pick files, import
     refresh-menu.spec.ts           — Refresh selected, Refresh from Drive, Full refresh
-    fixture-comments.ts            — cleanup of comments that tests add to fixture files
     synced-attributes.spec.ts      — stored and served fields of a doc and its threads
     smart-unarchive.spec.ts        — when an archived doc returns to the Inbox
     browser-cache.spec.ts          — doc titles cached in the browser, eviction, Clear cache
@@ -243,7 +246,6 @@ testing/
     deleted-replies.spec.ts        — read state when replies are deleted
     tabs.spec.ts                   — threads in both tabs of a two-tab doc
     sheets-slides.spec.ts          — comments on a Sheet and a Slides file, type filters
-    scratch.ts                     — setup and cleanup for the scratch doc
   gmail_notifications/
     README.md                      — notification testing guide
     *.eml / *.json                 — sample emails and parsed structures
@@ -251,6 +253,11 @@ testing/
 
 ## Test coverage TODO
 
-See [`TODO.md`](TODO.md) for a list of user-facing behaviors that still need
-e2e test coverage. Grab items from that list when writing new tests, and add
-entries when introducing user-facing changes that aren't yet covered.
+[`TODO.md`](TODO.md) lists user-facing behaviors with their e2e coverage.
+
+- A change to user-facing behavior comes with an e2e test in the same change,
+  whenever that is practical. Check the item off and name the spec in the
+  section's "Files:" line.
+- Add an unchecked entry only for behavior that a test can't practically cover
+  yet, with the reason.
+- Grab unchecked items from the list when writing new tests.

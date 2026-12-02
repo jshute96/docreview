@@ -9,7 +9,7 @@ import {
   getDoc, docText, rangeOf, batchUpdate, deleteRangeReq, insertTextReq, boldReq, allCreatedSuggestionIds,
 } from '../shared/google-docs-api';
 import { test, expect, ensureTracked, openComments, refreshCommentsUntil, showOpenThreads, dbSuggestion } from './fixtures';
-import { scratchDocId, tidyScratchDoc } from './scratch';
+import { scratchDocId, tidyScratchDoc } from '../shared/scratch';
 
 test.describe('Suggestion kinds', () => {
   // Before as well as after: a suggestion left open by a run that was killed

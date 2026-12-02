@@ -305,6 +305,8 @@ Shadcn/ui components:
 | `shared/test-session.ts` | Docreview session cookie for a test user, read from the test database |
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers for tests: create and share docs, comments, suggestions, replies, accept/reject |
 | `shared/docreview-app.ts` | Helpers for driving docreview in live tests: tracking a doc, the comments page, the user's database rows |
+| `shared/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads, restore the reviewer's share |
+| `shared/fixture-comments.ts` | Deletes the comments a test added to a fixture file, leaving its recorded threads |
 | `shared/request-budget.ts` | Stops a test's pages once they make too many docreview API requests or page loads, or reload in a loop, to protect Google API quota |
 | `shared/fixtures-file.ts` | Types and readers for the fixture docs recorded in `fixtures.json` |
 | `extension-snapshot/playwright.config.ts` | Config for DOM snapshot tests (Python HTTP server on port 8889) |
@@ -371,8 +373,6 @@ Shadcn/ui components:
 | `app-multiuser/smart-unarchive.spec.ts` | Which activity returns an archived doc to the Inbox: suggestions, a resolve by someone else, muted threads and mentions |
 | `app-multiuser/thread-panel-more.spec.ts` | The expanded thread's own status controls, a suggestion's row controls and author, links in comment text, and a failed edit |
 | `app-multiuser/browser-cache.spec.ts` | The doc list's title cache in local storage: reuse on the next load, eviction of old entries, Clear cache, and a failed title request |
-| `app-multiuser/fixture-comments.ts` | Deletes the comments a test added to a fixture file, leaving its recorded threads |
 | `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc, with a reply and resolve on a second-tab comment |
 | `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |
-| `app-multiuser/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |

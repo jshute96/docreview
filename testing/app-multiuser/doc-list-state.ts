@@ -12,7 +12,7 @@ import type { Locator, Page } from '@playwright/test';
 import { getFixtureDoc, type FixtureName } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { expect, ensureTracked, type TestUser } from './fixtures';
+import { expect, ensureTracked, syncDocRecord, type TestUser } from './fixtures';
 
 export const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides'];
 export type DocIds = Record<FixtureName, string>;
@@ -21,7 +21,8 @@ export const NOTES = 'Budget review notes\nSecond line of notes';
 export const LABEL_A = 'Fixture-A';
 export const LABEL_B = 'Fixture-B';
 
-export const FILTER = {
+/** Titles of the doc list's filter buttons. */
+export const DOC_FILTER = {
   author: 'Docs that have the Author tag',
   inbox: 'Inbox (unarchived) docs',
   comments: 'Docs with open comments',
@@ -38,6 +39,21 @@ export async function patchDoc(user: TestUser, docId: string, data: Record<strin
   expect(res.ok(), `PATCH of doc ${docId} returned ${res.status()}`).toBe(true);
 }
 
+/** Create a label for the user. Returns its ID. */
+export async function makeLabel(user: TestUser, name: string): Promise<string> {
+  const res = await user.api.post(`${TEST_BASE_URL}/api/labels`, { data: { name } });
+  expect(res.ok(), `creating label ${name} returned ${res.status()}`).toBe(true);
+  return ((await res.json()) as { labelId: string }).labelId;
+}
+
+/** The user's docreview record of a fixture file with its labels, if there is one. */
+export function trackedDoc(user: TestUser, name: FixtureName) {
+  return getTestDb().doc.findUnique({
+    where: { userId_googleDocId: { userId: user.userId, googleDocId: getFixtureDoc(name).docId } },
+    include: { labels: { include: { label: true } } },
+  });
+}
+
 /** Remove the labels these tests create, and the star, notes, role and status they set. */
 export async function reset(user: TestUser): Promise<void> {
   // Label names are stored encoded, so match them here and not in the query.
@@ -48,9 +64,7 @@ export async function reset(user: TestUser): Promise<void> {
     expect(res.ok(), `deleting label ${label.name} returned ${res.status()}`).toBe(true);
   }
   for (const name of NAMES) {
-    const doc = await getTestDb().doc.findUnique({
-      where: { userId_googleDocId: { userId: user.userId, googleDocId: getFixtureDoc(name).docId } },
-    });
+    const doc = await trackedDoc(user, name);
     if (doc) {
       await patchDoc(user, doc.docId, { status: DocStatus.INBOX, isStarred: false, notes: null, role: DocRole.REVIEWER, labelIds: [] });
     }
@@ -71,16 +85,9 @@ export async function arrange(user: TestUser): Promise<Arranged> {
   for (const name of NAMES) docIds[name] = await ensureTracked(user, getFixtureDoc(name).docId);
   // Write tests leave this user's record of the scratch doc showing a thread as
   // open that was closed afterwards. Sync it, so its counts are the current ones.
-  const synced = await user.api.post(`${TEST_BASE_URL}/api/docs/${docIds.scratch}/refresh`);
-  expect(synced.ok(), `refreshing the scratch doc returned ${synced.status()}`).toBe(true);
-  await synced.body(); // the route answers as a stream, which ends when the sync is done
-  const makeLabel = async (name: string) => {
-    const res = await user.api.post(`${TEST_BASE_URL}/api/labels`, { data: { name } });
-    expect(res.ok(), `creating label ${name} returned ${res.status()}`).toBe(true);
-    return ((await res.json()) as { labelId: string }).labelId;
-  };
-  const labelA = await makeLabel(LABEL_A);
-  const labelB = await makeLabel(LABEL_B);
+  await syncDocRecord(user, getFixtureDoc('scratch').docId);
+  const labelA = await makeLabel(user, LABEL_A);
+  const labelB = await makeLabel(user, LABEL_B);
   await patchDoc(user, docIds.threads, { isStarred: true, notes: NOTES, labelIds: [labelA] });
   await patchDoc(user, docIds.tabs, { labelIds: [labelA, labelB] });
   await patchDoc(user, docIds.sheet, { role: DocRole.AUTHOR });

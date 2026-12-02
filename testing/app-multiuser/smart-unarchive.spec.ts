@@ -6,7 +6,7 @@
 
 import { CommentStatus, DocStatus } from '@prisma/client';
 import { batchUpdate, replyReq, acceptSuggestionReq, deleteSuggestionReq } from '../shared/google-docs-api';
-import { scratchDocId, addComment, addReply, suggestWord, tidyScratchDoc, returnToInbox } from './scratch';
+import { scratchDocId, addComment, addReply, suggestWord, tidyScratchDoc, returnToInbox } from '../shared/scratch';
 import {
   test, expect, ensureTracked, gotoComments, refreshComments, refreshCommentsUntil, showAllThreads, threadRow,
   dbThread, dbSuggestion, docStatus, setDocStatus, uniqueWord,

@@ -6,7 +6,7 @@
 import { CommentStatus, DocStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { getTestDb } from '../shared/test-db';
-import { TEST_BASE_URL } from '../shared/test-env';
+import { gotoDocList, docLink } from './doc-list-state';
 import { test, expect, trackFresh, openComments, threadRow } from './fixtures';
 
 const UNREAD = 'Unread comments in your Inbox';
@@ -31,8 +31,8 @@ test.describe('Doc list with the threads fixture doc', () => {
     await threadRow(page, fixture.threads.commentReviewerOpen.text).getByTitle('Mark as unread', { exact: true }).click();
     await expect.poll(unreadInDb).toBe(1);
 
-    await page.goto(`${TEST_BASE_URL}/docs`);
-    const link = page.locator(`a[href="/comments/${docId}"]`);
+    await gotoDocList(page);
+    const link = docLink(page, docId);
     const row = page.locator('tr', { has: link });
     await expect(link).toHaveText(fixture.title);
     // The reviewer doesn't own the doc.
