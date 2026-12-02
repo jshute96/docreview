@@ -47,6 +47,12 @@ describe("driveUrlFor", () => {
     ).toBe("https://docs.google.com/document/d/id1/edit");
   });
 
+  it("does the same for a Markdown file stored as text/x-markdown", () => {
+    expect(
+      driveUrlFor("id1", "https://drive.google.com/file/d/id1/view?usp=drivesdk", "text/x-markdown")
+    ).toBe("https://docs.google.com/document/d/id1/edit");
+  });
+
   it("keeps the Drive file preview link for other non-native files (e.g. PDF)", () => {
     expect(
       driveUrlFor("id1", "https://drive.google.com/file/d/id1/view?usp=drivesdk", "application/pdf")

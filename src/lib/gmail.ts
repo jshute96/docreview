@@ -1,6 +1,7 @@
 import { gmail as createGmail } from "@googleapis/gmail";
 import { drive as createDrive } from "@googleapis/drive";
 import { getDriveClient, driveUrlFor, isDriveErrorCode, parseGoogleDocId } from "@/lib/google-drive";
+import { normalizeMimeType } from "@/lib/mime-types";
 import { logError, logWarning, logInfo } from "@/lib/log";
 import { formatDate, appendNotes } from "@/lib/utils";
 import {
@@ -495,7 +496,7 @@ export async function scanGmailNotifications(
         results.push({
           googleDocId: docId,
           title: file.name ?? docId,
-          mimeType: file.mimeType ?? "",
+          mimeType: normalizeMimeType(file.mimeType) ?? "",
           driveUrl: driveUrlFor(docId, file.webViewLink, file.mimeType),
           role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
         });

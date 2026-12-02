@@ -50,7 +50,9 @@ scan phase (`POST /api/docs/scan`) and as a bootstrap fallback when no changes p
 exists (Refresh with no prior sync). **Includes Shared Drives** when the `includeSharedDrives`
 option is selected (uses `corpora: "allDrives"` and `includeItemsFromAllDrives: true`).
 
-**Query:** `mimeType in (doc, sheet, slides, markdown) AND modifiedTime > cutoff AND trashed = false`
+**Query:** `mimeType in (doc, sheet, slides, markdown) AND modifiedTime > cutoff AND trashed = false`. Markdown is
+`text/markdown` or `text/x-markdown`: Drive keeps the type the uploader declared, and some clients send the
+second. Docreview records both as `text/markdown` (`normalizeMimeType` in `src/lib/mime-types.ts`).
 **Fields:** `id, name, mimeType, webViewLink, modifiedTime, createdTime, owners(me, displayName)`
 **Pagination:** `pageSize: 1000`, follows `nextPageToken` until exhausted.
 

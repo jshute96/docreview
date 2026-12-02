@@ -6,7 +6,7 @@ import type { ThreadMap, SuggestionContent, DriveDoc, DocDataResult, CommentAnch
 import { upsertDocsAndSyncComments } from "@/lib/refresh";
 import { docWithCommentsInclude, stripServerOnly } from "@/lib/doc-queries";
 import { logError, logWarning } from "@/lib/log";
-import { GoogleMimeType, commentsFromDocsApi } from "@/lib/mime-types";
+import { GoogleMimeType, commentsFromDocsApi, normalizeMimeType } from "@/lib/mime-types";
 import { runWithRequestId } from "@/lib/request-context";
 import { AccessState, DocRole } from "@prisma/client";
 
@@ -62,7 +62,7 @@ export async function POST(
       googleDocId: f.id!,
       title: f.name!,
       driveUrl: driveUrlFor(f.id!, f.webViewLink, f.mimeType),
-      mimeType: f.mimeType!,
+      mimeType: normalizeMimeType(f.mimeType!),
       role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
       lastModifiedInDrive: f.modifiedTime ? new Date(f.modifiedTime) : null,
       createdTimeInDrive: f.createdTime ? new Date(f.createdTime) : null,

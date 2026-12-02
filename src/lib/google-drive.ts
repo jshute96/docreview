@@ -8,7 +8,7 @@ import { OFFLINE_MODE, OfflineModeError } from "@/lib/offline";
 import { logError, logWarning, logInfo } from "@/lib/log";
 import { withProgressLogging } from "./promise-utils";
 import { formatDate } from "./utils";
-import { GoogleMimeType, SUPPORTED_MIME_TYPES } from "@/lib/mime-types";
+import { GoogleMimeType, SUPPORTED_MIME_TYPES, normalizeMimeType } from "@/lib/mime-types";
 import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
 import { computeMentionedMeUnreplied } from "@/lib/mentions";
 import { listDocsApiComments, docsCommentsToRaw, COMMENT_THREAD_FIELDS } from "@/lib/docs-api-comments";
@@ -125,7 +125,7 @@ export function parseGoogleDocId(url: string): string | null {
  *  those. Other non-native files (PDFs, images) keep their preview link, since
  *  the Docs editor can't open them. */
 export function driveUrlFor(fileId: string, webViewLink?: string | null, mimeType?: string | null): string {
-  if (webViewLink && !(mimeType === GoogleMimeType.Markdown && webViewLink.includes("//drive.google.com/file/"))) {
+  if (webViewLink && !(normalizeMimeType(mimeType) === GoogleMimeType.Markdown && webViewLink.includes("//drive.google.com/file/"))) {
     return webViewLink;
   }
   return `https://docs.google.com/document/d/${fileId}/edit`;
@@ -1302,7 +1302,7 @@ export async function listChanges(
       googleDocId: file.id,
       title: file.name,
       driveUrl: driveUrlFor(file.id, file.webViewLink, file.mimeType),
-      mimeType: file.mimeType,
+      mimeType: normalizeMimeType(file.mimeType),
       role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
       lastModifiedInDrive: file.modifiedTime ? new Date(file.modifiedTime) : null,
       createdTimeInDrive: file.createdTime ? new Date(file.createdTime) : null,
@@ -1360,7 +1360,7 @@ export async function fetchDocsByIds(
           googleDocId: id,
           title: file.name ?? id,
           driveUrl: driveUrlFor(id, file.webViewLink, file.mimeType),
-          mimeType: file.mimeType ?? "",
+          mimeType: normalizeMimeType(file.mimeType) ?? "",
           role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
           lastModifiedInDrive: file.modifiedTime ? new Date(file.modifiedTime) : null,
           createdTimeInDrive: file.createdTime ? new Date(file.createdTime) : null,
@@ -1412,7 +1412,7 @@ export async function listRecentDocs(
   const safeCutoff = cutoff && !isNaN(cutoff.getTime()) ? cutoff : null;
   // Build query
   const qParts = [
-    `(${Object.values(GoogleMimeType).map((m) => `mimeType='${m}'`).join(" or ")})`,
+    `(${[...SUPPORTED_MIME_TYPES].map((m) => `mimeType='${m}'`).join(" or ")})`,
     "trashed = false",
   ];
   if (safeCutoff) {
@@ -1454,7 +1454,7 @@ export async function listRecentDocs(
         googleDocId: file.id,
         title: file.name,
         driveUrl: driveUrlFor(file.id, file.webViewLink, file.mimeType),
-        mimeType: file.mimeType ?? "",
+        mimeType: normalizeMimeType(file.mimeType) ?? "",
         role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
         lastModifiedInDrive: file.modifiedTime ? new Date(file.modifiedTime) : null,
         createdTimeInDrive: file.createdTime ? new Date(file.createdTime) : null,

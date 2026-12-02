@@ -33,11 +33,11 @@ const USAGE = `Usage: npx tsx testing/setup-fixtures.ts [--recreate <name>]...
 
 Creates the fixture docs that aren't recorded in testing/fixtures.json yet.
 
-  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet, slides, rich or
-                      markdown) and create it again.
+  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet, slides, rich,
+                      markdown or markdownAlias) and create it again.
 `;
 
-const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides', 'rich', 'markdown'];
+const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides', 'rich', 'markdown', 'markdownAlias'];
 
 type Auths = Record<FixtureRole, OAuth2Client>;
 type Emails = Record<FixtureRole, string>;
@@ -346,6 +346,16 @@ async function createMarkdownFile(auths: Auths, emails: Emails): Promise<Fixture
   return { docId, title, reviewerRole: 'commenter', threads: {} };
 }
 
+// Some clients upload a `.md` file as `text/x-markdown`, which Drive keeps.
+// Docreview tracks it as Markdown.
+async function createMarkdownAliasFile(auths: Auths, emails: Emails): Promise<FixtureDoc> {
+  const title = 'Docreview fixture: markdown alias.md';
+  const docId = await uploadMarkdownFile(auths.owner, title, MARKDOWN_TEXT, 'text/x-markdown');
+  console.log(`  new file ${docId}`);
+  await shareDoc(auths.owner, docId, emails.reviewer, 'commenter');
+  return { docId, title, reviewerRole: 'commenter', threads: {} };
+}
+
 // ── Main ──
 
 const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<FixtureDoc>> = {
@@ -357,6 +367,7 @@ const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<Fi
   slides: (auths, emails) => createCommentedFile(auths, emails, 'presentation', 'slides'),
   rich: createRichDoc,
   markdown: createMarkdownFile,
+  markdownAlias: createMarkdownAliasFile,
 };
 
 async function main() {

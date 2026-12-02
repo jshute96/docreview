@@ -15,6 +15,7 @@ import {
   getDriveErrorCode,
   isDriveErrorCode,
 } from "@/lib/google-drive";
+import { normalizeMimeType } from "@/lib/mime-types";
 import { OfflineModeError } from "@/lib/offline";
 import { syncComments } from "@/lib/sync-comments";
 import { docWithCountsInclude, withCommentCounts, stripServerOnly } from "@/lib/doc-queries";
@@ -142,7 +143,7 @@ export async function addDoc(params: AddDocParams): Promise<NextResponse> {
     : {
         title: f!.name ?? "",
         driveUrl: driveUrlFor(googleDocId, f!.webViewLink, f!.mimeType),
-        mimeType: f!.mimeType!,
+        mimeType: normalizeMimeType(f!.mimeType!),
         role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
         lastModifiedInDrive: f!.modifiedTime ? new Date(f!.modifiedTime) : null,
         createdTimeInDrive: f!.createdTime ? new Date(f!.createdTime) : null,

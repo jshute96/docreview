@@ -98,16 +98,18 @@ export async function createDoc(auth: OAuth2Client, title: string, kind: FileKin
 }
 
 /**
- * Upload a Markdown file (`text/markdown`, not converted to a Google Doc) owned
- * by the caller. Returns its file ID. The Docs editor opens it, but its
+ * Upload a Markdown file (`text/markdown`, or the `text/x-markdown` some
+ * clients send, not converted to a Google Doc) owned by the caller. Returns its file ID. The Docs editor opens it, but its
  * comments are only readable through the Docs API, and no API can add them.
  */
-export async function uploadMarkdownFile(auth: OAuth2Client, title: string, text: string): Promise<string> {
+export async function uploadMarkdownFile(
+  auth: OAuth2Client, title: string, text: string, mimeType: 'text/markdown' | 'text/x-markdown' = 'text/markdown',
+): Promise<string> {
   const boundary = 'docreview-fixture';
   const body =
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
-    JSON.stringify({ name: title, mimeType: 'text/markdown' }) +
-    `\r\n--${boundary}\r\nContent-Type: text/markdown\r\n\r\n${text}\r\n--${boundary}--`;
+    JSON.stringify({ name: title, mimeType }) +
+    `\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n${text}\r\n--${boundary}--`;
   const res = await auth.request<{ id: string }>({
     url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
     method: 'POST',

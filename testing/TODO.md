@@ -295,6 +295,7 @@ suggestion threads can be covered there.
 
 - [x] Paste a Google Sheets or Slides URL: it is validated and the title shown; other text is refused
 - [x] Paste a Markdown file's Drive link: it is validated, the title and icon shown, and the added record links to the Docs editor
+- [x] A Markdown file stored as `text/x-markdown` is added the same way, and recorded as `text/markdown`
 - [x] `?doc=` URL parameter auto-validates on load (title resolves, Add buttons enable), and `?notes=` fills the notes
 - [ ] `?doc=` validation survives a React Strict Mode remount
 - [ ] Navigating from one `?doc=` URL to another without a reload re-validates the new doc
