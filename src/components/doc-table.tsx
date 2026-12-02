@@ -537,7 +537,7 @@ export function DocTable({ initialDocs, initialLabels, isOffline, userId, hasSee
                     <div className="flex-1 flex justify-center"><button onClick={() => handleSort("open")} title={OPEN_COMMENTS_TOOLTIP} className="inline-flex items-center text-xs font-medium text-zinc-500 uppercase tracking-wide hover:text-zinc-800">Open<SortIcon col="open" /></button></div>
                   </div>
                 </th>
-                <ThButton col="lastCommentActivity" title="Time of latest comment activity">Last Change</ThButton>
+                <ThButton col="lastCommentActivity" title="Time of latest comment activity" className="px-2 py-2.5 text-left whitespace-nowrap">Last Change</ThButton>
                 <th className="px-4 py-2 text-left">
                   <div className="flex items-center gap-2">
                     <BulkEditDialog
