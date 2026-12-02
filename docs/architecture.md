@@ -130,7 +130,8 @@ sources. Multiple refresh modes share a single `executeRefresh()` function with
 different options. See [`docs/refresh.md`](./refresh.md) for the full flow.
 
 **Comment sync** (`src/lib/sync-comments.ts`) fetches comment threads from the
-Drive API and suggestion threads from the Docs API, then reconciles them with the
+Drive API (from the Docs API for Markdown files, whose comments Drive's API
+doesn't see) and suggestion threads from the Docs API, then reconciles them with the
 database — creating, updating, and deleting records as needed. Comment status
 transitions (inbox/archived/muted) follow rules documented in
 [`docs/comment-tracking.md`](./comment-tracking.md) and

@@ -33,7 +33,9 @@ export async function GET(
   }
 
   try {
-    const isDoc = doc.mimeType === GoogleMimeType.Doc;
+    // Markdown files have no suggestions, but documents.get reads their text
+    // and comment anchors the same way.
+    const isDoc = doc.mimeType === GoogleMimeType.Doc || doc.mimeType === GoogleMimeType.Markdown;
     const isSlides = doc.mimeType === GoogleMimeType.Slides;
 
     if (isDoc) {

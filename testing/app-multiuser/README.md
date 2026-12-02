@@ -50,6 +50,7 @@ scripts/run-test.sh testing/app-multiuser/comments-misc.spec.ts        # count c
 scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # two-tab doc
 scripts/run-test.sh testing/app-multiuser/rich-doc.spec.ts             # read-only: table and child tab
 scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file
+scripts/run-test.sh testing/app-multiuser/markdown.spec.ts             # read-only: comments on a Markdown file
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
 scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
@@ -68,7 +69,7 @@ The suite is run on demand. It is not part of `pnpm test:e2e`.
 
 ## Fixture docs
 
-`testing/setup-fixtures.ts` creates seven files in the owner's Drive and records
+`testing/setup-fixtures.ts` creates nine files in the owner's Drive and records
 their IDs and thread states in `testing/fixtures.json` (gitignored). It creates
 only the files that aren't recorded yet.
 
@@ -81,6 +82,8 @@ only the files that aren't recorded yet.
 | `sheet` | commenter | An empty Google Sheet with three comments: open, replied to, resolved |
 | `slides` | commenter | An empty Slides file with the same three comments |
 | `rich` | commenter | A comment and a suggestion inside a table, and the same in a child tab |
+| `markdown` | commenter | A Markdown file (`text/markdown`, not a Google Doc); `extension-google/markdown.spec.ts` adds a resolved comment on each run |
+| `markdownAlias` | commenter | The same Markdown text, uploaded as `text/x-markdown` as some clients do |
 
 To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
 old doc is moved to the owner's trash. The `scratch` doc gains closed comment

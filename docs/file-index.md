@@ -136,7 +136,7 @@ One-line descriptions of every source file, grouped by layer.
 | `color-picker.tsx` | Popover color grid for label color selection |
 | `dialog-buttons.tsx` | Reusable Save/Cancel button pair for dialogs |
 | `friendly-date.tsx` | `<FriendlyDate>` — renders relative timestamps: time-only (today), weekday + time (<6d), date (older); full timestamp on hover; the one place date strings are converted to Dates |
-| `doc-type-icon.tsx` | SVG icons for Google Docs/Sheets/Slides by mime type |
+| `doc-type-icon.tsx` | SVG icons for Google Docs/Sheets/Slides/Markdown by mime type |
 | `hide-until-titles.tsx` | `<HideUntilTitles>` — inline script that hides the page body until cached titles are rendered; emitted only on an initial document request |
 | `x-icon.tsx` | Small X (close) icon used in badges and buttons |
 | `help-dialog.tsx` | Multi-page help viewer dialog — iframe + pages.json navigation, keyboard shortcuts, page dropdown |
@@ -198,6 +198,7 @@ Shadcn/ui components:
 | `auth-utils.ts` | Centralized authentication helpers for Server Components and API routes |
 | `sync-comments.ts` | Comment sync engine — full-scan of Drive comments + Docs API suggestion threads, `syncSingleSuggestion` for per-suggestion re-sync, creates/updates/deletes DB records, computes unarchive signals; also exports shared helpers `bumpLastCommentActivity()` and `computeInitialInboxStatus()` |
 | `comment-merge.ts` | Merges comment data from Gmail notifications into DB for docs with no comment permission — inserts comment records when Drive API can't list comments; also the shared Gmail helpers (`validGmailDiscoId`, `insertGmailThreadIfAbsent`) used by the suggestion merge |
+| `docs-api-comments.ts` | Docs API comment threads for Markdown files — reads `comments[]` with `documents.get` and converts each thread to the raw Drive comment shape |
 | `docs-suggestion-threads.ts` | Docs API suggestion threads — parses `SuggestionThread`s into sync records, display threads and summary content; `batchUpdate` writes for suggestion reply/accept/reject and reply edit/delete |
 | `mentions.ts` | @-mention helpers shared by the Drive comment parser and the suggestion-thread parser — `computeMentionedMeUnreplied`, `postMentionsEmail` (exact `mailto:`/`@email` match) |
 | `suggestion-status.ts` | Status and doc-unarchive rules for existing suggestions in the Docs API thread sync |
@@ -212,7 +213,7 @@ Shadcn/ui components:
 | `read-state.ts` | Per-thread read tracking helpers — conversion between slot space (the stored `readSlotCount`, which counts deleted reply slots) and render space (the cached `readMessageCount`, live messages only), plus `unreadMessageCount()`, `isThreadRead()`, `totalMessageCount()`, `nextReadSlotCount()`, `initialReadSlotCount()` (shared by server sync and client UI) |
 | `extension-wire.ts` | `ExtCommentType` / `parseCommentType` — the values the Chrome extension sends, with parsers for each boundary (the sync body uses the lowercase spelling, `commentSynced` the Prisma one) |
 | `suggestion-labels.ts` | `SuggestionLabel` — Google's Add/Delete/Replace/Other labels (Gmail notifications, Docs API `summaryText`), and `suggestionLabelToType` mapping them to `SuggestionType` |
-| `mime-types.ts` | `GoogleMimeType` — the Doc/Sheet/Slides MIME types, plus `SUPPORTED_MIME_TYPES` and UI labels; client-safe (no Drive imports) |
+| `mime-types.ts` | `GoogleMimeType` — the Doc/Sheet/Slides/Markdown MIME types, plus `SUPPORTED_MIME_TYPES` (with the `text/x-markdown` alias, which `normalizeMimeType()` maps to Markdown), UI labels and `commentsFromDocsApi()` (Markdown comments come from the Docs API, read-only); client-safe (no Drive imports) |
 | `doc-error-codes.ts` | `DocErrorCode` — the `{ error: <code> }` values the doc validate/add routes return, shared with the client that words them |
 | `doc-queries.ts` | Shared Prisma include constants (`labelInclude`, `docWithCountsInclude`, `docWithCommentsInclude`) + `withCommentCounts` transform + `stripServerOnly` (strips titles from API responses for privacy) |
 | `highlight.tsx` | `highlightText()` — regex/substring highlighter for plain text; `highlightHtml()` — same for HTML strings (highlights text outside tags, returns null if no match); `matchesFilter()` — centralized dual regex/substring search; `createMatcher()` — compiled reusable matcher |

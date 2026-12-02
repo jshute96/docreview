@@ -17,7 +17,9 @@ vi.mock("@googleapis/docs", () => ({
 import {
   fetchCommentData,
   fetchDocData,
+  fetchThreadDetail,
   parseGoogleDocId,
+  driveUrlFor,
   deriveCommentFlags,
   liveReplies,
   isDriveErrorCode,
@@ -26,6 +28,36 @@ import {
   commentsAreHidden,
   commentAnchorInfo,
 } from "./google-drive";
+
+describe("driveUrlFor", () => {
+  it("uses webViewLink for native Docs/Sheets/Slides URLs", () => {
+    expect(
+      driveUrlFor("id1", "https://docs.google.com/spreadsheets/d/id1/edit?usp=drivesdk")
+    ).toBe("https://docs.google.com/spreadsheets/d/id1/edit?usp=drivesdk");
+  });
+
+  it("falls back to Docs editor URL when webViewLink is missing", () => {
+    expect(driveUrlFor("id1", null)).toBe("https://docs.google.com/document/d/id1/edit");
+  });
+
+  it("uses the Docs editor URL for Markdown files with a Drive file preview link", () => {
+    expect(
+      driveUrlFor("id1", "https://drive.google.com/file/d/id1/view?usp=drivesdk", "text/markdown")
+    ).toBe("https://docs.google.com/document/d/id1/edit");
+  });
+
+  it("does the same for a Markdown file stored as text/x-markdown", () => {
+    expect(
+      driveUrlFor("id1", "https://drive.google.com/file/d/id1/view?usp=drivesdk", "text/x-markdown")
+    ).toBe("https://docs.google.com/document/d/id1/edit");
+  });
+
+  it("keeps the Drive file preview link for other non-native files (e.g. PDF)", () => {
+    expect(
+      driveUrlFor("id1", "https://drive.google.com/file/d/id1/view?usp=drivesdk", "application/pdf")
+    ).toBe("https://drive.google.com/file/d/id1/view?usp=drivesdk");
+  });
+});
 
 describe("parseGoogleDocId", () => {
   it("extracts ID from a Google Docs URL", () => {
@@ -689,5 +721,53 @@ describe("fetchDocData comment anchors", () => {
     const result = await fetchDocData(auth, "doc1");
 
     expect(result.commentAnchors).toBeUndefined();
+  });
+});
+
+describe("comments from the Docs API (Markdown files)", () => {
+  const docsComments = {
+    data: {
+      comments: [
+        {
+          commentId: "c1", anchorId: "kix.1", status: "OPEN",
+          headPost: { postId: "c1", content: "First", author: { displayName: "A", me: true }, createTime: "2026-10-09T03:00:00Z" },
+          replies: [{ postId: "r1", content: "Reply", author: { displayName: "B" }, createTime: "2026-10-09T03:01:00Z" }],
+        },
+        {
+          commentId: "c2", status: "RESOLVED",
+          headPost: { postId: "c2", content: "Second", author: { displayName: "B" }, createTime: "2026-10-09T04:00:00Z" },
+        },
+      ],
+    },
+  };
+  const auth = {} as Parameters<typeof fetchCommentData>[0];
+
+  it("fetchCommentData reads the threads from documents.get, not Drive's comments.list", async () => {
+    commentsList.mockReset();
+    documentsGet.mockReset().mockResolvedValue(docsComments);
+    const result = await fetchCommentData(auth, "md1", { sync: true, threads: true, fromDocsApi: true });
+    expect(commentsList).not.toHaveBeenCalled();
+    expect(result.comments?.map((c) => [c.id, c.resolved, c.replyCount, c.isThreadAuthor])).toEqual([
+      ["c1", false, 1, true],
+      ["c2", true, 0, false],
+    ]);
+    expect(result.threads?.map((t) => t.id)).toEqual(["c1", "c2"]);
+  });
+
+  it("fetchThreadDetail finds the one thread in the list, and gives null for one that isn't there", async () => {
+    documentsGet.mockReset().mockResolvedValue(docsComments);
+    const found = await fetchThreadDetail(auth, "md1", "c2", undefined, { fromDocsApi: true });
+    expect(found?.thread).toMatchObject({ id: "c2", content: "Second", resolved: true });
+    expect(await fetchThreadDetail(auth, "md1", "gone", undefined, { fromDocsApi: true })).toBeNull();
+  });
+
+  it("fetchDocData returns the comment threads with the text when asked, in the same call", async () => {
+    documentsGet.mockReset().mockResolvedValue({
+      data: { ...docsComments.data, tabs: [{ tabProperties: { title: "Tab 1" }, documentTab: { body: { content: [] }, commentAnchors: { "kix.1": {} } } }] },
+    });
+    const result = await fetchDocData(auth, "md1", undefined, { commentThreads: true });
+    expect(documentsGet).toHaveBeenCalledTimes(1);
+    expect(result.commentThreads?.map((c) => c.id)).toEqual(["c1", "c2"]);
+    expect(result.commentAnchors).toEqual({ c1: { originalContentDeleted: false } });
   });
 });

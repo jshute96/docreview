@@ -22,13 +22,15 @@
  * single number converts between the two spaces — see `renderReadCount` and
  * `slotBoundaryFor`. Nothing above this module needs to do index arithmetic.
  *
- * Sources with no tombstone concept — Docs API suggestion threads, threads
- * synthesized from Gmail notifications — have no deleted slots at all, so the
- * two spaces coincide and every helper here degenerates to the identity.
- * Suggestion threads also *drop* a deleted reply, so their slot count can
- * shrink and later replies move down. A delete made from Docreview shifts the
- * stored counts to match (`countsAfterReplyRemoved`); one made in the doc
- * can't be seen, and may credit the next unread reply as read.
+ * Sources with no tombstone concept — Docs API suggestion threads, Docs API
+ * comment threads (Markdown files), threads synthesized from Gmail
+ * notifications — have no deleted slots at all, so the two spaces coincide and
+ * every helper here degenerates to the identity. The Docs API threads also
+ * *drop* a deleted reply, so their slot count can shrink and later replies move
+ * down. A suggestion reply deleted from Docreview shifts the stored counts to
+ * match (`countsAfterReplyRemoved`); one deleted in the doc can't be seen, and
+ * may credit the next unread reply as read. Comment sync treats a shrinking slot
+ * count on a Markdown file as a deletion, not as activity.
  *
  * There is no Google-side read signal. This is purely Docreview-managed state,
  * advanced by the user's own activity in the thread (sync) or the Mark

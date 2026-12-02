@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getValidSession } from "@/lib/auth-utils";
 import { prisma } from "@/lib/prisma";
-import { getDriveClient, createDriveService, invalidGrantResponse, isInvalidGrantError, fetchCommentData, fetchDocData, fetchFileTextViaExport, driveUrlFor, isDriveErrorCode, commentsAreHidden, COMMENT_VISIBILITY_FIELDS } from "@/lib/google-drive";
+import { getDriveClient, createDriveService, invalidGrantResponse, isInvalidGrantError, fetchCommentData, commentDataFromRaw, fetchDocData, fetchFileTextViaExport, driveUrlFor, isDriveErrorCode, commentsAreHidden, COMMENT_VISIBILITY_FIELDS } from "@/lib/google-drive";
 import type { ThreadMap, SuggestionContent, DriveDoc, DocDataResult, CommentAnchorInfo } from "@/lib/google-drive";
 import { upsertDocsAndSyncComments } from "@/lib/refresh";
 import { docWithCommentsInclude, stripServerOnly } from "@/lib/doc-queries";
 import { logError, logWarning } from "@/lib/log";
-import { GoogleMimeType } from "@/lib/mime-types";
+import { GoogleMimeType, commentsFromDocsApi, normalizeMimeType } from "@/lib/mime-types";
 import { runWithRequestId } from "@/lib/request-context";
 import { AccessState, DocRole } from "@prisma/client";
 
@@ -61,8 +61,8 @@ export async function POST(
     driveDoc = {
       googleDocId: f.id!,
       title: f.name!,
-      driveUrl: driveUrlFor(f.id!, f.webViewLink),
-      mimeType: f.mimeType!,
+      driveUrl: driveUrlFor(f.id!, f.webViewLink, f.mimeType),
+      mimeType: normalizeMimeType(f.mimeType!),
       role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
       lastModifiedInDrive: f.modifiedTime ? new Date(f.modifiedTime) : null,
       createdTimeInDrive: f.createdTime ? new Date(f.createdTime) : null,
@@ -104,8 +104,11 @@ export async function POST(
       // Fetch comments+threads and doc content in parallel — each API is called
       // once, then the results feed both the DB sync and the client response.
       const mimeType = driveDoc.mimeType ?? doc.mimeType;
-      const [commentResult, docDataResult] = await Promise.all([
-        fetchCommentData(driveAuth, doc.googleDocId, { sync: true, threads: true, userEmail }).catch((err) => {
+      // A Markdown file's comments come from the Docs API, in the same
+      // documents.get that reads its text (see fetchDocData's commentThreads).
+      const docsApiComments = commentsFromDocsApi(mimeType);
+      const [driveCommentResult, docDataResult] = await Promise.all([
+        docsApiComments ? null : fetchCommentData(driveAuth, doc.googleDocId, { sync: true, threads: true, userEmail }).catch((err) => {
           // A 403 propagates here rather than being swallowed (that only happens
           // on the threads-only path), so record it for the response.
           if (isDriveErrorCode(err, 403)) {
@@ -122,8 +125,10 @@ export async function POST(
           }
           return null;
         }),
-        (mimeType === GoogleMimeType.Doc
-          ? fetchDocData(driveAuth, doc.googleDocId, userEmail).catch((err) => {
+        // Markdown files have no suggestions, but the same read gives their
+        // text and comment anchors.
+        (mimeType === GoogleMimeType.Doc || mimeType === GoogleMimeType.Markdown
+          ? fetchDocData(driveAuth, doc.googleDocId, userEmail, { commentThreads: docsApiComments }).catch((err) => {
               // An expired token was already logged by fetchDocData (the raw
               // gaxios error would include the refresh token).
               if (!isInvalidGrantError(err)) logWarning("[Refresh] fetchDocData failed:", err);
@@ -143,6 +148,17 @@ export async function POST(
               ).catch(() => null)
             : Promise.resolve(null)),
       ]);
+
+      let commentResult = driveCommentResult;
+      if (docsApiComments) {
+        if (docDataResult?.commentThreads) {
+          commentResult = commentDataFromRaw(docDataResult.commentThreads, { sync: true, threads: true, userEmail });
+        } else if (docDataResult?.suggestionsUnavailable === "denied") {
+          logWarning(`[Refresh] no comment access for doc ${docId} (Docs API refused)`);
+          commentsForbidden = true;
+        }
+        // Otherwise the sync below reads the comments itself, and handles the failure.
+      }
 
       // Pass pre-fetched data to the sync so it doesn't re-fetch from Drive.
       await upsertDocsAndSyncComments(userId, userEmail, [driveDoc], {

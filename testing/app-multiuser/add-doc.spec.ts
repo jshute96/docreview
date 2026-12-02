@@ -2,7 +2,7 @@
  * Adding documents: the Add page, the Add dialog on the doc list, and the
  * `/open` link that sends a doc to its comments page or to the Add page.
  *
- * As the reviewer, with the `sheet` and `slides` fixture files. Nothing is
+ * As the reviewer, with the `sheet`, `slides`, `markdown` and `markdownAlias` fixture files. Nothing is
  * written to Google. The tests remove the reviewer's docreview record of a
  * file and add it again, and the files are tracked again afterwards.
  */
@@ -34,7 +34,7 @@ async function gotoAdd(page: Page, query = ''): Promise<void> {
 test.describe('Adding documents', () => {
   test.afterEach(async ({ reviewer }) => {
     await reset(reviewer);
-    for (const name of ['sheet', 'slides'] as const) await ensureTracked(reviewer, getFixtureDoc(name).docId);
+    for (const name of ['sheet', 'slides', 'markdown', 'markdownAlias'] as const) await ensureTracked(reviewer, getFixtureDoc(name).docId);
   });
 
   test('Add page: a pasted URL is checked, then added with its star, label, notes and Inbox choice', async ({ reviewer }) => {
@@ -131,6 +131,31 @@ test.describe('Adding documents', () => {
     // "Add to Inbox" is on unless it is turned off.
     expect(doc).toMatchObject({ status: DocStatus.INBOX, notes: 'Notes from the link', isStarred: false });
   });
+
+  // Drive keeps the MIME type the uploader declared. Some clients send
+  // text/x-markdown, which docreview records as text/markdown.
+  for (const [name, label] of [['markdown', 'a Markdown file'], ['markdownAlias', 'a Markdown file stored as text/x-markdown']] as const) {
+    test(`Add page: the Drive link of ${label} is checked and added, with a link to the Docs editor`, async ({ reviewer }) => {
+      const page = reviewer.page;
+      const fixture = getFixtureDoc(name);
+      await untrack(reviewer, name);
+
+      // Drive opens a Markdown file in its file preview, so that is the link people copy.
+      await gotoAdd(page);
+      await page.getByPlaceholder('URL or doc ID').fill(`https://drive.google.com/file/d/${fixture.docId}/view`);
+      const title = page.getByTitle('Open document');
+      await expect(title).toContainText(fixture.title.replace(/\.md$/, ''), { timeout: 30_000 });
+      await expect(title.getByRole('img', { name: 'Markdown', exact: true })).toHaveCount(1);
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(page.locator('div', { hasText: /^Document added:/ }).last()).toBeVisible({ timeout: 30_000 });
+
+      // The record opens the file in the Docs editor, where its comments are.
+      expect(await tracked(reviewer, name)).toMatchObject({
+        mimeType: 'text/markdown',
+        driveUrl: expect.stringMatching(new RegExp(`^https://docs\\.google\\.com/document/d/${fixture.docId}/`)),
+      });
+    });
+  }
 
   test('Add dialog on the doc list adds a doc, and the list shows it in each open tab', async ({ reviewer }) => {
     const page = reviewer.page;

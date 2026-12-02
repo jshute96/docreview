@@ -8,6 +8,7 @@ import { postContentTooLong, writeSuggestion } from "@/lib/docs-suggestion-threa
 import type { SuggestionAction } from "@/lib/suggestion-status";
 import { CommentType, type Comment, type Doc } from "@prisma/client";
 import { runWithRequestId } from "@/lib/request-context";
+import { commentsFromDocsApi, DOCS_API_COMMENTS_READ_ONLY } from "@/lib/mime-types";
 
 export async function POST(
   req: NextRequest,
@@ -24,6 +25,9 @@ export async function POST(
   const doc = await prisma.doc.findUnique({ where: { docId } });
   if (!doc || doc.userId !== userId) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  if (commentsFromDocsApi(doc.mimeType)) {
+    return NextResponse.json({ error: DOCS_API_COMMENTS_READ_ONLY }, { status: 400 });
   }
 
   const body = await req.json();

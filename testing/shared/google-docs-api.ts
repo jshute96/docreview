@@ -97,6 +97,36 @@ export async function createDoc(auth: OAuth2Client, title: string, kind: FileKin
   return file.id;
 }
 
+/**
+ * Upload a Markdown file (`text/markdown`, or the `text/x-markdown` some
+ * clients send, not converted to a Google Doc) owned by the caller. Returns its file ID. The Docs editor opens it, but its
+ * comments are only readable through the Docs API, and no API can add them.
+ */
+export async function uploadMarkdownFile(
+  auth: OAuth2Client, title: string, text: string, mimeType: 'text/markdown' | 'text/x-markdown' = 'text/markdown',
+): Promise<string> {
+  const boundary = 'docreview-fixture';
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+    JSON.stringify({ name: title, mimeType }) +
+    `\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n${text}\r\n--${boundary}--`;
+  const res = await auth.request<{ id: string }>({
+    url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    data: body,
+  });
+  return res.data.id;
+}
+
+/** Every comment thread of a doc or Markdown file, from the Docs API (open and resolved). */
+export async function listDocComments(auth: OAuth2Client, docId: string): Promise<ApiCommentThread[]> {
+  const doc = await call<{ comments?: ApiCommentThread[] }>(auth, 'GET',
+    `${DOCS}/${docId}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE&commentsViewMode=COMMENTS_VIEW_MODE_INCLUDED` +
+    '&fields=comments(commentId,status,headPost(postId,content,author(displayName,me),commentAction),replies(postId,content,commentAction))');
+  return doc.comments ?? [];
+}
+
 /** Share a doc with another user. Google sends no notification email. */
 export async function shareDoc(
   auth: OAuth2Client, docId: string, email: string, role: 'reader' | 'commenter' | 'writer',

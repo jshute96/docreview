@@ -76,6 +76,8 @@ Click a comment row to expand it and see the full thread. The expanded view show
 - Status controls to move the thread between Inbox, Archived, and Muted.
 - A link to **open the comment in Google Docs** (or Sheets/Slides), which navigates directly to the commented text.
 
+Comments on Markdown files have no reply box, Resolve button or Edit menu: Google doesn't allow apps to change them. Reply, resolve or edit them in Google Docs.
+
 All threads are pre-fetched when the page loads, so expanding a comment is instant.
 
 If a thread can't be shown, the expanded view says why instead of the messages: "Couldn't load comments: Google authorization has expired." (sign out and back in, then Refresh), "Couldn't load comments from Google Drive." (a temporary failure -- try Refresh), "This comment no longer exists in Google Drive." (it was deleted), or "Comments not visible on this document." (the owner has restricted comment access).
@@ -94,6 +96,8 @@ Expand a suggestion to see its discussion thread, then:
 **Open** jumps to the suggestion in the document. The Mine, Replied, @Mentioned and Unread filters work for suggestions just as for comments, and you can archive, mute and star them too.
 
 A suggestion Docreview has only seen through a Gmail notification so far is linked to the document when you expand it (or refresh it), and then replying, accepting and rejecting become available. On documents where Google won't show you the comment threads, suggestions show their text only.
+
+Suggestions are only tracked for Google Docs. Markdown files from Drive get comments only.
 
 ## Bulk actions
 

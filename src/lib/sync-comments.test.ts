@@ -1332,6 +1332,43 @@ describe("syncComments read tracking", () => {
     expect(res.shouldUnarchive).toBe(false);
   });
 
+  describe("Docs API comments (Markdown files), which have no tombstones", () => {
+    const markdown = (role: "AUTHOR" | "REVIEWER" = "AUTHOR") => makeDoc({ role, mimeType: "text/markdown" });
+
+    it("treats a reply that dropped out of the list as a deletion, not activity", async () => {
+      // The last reply was deleted: the slot count drops, and the thread's
+      // modifiedTime (its newest post) moves back to the reply before it.
+      mockComment.findMany.mockResolvedValue([
+        dbComment({ replyCount: 2, readSlotCount: 3, status: "ARCHIVED", driveModifiedAt: new Date("2024-06-20") }),
+      ]);
+      mockFetchCommentData.mockResolvedValue({
+        comments: [driveComment({ replyCount: 1, replyAuthorMeFlags: [false], driveModifiedAt: new Date("2024-06-10") })],
+      });
+
+      const res = await syncComments(markdown(), driveAuth);
+
+      const data = mockComment.update.mock.calls[0][0].data;
+      expect(data.status).toBe("ARCHIVED");
+      expect(data.readSlotCount).toBe(2);
+      expect(res.shouldUnarchive).toBe(false);
+    });
+
+    it("still counts a new reply that came with a deletion as activity", async () => {
+      // One reply deleted and one posted: the slot count holds, and the newer
+      // modifiedTime shows the activity.
+      mockComment.findMany.mockResolvedValue([
+        dbComment({ replyCount: 2, readSlotCount: 3, status: "ARCHIVED" }),
+      ]);
+      mockFetchCommentData.mockResolvedValue({
+        comments: [driveComment({ replyCount: 2, replyAuthorMeFlags: [false, false], driveModifiedAt: new Date("2024-06-20") })],
+      });
+
+      await syncComments(markdown(), driveAuth);
+
+      expect(mockComment.update.mock.calls[0][0].data.status).toBe("INBOX");
+    });
+  });
+
   it("still moves to Inbox when a deletion comes with a live new reply", async () => {
     // The deletion suppression must not swallow real activity landing in the
     // same window. Two replies deleted and one added, so the live count really

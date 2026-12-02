@@ -212,6 +212,7 @@ testing/
     sidebar-activity.spec.ts       — replies, edits and deletes in the Docs sidebar reach docreview
     sheets-slides.spec.ts          — thread info, Open navigation and a reply on a Sheet and a Slides file
     google-pages.spec.ts           — icons in Google Drive, link on the "You need access" page
+    markdown.spec.ts               — a comment, reply and resolve in the Docs editor on a Markdown file reach docreview
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -247,6 +248,7 @@ testing/
     deleted-replies.spec.ts        — read state when replies are deleted
     tabs.spec.ts                   — threads in both tabs of a two-tab doc
     sheets-slides.spec.ts          — comments on a Sheet and a Slides file, type filters
+    markdown.spec.ts               — comments on a Markdown file, read-only, without the extension
   gmail_notifications/
     README.md                      — notification testing guide
     *.eml / *.json                 — sample emails and parsed structures

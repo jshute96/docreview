@@ -14,7 +14,7 @@ import {
 import { OfflineModeError } from "@/lib/offline";
 import { logError, logWarning } from "@/lib/log";
 import { DocErrorCode } from "@/lib/doc-error-codes";
-import { GoogleMimeType } from "@/lib/mime-types";
+import { GoogleMimeType, normalizeMimeType } from "@/lib/mime-types";
 import { runWithRequestId } from "@/lib/request-context";
 import { tryResolveRedirect } from "@/lib/url-utils";
 import { DocRole } from "@prisma/client";
@@ -104,8 +104,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       error: DocErrorCode.Trashed,
       title: f.name ?? "",
-      mimeType: f.mimeType,
-      driveUrl: driveUrlFor(fileId, f.webViewLink),
+      mimeType: normalizeMimeType(f.mimeType),
+      driveUrl: driveUrlFor(fileId, f.webViewLink, f.mimeType),
     }, { status: 400 });
   }
 
@@ -113,8 +113,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       error: DocErrorCode.InvalidMimeType,
       title: f.name ?? "",
-      mimeType: f.mimeType,
-      driveUrl: driveUrlFor(fileId, f.webViewLink),
+      mimeType: normalizeMimeType(f.mimeType),
+      driveUrl: driveUrlFor(fileId, f.webViewLink, f.mimeType),
     }, { status: 400 });
   }
 
@@ -123,8 +123,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     googleDocId: fileId,
     title: f.name ?? "",
-    mimeType: f.mimeType,
-    driveUrl: driveUrlFor(fileId, f.webViewLink),
+    mimeType: normalizeMimeType(f.mimeType),
+    driveUrl: driveUrlFor(fileId, f.webViewLink, f.mimeType),
     role: isOwner ? DocRole.AUTHOR : DocRole.REVIEWER,
     lastModifiedInDrive: f.modifiedTime ?? null,
     createdTimeInDrive: f.createdTime ?? null,

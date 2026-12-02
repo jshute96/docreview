@@ -13,6 +13,11 @@ Google Docs has two distinct annotation features:
 
 Docreview tracks both. This document covers how suggestions work and how they are synced.
 
+Suggestions are only synced for native Google Docs. Markdown files (`text/markdown`) open in
+the Docs editor but have no suggestion mode. The Docs API reads them, with no suggestion
+threads, and docreview uses that read for their comments, text and comment anchors (see
+"Markdown files" in `comment-tracking.md`). The suggestion sync phase is skipped for them.
+
 ---
 
 ## Suggestion Threads (Docs API)
