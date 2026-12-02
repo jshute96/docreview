@@ -42,8 +42,9 @@ export interface FixtureDoc {
  * `scratch`: for write tests. `tabs`: static threads in two doc tabs.
  * `sheet` and `slides`: a Google Sheet and a Slides file with static comments.
  * `rich`: static threads inside a table and in a child tab.
+ * `markdown`: a Markdown file, which tests comment on in the Docs editor.
  */
-export type FixtureName = 'threads' | 'viewer' | 'scratch' | 'tabs' | 'sheet' | 'slides' | 'rich';
+export type FixtureName = 'threads' | 'viewer' | 'scratch' | 'tabs' | 'sheet' | 'slides' | 'rich' | 'markdown';
 
 export interface FixturesFile {
   docs: Partial<Record<FixtureName, FixtureDoc>>;

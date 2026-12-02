@@ -11,6 +11,7 @@ import { formatDate } from "./utils";
 import { GoogleMimeType, SUPPORTED_MIME_TYPES } from "@/lib/mime-types";
 import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
 import { computeMentionedMeUnreplied } from "@/lib/mentions";
+import { listDocsApiComments } from "@/lib/docs-api-comments";
 
 export { SUPPORTED_MIME_TYPES };
 // Lives in mentions.ts so the suggestion-thread parser can share it without
@@ -426,6 +427,9 @@ export interface FetchCommentDataOptions {
   threads?: boolean;
   /** User email — needed when sync is true, for assignee/mention detection. */
   userEmail?: string;
+  /** Read the threads from the Docs API's `comments[]` instead of Drive's
+   *  `comments.list`. Set for Markdown files (see {@link commentsFromDocsApi}). */
+  fromDocsApi?: boolean;
 }
 
 /** Result of fetchCommentData — fields are present based on the options passed. */
@@ -519,8 +523,18 @@ export async function fetchCommentData(
   // Label for logging — indicates which outputs were requested
   const mode = sync && threads ? "unified" : sync ? "sync" : "threads";
 
+  const addComment = (raw: RawDriveComment) => {
+    if (sync) commentsList.push(parseDriveComment(raw, emailLower));
+    if (threads) {
+      const thread = parseCommentThread(raw);
+      if (thread) threadsList.push(thread);
+    }
+  };
+
   try {
-    do {
+    if (options.fromDocsApi) {
+      for (const raw of await listDocsApiComments(auth, googleDocId, emailLower)) addComment(raw);
+    } else do {
       const res = await withProgressLogging(
         drive.comments.list({
           fileId: googleDocId,
@@ -542,12 +556,7 @@ export async function fetchCommentData(
         // with it. Skipping it here keeps `includeDeleted` from resurrecting
         // rows that sync would otherwise delete for being absent.
         if (c.deleted === true) continue;
-        const raw = c as RawDriveComment;
-        if (sync) commentsList.push(parseDriveComment(raw, emailLower));
-        if (threads) {
-          const thread = parseCommentThread(raw);
-          if (thread) threadsList.push(thread);
-        }
+        addComment(c as RawDriveComment);
       }
 
       pageToken = res.data.nextPageToken ?? undefined;
@@ -567,7 +576,7 @@ export async function fetchCommentData(
   const parts: string[] = [];
   if (sync) parts.push(`${commentsList.length} comments`);
   if (threads) parts.push(`${threadsList.length} threads`);
-  logInfo(`[Drive] comments.list ${googleDocId} (${mode}) → ${parts.join(", ")} (${Date.now() - t0}ms)`);
+  logInfo(`[${options.fromDocsApi ? "Docs" : "Drive"}] comments ${googleDocId} (${mode}) → ${parts.join(", ")} (${Date.now() - t0}ms)`);
 
   return {
     ...(sync ? { comments: commentsList } : {}),
@@ -945,10 +954,19 @@ export async function fetchThreadDetail(
   googleDocId: string,
   commentId: string,
   userEmail?: string,
+  /** Find the thread in the Docs API's `comments[]` (see {@link commentsFromDocsApi}).
+   *  The Docs API reads one thread only as part of the whole list. */
+  options?: { fromDocsApi?: boolean },
 ): Promise<ThreadDetailResult | null> {
   const drive = createDrive({ version: "v3", auth });
   const t0 = Date.now();
   const emailLower = userEmail?.toLowerCase();
+
+  if (options?.fromDocsApi) {
+    const raw = (await listDocsApiComments(auth, googleDocId, emailLower)).find((c) => c.id === commentId);
+    const thread = raw ? parseCommentThread(raw) : null;
+    return raw && thread ? { comment: parseDriveComment(raw, emailLower), thread } : null;
+  }
 
   // Request the superset of sync + display fields
   const fields = buildCommentFields({ sync: true, threads: true, userEmail });

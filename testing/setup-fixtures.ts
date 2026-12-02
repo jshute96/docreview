@@ -1,7 +1,8 @@
 #!/usr/bin/env -S npx tsx
 /**
- * Create the fixture files (Google Docs, a Sheet and a Slides file) used by the
- * two-user live tests, and record them in testing/fixtures.json (gitignored).
+ * Create the fixture files (Google Docs, a Sheet, a Slides file and a Markdown
+ * file) used by the two-user live tests, and record them in
+ * testing/fixtures.json (gitignored).
  *
  * The docs are created once and reused by every test run. This script only
  * creates fixtures that aren't recorded yet, so running it again is a no-op.
@@ -24,7 +25,7 @@ import {
   createDoc, shareDoc, trashDoc, getDoc, batchUpdate, rangeOf,
   insertTextReq, deleteRangeReq, insertCommentReq, replyReq,
   acceptSuggestionReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds, addTabReq, createdTabId,
-  addDriveComment, addDriveReply, insertTableReq, tableCellStarts, rangeInDoc,
+  addDriveComment, addDriveReply, insertTableReq, uploadMarkdownFile, tableCellStarts, rangeInDoc,
   type ApiDocument, type ApiPost, type FileKind,
 } from './shared/google-docs-api';
 
@@ -32,11 +33,11 @@ const USAGE = `Usage: npx tsx testing/setup-fixtures.ts [--recreate <name>]...
 
 Creates the fixture docs that aren't recorded in testing/fixtures.json yet.
 
-  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet, slides or rich) and
-                      create it again.
+  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet, slides, rich or
+                      markdown) and create it again.
 `;
 
-const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides', 'rich'];
+const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides', 'rich', 'markdown'];
 
 type Auths = Record<FixtureRole, OAuth2Client>;
 type Emails = Record<FixtureRole, string>;
@@ -327,6 +328,24 @@ function suggestion(doc: ApiDocument, suggestionId: string, author: FixtureRole,
   };
 }
 
+// ── "markdown": a Markdown file, for comments made in the Docs editor ──
+//
+// No API can add a comment that the Docs editor shows on a Markdown file, so
+// the file starts with none. The extension tests add theirs in the editor.
+
+const MARKDOWN_TEXT =
+  '# Markdown fixture\n\n' +
+  'Fixture file for comments on Markdown files. Do not edit by hand.\n\n' +
+  'Tests comment on this paragraph in the Docs editor.\n';
+
+async function createMarkdownFile(auths: Auths, emails: Emails): Promise<FixtureDoc> {
+  const title = 'Docreview fixture: markdown.md';
+  const docId = await uploadMarkdownFile(auths.owner, title, MARKDOWN_TEXT);
+  console.log(`  new file ${docId}`);
+  await shareDoc(auths.owner, docId, emails.reviewer, 'commenter');
+  return { docId, title, reviewerRole: 'commenter', threads: {} };
+}
+
 // ── Main ──
 
 const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<FixtureDoc>> = {
@@ -337,6 +356,7 @@ const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<Fi
   sheet: (auths, emails) => createCommentedFile(auths, emails, 'spreadsheet', 'sheet'),
   slides: (auths, emails) => createCommentedFile(auths, emails, 'presentation', 'slides'),
   rich: createRichDoc,
+  markdown: createMarkdownFile,
 };
 
 async function main() {

@@ -110,7 +110,8 @@ GET. One `documents.get` (see `fetchDocData`) returning
   keyed by comment ID (see "Comment anchors" in `docs/comment-tracking.md`). It is
   absent when comments can't be read.
 
-Slides return text only (via Drive export).
+Markdown files get the same `documents.get`, with no suggestions. Slides return
+text only (via Drive export).
 
 Google API: Docs (Drive for Slides).
 
@@ -156,7 +157,7 @@ No Google API (Prisma only).
 
 | Method | Purpose | Google API? |
 |--------|---------|-------------|
-| GET | Fetch threads from Drive (or one suggestion thread from Docs) | Yes (Drive or Docs) |
+| GET | Fetch threads from Drive (or one suggestion thread from Docs; Markdown files' comments from Docs) | Yes (Drive or Docs) |
 | POST | Refresh single thread with DB sync (`?commentId=X`) | Yes (Drive or Docs) |
 
 GET modes:
@@ -223,7 +224,9 @@ when the Docs API won't return suggestion threads, for the same reason as above.
 ### `/api/docs/[docId]/threads/reply` — Reply to thread
 
 POST `{ commentId, content?, resolve?, suggestionAction? }`. Posts a reply,
-optionally resolving or reopening the thread. Pins `viewedByMeTime` before and
+optionally resolving or reopening the thread. Returns 400 for a Markdown file,
+whose comments no API can change (see "Markdown files" in
+`docs/comment-tracking.md`); the edit route does the same. Pins `viewedByMeTime` before and
 after to prevent Drive from auto-marking the doc as viewed.
 
 **Suggestions** go through the Docs API's `batchUpdate` instead: `content`

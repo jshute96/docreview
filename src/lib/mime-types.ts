@@ -27,3 +27,18 @@ export const MIME_TYPE_LABELS = {
 export function mimeTypeLabel(mimeType: string): string {
   return (MIME_TYPE_LABELS as Record<string, string>)[mimeType] ?? mimeType;
 }
+
+/**
+ * Whether a file's comments come from the Docs API's `comments[]` instead of
+ * Drive's comments API. True for Markdown files: Drive's comments API doesn't
+ * see the comments made on them in the Docs editor (see docs-api-comments.ts).
+ * No API can change those comments, so docreview shows them read-only.
+ */
+export function commentsFromDocsApi(mimeType: string | null | undefined): boolean {
+  return mimeType === GoogleMimeType.Markdown;
+}
+
+/** Why a thread on such a file can't be changed from docreview. Shown in the
+ *  thread panel and returned by the write routes. */
+export const DOCS_API_COMMENTS_READ_ONLY =
+  "Google doesn't allow apps to change comments on Markdown files. Reply to them, resolve them or edit them in Google Docs.";

@@ -35,6 +35,7 @@ import { countsAfterReplyRemoved } from "@/lib/read-state";
 import { logError, logInfo, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
 import { CommentType, type Doc } from "@prisma/client";
+import { commentsFromDocsApi, DOCS_API_COMMENTS_READ_ONLY } from "@/lib/mime-types";
 
 interface EditBody {
   commentId?: string;
@@ -53,6 +54,9 @@ async function resolveTarget(req: NextRequest, docId: string) {
   const doc = await prisma.doc.findUnique({ where: { docId } });
   if (!doc || doc.userId !== userId) {
     return { error: NextResponse.json({ error: "Not found" }, { status: 404 }) };
+  }
+  if (commentsFromDocsApi(doc.mimeType)) {
+    return { error: NextResponse.json({ error: DOCS_API_COMMENTS_READ_ONLY }, { status: 400 }) };
   }
 
   let body: EditBody;

@@ -9,7 +9,7 @@ import { AccessState, CommentStatus, CommentType, DocRole, DocStatus, type Comme
 import type { DocWithComments, DocWithLabels } from "@/types";
 import type { CommentAnchorInfo, CommentThread, ThreadMap, SuggestionContent } from "@/lib/google-drive";
 import { applyCommentAnchor, withAnchorFields } from "@/lib/comment-anchors";
-import { GoogleMimeType } from "@/lib/mime-types";
+import { GoogleMimeType, commentsFromDocsApi, DOCS_API_COMMENTS_READ_ONLY } from "@/lib/mime-types";
 import { DocTypeIcon } from "@/components/doc-type-icon";
 import { LabelBadge } from "@/components/label-badge";
 import { EditDocDialog } from "@/components/edit-doc-dialog";
@@ -1389,6 +1389,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
                   userName={userName}
                   emptyMessage={threadsForbidden ? THREAD_LOAD_MESSAGES.forbidden : threadsLoadError ?? undefined}
                   canEdit={canEdit}
+                  readOnlyReason={commentsFromDocsApi(doc.mimeType) ? DOCS_API_COMMENTS_READ_ONLY : undefined}
                 />
               ))}
           </table>

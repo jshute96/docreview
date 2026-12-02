@@ -76,6 +76,8 @@ Click a comment row to expand it and see the full thread. The expanded view show
 - Status controls to move the thread between Inbox, Archived, and Muted.
 - A link to **open the comment in Google Docs** (or Sheets/Slides), which navigates directly to the commented text.
 
+Comments on Markdown files have no reply box, Resolve button or Edit menu: Google doesn't allow apps to change them. Reply to them, resolve them and edit them in Google Docs.
+
 All threads are pre-fetched when the page loads, so expanding a comment is instant.
 
 If a thread can't be shown, the expanded view says why instead of the messages: "Couldn't load comments: Google authorization has expired." (sign out and back in, then Refresh), "Couldn't load comments from Google Drive." (a temporary failure -- try Refresh), "This comment no longer exists in Google Drive." (it was deleted), or "Comments not visible on this document." (the owner has restricted comment access).

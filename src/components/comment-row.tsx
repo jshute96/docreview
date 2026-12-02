@@ -50,6 +50,9 @@ interface CommentRowProps {
   /** Whether the user can edit the doc, from Drive's `canEdit` capability;
    *  undefined when not known yet. Gates Accept/Reject on suggestions. */
   canEdit?: boolean;
+  /** Set when no thread on this doc can be changed from docreview (Markdown
+   *  files): the panel has no reply box or write actions and shows this text. */
+  readOnlyReason?: string;
 }
 
 function splitContent(raw: string): { author: string | null; text: string } {
@@ -58,13 +61,15 @@ function splitContent(raw: string): { author: string | null; text: string } {
   return { author: raw.slice(0, sep), text: raw.slice(sep + 2) };
 }
 
-export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionContentUpdate, userName, emptyMessage, canEdit }: CommentRowProps) {
+export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionContentUpdate, userName, emptyMessage, canEdit, readOnlyReason }: CommentRowProps) {
   const isSuggestion = comment.type === CommentType.SUGGESTION;
   // A suggestion the Docs API has linked (it has its suggest.xxx ID): replies,
   // edits, accept and reject go through Docreview's routes like a comment's. A
   // row only a Gmail notification has seen so far can still be loaded and
   // refreshed (by disco ID — the refresh links it), but not written to yet.
   const isDocsSuggestion = isSuggestion && !!comment.googleSuggestionId;
+  // Whether the user can reply to, resolve or edit this thread from docreview.
+  const writable = !readOnlyReason && (!isSuggestion || isDocsSuggestion);
   const currentModifiedMs = comment.driveModifiedAt
     ? new Date(comment.driveModifiedAt).getTime()
     : 0;
@@ -993,9 +998,9 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   onOpenClick={handleOpenClick}
                   onRefresh={refreshThread}
                   refreshing={refreshingThread}
-                  onReply={!isSuggestion || isDocsSuggestion ? handleReply : undefined}
-                  onResolve={isSuggestion ? undefined : handleResolve}
-                  onReopen={isSuggestion ? undefined : handleReopen}
+                  onReply={writable ? handleReply : undefined}
+                  onResolve={writable && !isSuggestion ? handleResolve : undefined}
+                  onReopen={writable && !isSuggestion ? handleReopen : undefined}
                   onAccept={isDocsSuggestion ? handleAccept : undefined}
                   onReject={isDocsSuggestion ? handleReject : undefined}
                   // Accepting needs edit access. Rejecting needs edit access or
@@ -1003,9 +1008,9 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   // and the server's 403 message covers the rest.
                   acceptDisabledReason={canEdit === false ? "Accepting a suggestion needs edit access to the document" : undefined}
                   rejectDisabledReason={canEdit === false && !comment.isThreadAuthor ? "Only editors and the suggestion's author can reject it" : undefined}
-                  onReplyAndArchive={!isSuggestion || isDocsSuggestion ? handleReplyAndArchive : undefined}
-                  onEditEntry={!isSuggestion || isDocsSuggestion ? (t, r, c) => entryWrite(() => handleEditEntry(t, r, c)) : undefined}
-                  onDeleteEntry={!isSuggestion || isDocsSuggestion ? (t, r) => entryWrite(() => handleDeleteEntry(t, r)) : undefined}
+                  onReplyAndArchive={writable ? handleReplyAndArchive : undefined}
+                  onEditEntry={writable ? (t, r, c) => entryWrite(() => handleEditEntry(t, r, c)) : undefined}
+                  onDeleteEntry={writable ? (t, r) => entryWrite(() => handleDeleteEntry(t, r)) : undefined}
                   onArchive={() => updateStatus(isArchived ? CommentStatus.INBOX : CommentStatus.ARCHIVED)}
                   isArchived={isArchived}
                   onToggleRead={toggleRead}
@@ -1021,7 +1026,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   expandId={expandId}
                   onMute={() => updateStatus(isMuted ? CommentStatus.INBOX : CommentStatus.MUTED)}
                   isMuted={isMuted}
-                  onDirtyChange={!isSuggestion || isDocsSuggestion ? handleDirtyChange : undefined}
+                  onDirtyChange={writable ? handleDirtyChange : undefined}
                   searchFilter={searchFilter}
                   documentText={isSuggestion ? undefined : documentText}
                   isSelected={isSelected}
@@ -1042,6 +1047,8 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                       // why; otherwise the thread just hasn't been fetched yet.
                       threadLoadError ?? "Suggestion thread not loaded yet. Click Refresh to load it."
                     }</p>
+                  ) : readOnlyReason ? (
+                    <p className="mt-0 mb-3 text-xs text-zinc-400 italic">{readOnlyReason}</p>
                   ) : undefined}
                 />
             </div>

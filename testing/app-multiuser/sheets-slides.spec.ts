@@ -19,14 +19,15 @@ import {
   threadRow, expandThread, dbThread, uniqueWord, syncDocRecord,
 } from './fixtures';
 
-type Kind = 'doc' | 'sheet' | 'slides';
+type Kind = 'doc' | 'sheet' | 'slides' | 'markdown';
 const KINDS: { name: Kind; fixture: FixtureName; mimeType: string; icon: string; filter: string }[] = [
   { name: 'doc', fixture: 'threads', mimeType: 'application/vnd.google-apps.document', icon: 'Google Doc', filter: 'Docs' },
   { name: 'sheet', fixture: 'sheet', mimeType: 'application/vnd.google-apps.spreadsheet', icon: 'Google Sheet', filter: 'Sheets' },
   { name: 'slides', fixture: 'slides', mimeType: 'application/vnd.google-apps.presentation', icon: 'Google Slide', filter: 'Slides' },
+  { name: 'markdown', fixture: 'markdown', mimeType: 'text/markdown', icon: 'Markdown', filter: 'Markdown' },
 ];
 
-for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
+for (const kind of KINDS.filter((k) => k.name === 'sheet' || k.name === 'slides')) {
   test.describe(`Comments on the ${kind.name} fixture`, () => {
     // A run that was killed during a write test, here or in the extension
     // suite, left its comment behind: delete it first, or the thread counts
@@ -121,7 +122,7 @@ for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
   });
 }
 
-test.describe('Doc list with a Doc, a Sheet and a Slides file', () => {
+test.describe('Doc list with a Doc, a Sheet, a Slides file and a Markdown file', () => {
   test('rows show the file type, and each type filter includes and excludes its type', async ({ reviewer }) => {
     const page = reviewer.page;
     const docIds = {} as Record<Kind, string>;

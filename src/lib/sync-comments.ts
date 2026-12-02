@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { fetchCommentData, fetchDocData, fetchThreadDetail, getDriveClient, isDriveErrorCode, isInvalidGrantError } from "@/lib/google-drive";
 import { logError, logWarning, logInfo } from "@/lib/log";
 import { ExtCommentType } from "@/lib/extension-wire";
-import { GoogleMimeType } from "@/lib/mime-types";
+import { GoogleMimeType, commentsFromDocsApi } from "@/lib/mime-types";
 import { initialReadSlotCount, nextReadSlotCount, renderReadCount, totalSlotCount } from "@/lib/read-state";
 import { computeSuggestionStatusUpdate, strongerUserStatus, suggestionShouldUnarchive } from "@/lib/suggestion-status";
 import { CommentStatus, CommentType, DocRole, DocStatus, type Doc, type Comment, type Prisma } from "@prisma/client";
@@ -159,12 +159,13 @@ export async function syncSingleComment(
   const INITIAL_RETRY_DELAY = 100; // first retry after 100ms, then 1.5x each time
   const MAX_RETRY_TIME = 2000;     // give up after ~2s total retry time
 
+  const fromDocsApi = commentsFromDocsApi(doc.mimeType);
   let result: ThreadDetailResult | null;
   let driveDeleted = false;
   let drivePermissionDenied = false;
   try {
     const freshAfter = Date.now() - FRESH_CUTOFF;
-    result = await fetchThreadDetail(driveAuth, doc.googleDocId, googleCommentId, options?.userEmail);
+    result = await fetchThreadDetail(driveAuth, doc.googleDocId, googleCommentId, options?.userEmail, { fromDocsApi });
     if (options?.expectRecentComment) {
       let delay = INITIAL_RETRY_DELAY;
       let elapsed = 0;
@@ -174,7 +175,7 @@ export async function syncSingleComment(
         await new Promise(r => setTimeout(r, delay));
         elapsed += delay;
         delay *= 1.5;
-        result = await fetchThreadDetail(driveAuth, doc.googleDocId, googleCommentId, options?.userEmail);
+        result = await fetchThreadDetail(driveAuth, doc.googleDocId, googleCommentId, options?.userEmail, { fromDocsApi });
       }
     }
   } catch (err) {
@@ -458,7 +459,7 @@ async function fetchDriveComments(
   userEmail?: string,
 ): Promise<DriveComment[] | SyncResult> {
   try {
-    const result = await fetchCommentData(driveAuth, doc.googleDocId, { sync: true, userEmail });
+    const result = await fetchCommentData(driveAuth, doc.googleDocId, { sync: true, userEmail, fromDocsApi: commentsFromDocsApi(doc.mimeType) });
     return result.comments!;
   } catch (err) {
     if (isDriveErrorCode(err, 404)) {

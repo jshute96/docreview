@@ -7,7 +7,7 @@ import type { ThreadMap } from "@/lib/google-drive";
 import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { logError, logWarning } from "@/lib/log";
 import { runWithRequestId } from "@/lib/request-context";
-import { GoogleMimeType } from "@/lib/mime-types";
+import { GoogleMimeType, commentsFromDocsApi } from "@/lib/mime-types";
 import { CommentType } from "@prisma/client";
 
 export async function GET(
@@ -33,6 +33,11 @@ export async function GET(
   try {
     const driveAuth = await getDriveClient(userId);
 
+    if (commentId && checkOnly && commentsFromDocsApi(doc.mimeType)) {
+      // The Docs API reads a comment only as part of the whole list.
+      const data = await fetchThreadDetail(driveAuth, doc.googleDocId, commentId, undefined, { fromDocsApi: true });
+      return NextResponse.json({ modifiedTime: data?.thread.modifiedTime ?? null });
+    }
     if (commentId && checkOnly) {
       const drive = createDriveService(driveAuth);
       try {
@@ -87,7 +92,7 @@ export async function GET(
     if (commentId) {
       let data;
       try {
-        data = await fetchThreadDetail(driveAuth, doc.googleDocId, commentId, session.user.email ?? undefined);
+        data = await fetchThreadDetail(driveAuth, doc.googleDocId, commentId, session.user.email ?? undefined, { fromDocsApi: commentsFromDocsApi(doc.mimeType) });
       } catch (err) {
         if (isDriveErrorCode(err, 404)) {
           // Comment was deleted — return empty threads so the UI updates cleanly
@@ -106,7 +111,7 @@ export async function GET(
     // Full thread list: fetch all threads + viewedByMeTime in parallel
     const drive = createDriveService(driveAuth);
     const [threadResult, fileRes] = await Promise.all([
-      fetchCommentData(driveAuth, doc.googleDocId, { threads: true }),
+      fetchCommentData(driveAuth, doc.googleDocId, { threads: true, fromDocsApi: commentsFromDocsApi(doc.mimeType) }),
       drive.files.get({
         fileId: doc.googleDocId,
         fields: `viewedByMeTime, ${COMMENT_VISIBILITY_FIELDS}`,

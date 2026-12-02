@@ -65,8 +65,7 @@ only for behavior that a test can't practically cover yet, with the reason.
 ### Filtering
 - [x] Tri-state filter toggles: off → include → exclude for inbox/archived, author/reviewer, starred, has comments
 - [x] Slow-click-to-reset: pause >1000ms resets filter instead of cycling to next state
-- [x] Document type filters (Docs / Sheets / Slides)
-- [ ] Markdown document type filter
+- [x] Document type filters (Docs / Sheets / Slides / Markdown)
 - [x] Label filters (one per label, AND logic when multiple active)
 - [x] Title (and notes) search with regex and substring support
 - [x] Search highlights matching text in doc titles and notes
@@ -138,7 +137,7 @@ only for behavior that a test can't practically cover yet, with the reason.
 
 ### Thread Panel
 
-**Files:** `app-live/comments.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/thread-actions.spec.ts`, `app-multiuser/thread-panel-more.spec.ts`
+**Files:** `app-live/comments.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/thread-actions.spec.ts`, `app-multiuser/thread-panel-more.spec.ts`, `app-multiuser/markdown.spec.ts`, `extension-google/markdown.spec.ts`
 
 - [x] Shows original comment text
 - [x] Reply textarea and Reply button
@@ -147,6 +146,8 @@ only for behavior that a test can't practically cover yet, with the reason.
 - [x] Reopen with text reopens comment (Reopened badge, text shown, open count increases)
 - [x] Resolve with text resolves comment (Resolved badge + text shown, open count decreases)
 - [x] Expanded resolved thread shows a "Resolved" bar across the top
+- [x] Markdown file: comments made in the Docs editor are synced, each in its state, for the owner and a commenter; Open goes to the comment in the Docs editor; `/content` gives the file text and comment anchors
+- [x] Markdown file: the thread panel has no reply box or write actions and says why; the reply route refuses
 - [ ] Text in an expanded resolved thread is at normal color (not faded)
 - [ ] Resolved thread with no resolving reply (e.g. a suggestion whose thread hasn't loaded) shows an inferred "(Resolved)" marker on its last message
 - [x] Shows quoted document text
@@ -294,7 +295,6 @@ suggestion threads can be covered there.
 
 - [x] Paste a Google Sheets or Slides URL: it is validated and the title shown; other text is refused
 - [ ] Paste a Markdown file URL: it is validated and the title shown
-- [ ] Markdown file: Open link goes to the Docs editor URL; Drive comments sync; no suggestions or document-text fetch
 - [x] `?doc=` URL parameter auto-validates on load (title resolves, Add buttons enable), and `?notes=` fills the notes
 - [ ] `?doc=` validation survives a React Strict Mode remount
 - [ ] Navigating from one `?doc=` URL to another without a reload re-validates the new doc
@@ -757,7 +757,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Comment Activity Auto-Sync
 
-**Files:** `extension-google/scratch-doc.spec.ts`, `extension-google/two-users.spec.ts`, `extension-google/sidebar-activity.spec.ts`
+**Files:** `extension-google/scratch-doc.spec.ts`, `extension-google/two-users.spec.ts`, `extension-google/sidebar-activity.spec.ts`, `extension-google/markdown.spec.ts`
 
 - [x] Resolving a comment in the Docs sidebar updates the open comments page and the database without a manual refresh
 - [x] A commenter resolving the owner's comment in the Docs sidebar updates the commenter's comments page without a refresh, and the owner's on its next refresh
@@ -778,6 +778,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Updates all open Docreview tabs via cross-tab broadcast
 - [ ] Server uses hints for optimized sync (single-comment fetch when possible)
 - [x] A reply in the Docs sidebar is picked up when the extension names the comment and docreview syncs that comment alone
+- [x] On a Markdown file, a reply and a resolve in the Docs sidebar reach docreview without a refresh
 
 ### Comment Navigation (Docreview → Google Docs)
 

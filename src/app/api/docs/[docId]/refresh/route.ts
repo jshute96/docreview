@@ -6,7 +6,7 @@ import type { ThreadMap, SuggestionContent, DriveDoc, DocDataResult, CommentAnch
 import { upsertDocsAndSyncComments } from "@/lib/refresh";
 import { docWithCommentsInclude, stripServerOnly } from "@/lib/doc-queries";
 import { logError, logWarning } from "@/lib/log";
-import { GoogleMimeType } from "@/lib/mime-types";
+import { GoogleMimeType, commentsFromDocsApi } from "@/lib/mime-types";
 import { runWithRequestId } from "@/lib/request-context";
 import { AccessState, DocRole } from "@prisma/client";
 
@@ -105,7 +105,7 @@ export async function POST(
       // once, then the results feed both the DB sync and the client response.
       const mimeType = driveDoc.mimeType ?? doc.mimeType;
       const [commentResult, docDataResult] = await Promise.all([
-        fetchCommentData(driveAuth, doc.googleDocId, { sync: true, threads: true, userEmail }).catch((err) => {
+        fetchCommentData(driveAuth, doc.googleDocId, { sync: true, threads: true, userEmail, fromDocsApi: commentsFromDocsApi(mimeType) }).catch((err) => {
           // A 403 propagates here rather than being swallowed (that only happens
           // on the threads-only path), so record it for the response.
           if (isDriveErrorCode(err, 403)) {
@@ -122,7 +122,9 @@ export async function POST(
           }
           return null;
         }),
-        (mimeType === GoogleMimeType.Doc
+        // Markdown files have no suggestions, but the same read gives their
+        // text and comment anchors.
+        (mimeType === GoogleMimeType.Doc || mimeType === GoogleMimeType.Markdown
           ? fetchDocData(driveAuth, doc.googleDocId, userEmail).catch((err) => {
               // An expired token was already logged by fetchDocData (the raw
               // gaxios error would include the refresh token).
