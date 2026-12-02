@@ -232,6 +232,7 @@ testing/
     comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions
     comments-misc.spec.ts          — count chips, row tint, Untrack and re-add, a withdrawn suggestion
     rich-doc.spec.ts               — threads inside a table and in a child tab
+    comment-anchors.spec.ts        — Deleted badge, filter and warning from the Docs API, without the extension
     cross-tab.spec.ts              — changes in one tab reaching another tab
     comments-view.ts               — show-mode and filter helpers for the comments page specs
     read-point.spec.ts             — unread counts, per-message read point, folded read messages

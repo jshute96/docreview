@@ -9,7 +9,11 @@ import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import { test, expect, trackFresh, openComments, threadRow, expandThread, dbThread, type TestUser } from './fixtures';
 
-interface DocContent { documentText?: string; suggestionThreads?: Record<string, { tabName?: string }> }
+interface DocContent {
+  documentText?: string;
+  suggestionThreads?: Record<string, { tabName?: string }>;
+  commentAnchors?: Record<string, { originalContentDeleted: boolean; tabName?: string }>;
+}
 
 async function readContent(user: TestUser, docId: string): Promise<DocContent> {
   const res = await user.api.get(`${TEST_BASE_URL}/api/docs/${docId}/content`);
@@ -50,17 +54,9 @@ test.describe('Fixture doc with a table and a child tab', () => {
     await expect(row.locator('p.text-amber-600')).toHaveCount(0);
   });
 
-  // Known failure, found while writing these tests. Docreview's Docs API request
-  // names the fields it wants, and the list has no `childTabs` (see `tabsFields`
-  // and `tabsFieldsNoSuggestions` in src/lib/google-drive.ts). The unit test for
-  // this case passes because its mock ignores the field list. The code that
-  // walks child tabs therefore never gets one, and for a doc with one top-level
-  // tab and a child tab:
-  // - the doc text has no text from the child tab,
-  // - a comment in the child tab shows "This text no longer exists in the document",
-  // - no suggestion is labeled with its tab, because the doc counts as having one tab.
-  // Remove `fixme` when child tabs are read.
-  test.fixme('the child tab\'s text is part of the doc text, and suggestions are labeled with their tab', async ({ reviewer }) => {
+  // Docreview's Docs API request names the fields it wants, so it has to list
+  // `childTabs` for anything in a child tab to come back.
+  test('the child tab\'s text is part of the doc text, and threads are labeled with their tab', async ({ reviewer }) => {
     const fixture = getFixtureDoc('rich');
     const page = reviewer.page;
     const docId = await trackFresh(reviewer, fixture.docId);
@@ -70,6 +66,10 @@ test.describe('Fixture doc with a table and a child tab', () => {
     expect.soft(content.documentText).toContain('the owner made a note down here');
     for (const [name, thread] of Object.entries(fixture.threads).filter(([, t]) => t.kind === 'suggestion')) {
       expect.soft(content.suggestionThreads?.[thread.suggestionId!]?.tabName, `${name}: tab name`).toBe(thread.tab);
+    }
+    // Each comment's anchor is found in its tab, the child tab included.
+    for (const [name, thread] of Object.entries(fixture.threads).filter(([, t]) => t.kind === 'comment')) {
+      expect.soft(content.commentAnchors?.[thread.discoId], `${name}: anchor`).toEqual({ originalContentDeleted: false, tabName: thread.tab });
     }
     const row = threadRow(page, fixture.threads.commentChildTab.text);
     await expandThread(row);

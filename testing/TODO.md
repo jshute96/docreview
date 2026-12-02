@@ -200,7 +200,7 @@ suggestion threads can be covered there.
 - [*] A Gmail-only suggestion row whose thread was accepted/replied to before the doc's last refresh is linked quietly: its status stays and the doc isn't unarchived
 - [*] A hash-paired suggestion row (both IDs) that older versions had already marked resolved isn't resurfaced by its accept/reject post on the first thread sync
 - [*] A Gmail notification for a suggestion that was withdrawn before the refresh doesn't add an Inbox row or unarchive the doc
-- [ ] Suggestions in a child tab show the tab name when the doc has only one top-level tab (test written, marked `fixme`: child tabs are not read, so the doc text lacks their text, their comments show a false warning and no suggestion gets a tab name)
+- [x] Suggestions in a child tab show the tab name when the doc has only one top-level tab, and the child tab's text is part of the doc text
 - [x] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
 - [x] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
 - [x] A suggestion withdrawn by its author is resolved on the next refresh
@@ -210,13 +210,13 @@ suggestion threads can be covered there.
 
 ### Suggestions Display
 
-**Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/thread-panel-more.spec.ts`, `extension-google/scratch-doc.spec.ts`
+**Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/thread-panel-more.spec.ts`, `app-multiuser/comment-anchors.spec.ts`, `app-multiuser/tabs.spec.ts`, `app-multiuser/rich-doc.spec.ts`, `extension-google/scratch-doc.spec.ts`
 
 - [x] Suggestions appear in same table as comments
 - [ ] Orphaned suggestions (original content deleted) show "Original content deleted" warning (using state from the extension)
 - [x] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
-- [ ] Orphaned comments on Docs show the "Deleted" badge and warning without the extension (Docs API `commentAnchors`, from `/content` and `/refresh`)
-- [ ] Comments in a multi-tab doc show their tab name without the extension
+- [x] Orphaned comments on Docs show the "Deleted" badge, filter and warning without the extension (Docs API `commentAnchors`, from `/content` and `/refresh`)
+- [x] Comments in a multi-tab doc carry their tab name without the extension, child tabs included
 - [x] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
 - [x] Filter badges and show-mode buttons show count chips after their labels (badge count = current show mode only)
 - [ ] A badge's count ignores the other filters that are on

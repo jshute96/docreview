@@ -23,7 +23,7 @@ test.describe('Fixture doc with two tabs', () => {
   // the thread counts below are wrong.
   test.beforeEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, 'tabs', WRITTEN); });
 
-  test('threads in both tabs are synced, and suggestions carry their tab name', async ({ reviewer }) => {
+  test('threads in both tabs are synced, and carry their tab name', async ({ reviewer }) => {
     const fixture = getFixtureDoc('tabs');
     const threads = Object.entries(fixture.threads);
     const docId = await trackFresh(reviewer, fixture.docId);
@@ -44,11 +44,19 @@ test.describe('Fixture doc with two tabs', () => {
     // The server labels each suggestion thread with the tab it is in.
     const res = await reviewer.api.get(`${TEST_BASE_URL}/api/docs/${docId}/content`);
     expect(res.ok()).toBe(true);
-    const { suggestionThreads } = await res.json() as { suggestionThreads?: Record<string, { tabName?: string }> };
+    const { suggestionThreads, commentAnchors } = await res.json() as {
+      suggestionThreads?: Record<string, { tabName?: string }>;
+      commentAnchors?: Record<string, { originalContentDeleted: boolean; tabName?: string }>;
+    };
     expect(suggestionThreads, 'the response has suggestion threads').toBeTruthy();
     for (const [name, thread] of threads.filter(([, t]) => t.kind === 'suggestion')) {
       expect(thread.tab, `${name}: the fixture records its tab`).toBeTruthy();
       expect.soft(suggestionThreads![thread.suggestionId!]?.tabName, `${name}: tab name`).toBe(thread.tab);
+    }
+    // And each comment with the tab its anchor is in, without the extension.
+    expect(commentAnchors, 'the response has comment anchors').toBeTruthy();
+    for (const [name, thread] of threads.filter(([, t]) => t.kind === 'comment')) {
+      expect.soft(commentAnchors![thread.discoId], `${name}: anchor`).toEqual({ originalContentDeleted: false, tabName: thread.tab });
     }
   });
 
