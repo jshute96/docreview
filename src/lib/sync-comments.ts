@@ -674,7 +674,7 @@ async function updateExistingComment(
 ): Promise<{ comment: Comment; updated: boolean; unarchive: boolean }> {
   // Slot space, not the live count: a delete and a reply landing in the same
   // sync window leave the live count unchanged, which would hide the reply
-  // completely. Slot counts only ever grow, so this can't false-negative.
+  // completely. Drive slot counts only ever grow, so this can't false-negative.
   const hasNewReplies = c.replySlotCount > existing.replySlotCount;
   // ...but only the *live* new slots are content the user can be shown. A reply
   // posted and deleted between two syncs arrives as a brand-new tombstone slot,
@@ -689,7 +689,15 @@ async function updateExistingComment(
   // `replySlotCount` from the notification's reply list (see comment-merge.ts),
   // which can overshoot what Drive later reports. A real deletion never lowers
   // the slot count.
+  //
+  // Comments from the Docs API (Markdown files) have no tombstones: a deleted
+  // reply is left out, so the slot count drops, and the thread's modifiedTime
+  // (its newest post) can move back. A smaller slot count is the deletion
+  // signal there. Drive comments keep the rule above, since on Drive a smaller
+  // slot count means a stored count that was too high.
+  const slotsDropped = commentsFromDocsApi(doc.mimeType) && c.replySlotCount < existing.replySlotCount;
   const deletedThisSync =
+    slotsDropped ||
     newSlots.some((deleted) => deleted) ||
     (c.replySlotCount >= existing.replySlotCount && c.replyCount < existing.replyCount);
   const resolveFlipped = existing.resolved !== c.resolved;

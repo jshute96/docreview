@@ -83,12 +83,13 @@ describe("docsCommentToRaw", () => {
     expect(raw.modifiedTime).toBe("2026-10-09T03:19:00.000Z");
   });
 
-  it("leaves out deleted replies and threads with no head post", () => {
+  it("leaves out deleted replies, and threads with no head post or a deleted one", () => {
     const raw = docsCommentToRaw({
       ...resolvedThread,
       replies: [{ ...resolvedThread.replies[0], deleted: true }],
     })!;
     expect(raw.replies).toEqual([]);
     expect(docsCommentToRaw({ commentId: "c2" })).toBeNull();
+    expect(docsCommentToRaw({ ...resolvedThread, headPost: { ...resolvedThread.headPost, deleted: true } })).toBeNull();
   });
 });

@@ -23,12 +23,14 @@ import type { OAuth2Client } from "google-auth-library";
 import type { RawDriveComment } from "@/lib/google-drive";
 import { postMentionsEmail } from "@/lib/mentions";
 import { logInfo } from "@/lib/log";
+import { withProgressLogging } from "@/lib/promise-utils";
 
 const POST_FIELDS = "postId,author(displayName,me),content,contentHtml,createTime,updateTime,deleted,assigneeEmail,commentAction";
 
-/** `fields` mask for `documents.get` selecting the comment threads. */
-const COMMENT_THREAD_FIELDS =
-  `comments(commentId,status,plainTextQuote,headPost(${POST_FIELDS}),replies(${POST_FIELDS}))`;
+/** `fields` mask for `documents.get` selecting the comment threads, with each
+ *  thread's `anchorId` for the anchor state (`commentAnchorInfo`). */
+export const COMMENT_THREAD_FIELDS =
+  `comments(commentId,anchorId,status,plainTextQuote,headPost(${POST_FIELDS}),replies(${POST_FIELDS}))`;
 
 /** Docs API `commentAction` values, as Drive's reply `action`. */
 const ACTION_OF: Record<string, string | undefined> = {
@@ -44,7 +46,8 @@ function mentions(p: docs_v1.Schema$Post, emailLower: string | undefined): strin
 
 /**
  * Convert one Docs API comment thread to the raw Drive comment shape. Returns
- * null for a thread with no ID or head post.
+ * null for a thread with no ID or head post, or whose head post is deleted
+ * (deleting the head post deletes the thread, as on Drive).
  *
  * - `resolved` comes from the thread's `status`.
  * - `modifiedTime` is the latest create or update time of any post, the way
@@ -54,7 +57,7 @@ function mentions(p: docs_v1.Schema$Post, emailLower: string | undefined): strin
  */
 export function docsCommentToRaw(t: docs_v1.Schema$CommentThread, emailLower?: string): RawDriveComment | null {
   const head = t.headPost;
-  if (!t.commentId || !head) return null;
+  if (!t.commentId || !head || head.deleted === true) return null;
   const replies = (t.replies ?? []).filter((r) => r.deleted !== true);
   const times = [head, ...replies]
     .flatMap((p) => [p.createTime, p.updateTime])
@@ -89,28 +92,41 @@ export function docsCommentToRaw(t: docs_v1.Schema$CommentThread, emailLower?: s
 /**
  * Read every comment thread of a doc from the Docs API, open and resolved, as
  * raw Drive comments. Errors are thrown as they come (403, 404 and the rest),
- * for the caller to handle like a failed `comments.list`.
+ * for the caller to handle like a failed `comments.list`. `label` says in the
+ * log what the read is for.
  */
 export async function listDocsApiComments(
   auth: OAuth2Client,
   googleDocId: string,
-  emailLower?: string,
+  emailLower: string | undefined,
+  label: string,
 ): Promise<RawDriveComment[]> {
   const docs = createDocs({ version: "v1", auth });
   const t0 = Date.now();
-  const res = await docs.documents.get({
-    documentId: googleDocId,
-    // The comment list needs COMMENTS_VIEW_MODE_INCLUDED, which in turn is
-    // refused unless suggestions are shown inline and tab content is asked
-    // for. The field mask leaves the tab content out of the response.
-    includeTabsContent: true,
-    suggestionsViewMode: "SUGGESTIONS_INLINE",
-    commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
-    fields: COMMENT_THREAD_FIELDS,
-  });
-  const raws = (res.data.comments ?? [])
+  const res = await withProgressLogging(
+    docs.documents.get({
+      documentId: googleDocId,
+      // The comment list needs COMMENTS_VIEW_MODE_INCLUDED, which in turn is
+      // refused unless suggestions are shown inline and tab content is asked
+      // for. The field mask leaves the tab content out of the response.
+      includeTabsContent: true,
+      suggestionsViewMode: "SUGGESTIONS_INLINE",
+      commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
+      fields: COMMENT_THREAD_FIELDS,
+    }),
+    `[Docs] documents.get ${googleDocId} (comments, ${label})`,
+  );
+  const raws = docsCommentsToRaw(res.data.comments, emailLower);
+  logInfo(`[Docs] documents.get ${googleDocId} (comments, ${label}) → ${raws.length} threads (${Date.now() - t0}ms)`);
+  return raws;
+}
+
+/** Convert a Docs API `comments[]` list, leaving out threads that can't be shown. */
+export function docsCommentsToRaw(
+  comments: docs_v1.Schema$CommentThread[] | undefined,
+  emailLower: string | undefined,
+): RawDriveComment[] {
+  return (comments ?? [])
     .map((t) => docsCommentToRaw(t, emailLower))
     .filter((c): c is RawDriveComment => c !== null);
-  logInfo(`[Docs] documents.get ${googleDocId} (comments) → ${raws.length} threads (${Date.now() - t0}ms)`);
-  return raws;
 }

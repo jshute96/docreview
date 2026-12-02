@@ -31,7 +31,6 @@ Current examples:
 - `share_request_markdown` — access request for a Markdown file; links to the Drive preview
 - `markdown_comment_mentions` — comment notification on a Markdown file (a mention and an assignment); links to the Docs editor (`docs.google.com/document/d/`)
 - `markdown_comment_replies` — comment notification on a Markdown file with a new comment and a new reply on an existing thread
-
 - `suggestion_accept_reject` — format suggestion with reply thread
 - `suggestion_add_link` — "add link" suggestion (Other action type) with @mention reply
 - `suggestion_format_change` — comment, suggestion with accept/reject replies, resolved suggestions

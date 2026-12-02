@@ -71,4 +71,35 @@ test.describe('Extension toolbar icon', () => {
     expect(dialog.message()).toContain('not a document supported in Docreview');
     await dialog.accept();
   });
+
+  test('Drive file preview page opens /open for the file, without tracking the tab', async ({ context, extPage }) => {
+    // Drive opens a Markdown file in this preview. A stand-in page answers for
+    // Drive, since this suite has no Google account.
+    const fileId = 'markdownPreviewFile123';
+    const previewUrl = `https://drive.google.com/file/d/${fileId}/view`;
+    await context.route(previewUrl, (route) => route.fulfill({ contentType: 'text/html', body: '<title>notes.md</title>' }));
+    const page = await context.newPage();
+    await page.goto(previewUrl);
+
+    const tabId = await extPage.evaluate(async (url) => {
+      const tabs = await chrome.tabs.query({});
+      return tabs.find((t: chrome.tabs.Tab) => t.url === url)?.id;
+    }, previewUrl);
+    expect(tabId).toBeTruthy();
+
+    // Playwright can't watch the first load of a tab the extension creates, so
+    // read the new tab's address from the extension's own tab event.
+    const created = extPage.evaluate(() => new Promise<string>((resolve) => {
+      chrome.tabs.onCreated.addListener((t) => resolve(t.pendingUrl ?? t.url ?? ''));
+    }));
+    await extPage.evaluate(async (id) => {
+      return await chrome.runtime.sendMessage({ type: '_test:toolbarClick', tabId: id });
+    }, tabId);
+    expect(await created, 'a new tab opens /open for the file').toBe(`${TEST_BASE_URL}/open?doc=${encodeURIComponent(previewUrl)}`);
+
+    // Comment navigation needs the Docs editor, so the preview isn't kept as the file's doc tab.
+    const docTabs = await extPage.evaluate(async () => ((await chrome.storage.session.get('docTabs')).docTabs ?? {}) as Record<string, number>);
+    expect(docTabs[fileId]).toBeUndefined();
+    await page.close();
+  });
 });

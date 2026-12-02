@@ -294,7 +294,7 @@ suggestion threads can be covered there.
 **Files:** `app-multiuser/add-doc.spec.ts`
 
 - [x] Paste a Google Sheets or Slides URL: it is validated and the title shown; other text is refused
-- [ ] Paste a Markdown file URL: it is validated and the title shown
+- [x] Paste a Markdown file's Drive link: it is validated, the title and icon shown, and the added record links to the Docs editor
 - [x] `?doc=` URL parameter auto-validates on load (title resolves, Add buttons enable), and `?notes=` fills the notes
 - [ ] `?doc=` validation survives a React Strict Mode remount
 - [ ] Navigating from one `?doc=` URL to another without a reload re-validates the new doc
@@ -584,8 +584,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 ### Notification Scanning
 - [ ] Discovers docs from comment notification emails (comments-noreply@docs.google.com)
 - [ ] Discovers docs from sharing notifications (drive-shares-dm-noreply@google.com)
-- [ ] Sharing notification for a Markdown file (links to drive.google.com/file/d/) discovers the file and records its share note
-- [ ] Comment notification for a Markdown file discovers the file and merges its comments (Gmail-first rows match Drive comments by disco ID)
+- [ ] Sharing notification for a Markdown file (links to drive.google.com/file/d/) discovers the file and records its share note (needs a real notification email in a Gmail inbox; the parser's handling is covered by unit tests on saved examples in `gmail_notifications/`)
+- [ ] Comment notification for a Markdown file discovers the file and merges its comments (Gmail-first rows match the Docs API's comments by disco ID) (needs a real notification email in a Gmail inbox; the parser's handling is covered by unit tests on saved examples in `gmail_notifications/`)
 - [ ] Extracts document URLs from email body
 
 ### Share Notes
@@ -666,8 +666,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] On non-doc page, shows error alert
 - [ ] On a google doc, go to /open for that doc
 - [ ] On gmail, go to /open for that doc if it's a notification email
-- [ ] On a Drive file preview page (drive.google.com/file/d/..., e.g. Markdown), go to /open for that file; the tab is not tracked as a doc tab
-- [ ] On gmail, a Markdown notification (links only to drive.google.com/file/d/) opens that file; a Docs notification that also links to Drive attachments still opens the Doc without a "multiple documents" alert
+- [x] On a Drive file preview page (drive.google.com/file/d/..., e.g. Markdown), go to /open for that file; the tab is not tracked as a doc tab
+- [ ] On gmail, a Markdown notification (links only to drive.google.com/file/d/) opens that file; a Docs notification that also links to Drive attachments still opens the Doc without a "multiple documents" alert (needs a notification email open in Gmail)
 - [ ] New tabs open in the clicked tab's own window (toolbar, context menu, comment navigation), not in whatever window Chrome last recorded as focused — needs two windows where Chrome's last-focused window is not the one the gesture came from
 
 ### Content Script Injection

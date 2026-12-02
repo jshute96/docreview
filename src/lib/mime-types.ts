@@ -41,4 +41,4 @@ export function commentsFromDocsApi(mimeType: string | null | undefined): boolea
 /** Why a thread on such a file can't be changed from docreview. Shown in the
  *  thread panel and returned by the write routes. */
 export const DOCS_API_COMMENTS_READ_ONLY =
-  "Google doesn't allow apps to change comments on Markdown files. Reply to them, resolve them or edit them in Google Docs.";
+  "Google doesn't allow apps to change comments on Markdown files. Reply, resolve or edit them in Google Docs.";

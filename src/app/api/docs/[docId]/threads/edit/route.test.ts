@@ -104,6 +104,17 @@ describe("PATCH /api/docs/[docId]/threads/edit", () => {
     expect(res.status).toBe(404);
   });
 
+  it("refuses a Markdown file, whose comments no API can change", async () => {
+    mockDoc.findUnique.mockResolvedValue({ ...DOC, mimeType: "text/markdown" });
+    const patch = await PATCH(makeReq("PATCH", { commentId: "disco1", content: "hi" }), makeParams("d1"));
+    expect(patch.status).toBe(400);
+    expect((await patch.json()).error).toMatch(/Markdown files/);
+    const del = await DELETE(makeReq("DELETE", { commentId: "disco1" }), makeParams("d1"));
+    expect(del.status).toBe(400);
+    expect(editComment).not.toHaveBeenCalled();
+    expect(deleteComment).not.toHaveBeenCalled();
+  });
+
   it("rejects editing a suggestion itself — only its replies are editable", async () => {
     mockComment.findFirst.mockResolvedValue({ ...COMMENT_RECORD, type: "SUGGESTION" });
     const res = await PATCH(makeReq("PATCH", { commentId: "sug1", content: "hi" }), makeParams("d1"));

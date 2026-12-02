@@ -85,6 +85,14 @@ describe("POST /api/docs/[docId]/threads/reply", () => {
     expect(replyToComment).toHaveBeenCalled();
   });
 
+  it("refuses a Markdown file, whose comments no API can change", async () => {
+    mockDoc.findUnique.mockResolvedValue({ ...DOC, mimeType: "text/markdown" });
+    const res = await POST(makeReq({ commentId: "disco1", content: "hello" }), params);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/Markdown files/);
+    expect(replyToComment).not.toHaveBeenCalled();
+  });
+
   it("returns 403 with Drive's reason when commenting is not permitted", async () => {
     vi.mocked(replyToComment).mockRejectedValue(driveError(403));
     const res = await POST(makeReq({ commentId: "disco1", content: "hello" }), params);

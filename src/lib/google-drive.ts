@@ -11,7 +11,7 @@ import { formatDate } from "./utils";
 import { GoogleMimeType, SUPPORTED_MIME_TYPES } from "@/lib/mime-types";
 import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
 import { computeMentionedMeUnreplied } from "@/lib/mentions";
-import { listDocsApiComments } from "@/lib/docs-api-comments";
+import { listDocsApiComments, docsCommentsToRaw, COMMENT_THREAD_FIELDS } from "@/lib/docs-api-comments";
 
 export { SUPPORTED_MIME_TYPES };
 // Lives in mentions.ts so the suggestion-thread parser can share it without
@@ -501,6 +501,27 @@ function buildCommentListFields(options: FetchCommentDataOptions): string {
 }
 
 /**
+ * Parse raw comments (from Drive, or converted from the Docs API) into the
+ * outputs that `options` asks for, as {@link fetchCommentData} returns them.
+ */
+export function commentDataFromRaw(raws: RawDriveComment[], options: FetchCommentDataOptions): CommentDataResult {
+  const emailLower = options.userEmail?.toLowerCase();
+  const comments: DriveComment[] = [];
+  const threads: CommentThread[] = [];
+  for (const raw of raws) {
+    if (options.sync) comments.push(parseDriveComment(raw, emailLower));
+    if (options.threads) {
+      const thread = parseCommentThread(raw);
+      if (thread) threads.push(thread);
+    }
+  }
+  return {
+    ...(options.sync ? { comments } : {}),
+    ...(options.threads ? { threads } : {}),
+  };
+}
+
+/**
  * Fetches comment data from the Drive API with only the fields needed by the
  * requested outputs. Single entry point for all comments.list calls —
  * field string is built dynamically based on which outputs are needed.
@@ -516,25 +537,19 @@ export async function fetchCommentData(
   const emailLower = options.userEmail?.toLowerCase();
   const fields = buildCommentListFields(options);
 
-  const commentsList: DriveComment[] = [];
-  const threadsList: CommentThread[] = [];
+  const raws: RawDriveComment[] = [];
   let pageToken: string | undefined;
 
   // Label for logging — indicates which outputs were requested
   const mode = sync && threads ? "unified" : sync ? "sync" : "threads";
 
-  const addComment = (raw: RawDriveComment) => {
-    if (sync) commentsList.push(parseDriveComment(raw, emailLower));
-    if (threads) {
-      const thread = parseCommentThread(raw);
-      if (thread) threadsList.push(thread);
-    }
-  };
-
   try {
     if (options.fromDocsApi) {
-      for (const raw of await listDocsApiComments(auth, googleDocId, emailLower)) addComment(raw);
-    } else do {
+      // listDocsApiComments logs the read.
+      const raws = await listDocsApiComments(auth, googleDocId, emailLower, mode);
+      return commentDataFromRaw(raws, options);
+    }
+    do {
       const res = await withProgressLogging(
         drive.comments.list({
           fileId: googleDocId,
@@ -556,7 +571,7 @@ export async function fetchCommentData(
         // with it. Skipping it here keeps `includeDeleted` from resurrecting
         // rows that sync would otherwise delete for being absent.
         if (c.deleted === true) continue;
-        addComment(c as RawDriveComment);
+        raws.push(c as RawDriveComment);
       }
 
       pageToken = res.data.nextPageToken ?? undefined;
@@ -573,15 +588,12 @@ export async function fetchCommentData(
     throw err;
   }
 
+  const result = commentDataFromRaw(raws, options);
   const parts: string[] = [];
-  if (sync) parts.push(`${commentsList.length} comments`);
-  if (threads) parts.push(`${threadsList.length} threads`);
-  logInfo(`[${options.fromDocsApi ? "Docs" : "Drive"}] comments ${googleDocId} (${mode}) → ${parts.join(", ")} (${Date.now() - t0}ms)`);
-
-  return {
-    ...(sync ? { comments: commentsList } : {}),
-    ...(threads ? { threads: threadsList } : {}),
-  };
+  if (result.comments) parts.push(`${result.comments.length} comments`);
+  if (result.threads) parts.push(`${result.threads.length} threads`);
+  logInfo(`[Drive] comments.list ${googleDocId} (${mode}) → ${parts.join(", ")} (${Date.now() - t0}ms)`);
+  return result;
 }
 
 /** A suggestion's display content, parsed from Google's `summaryText` (see
@@ -623,6 +635,10 @@ export interface DocDataResult {
    *  Docs API's `comments[]` and each tab's `commentAnchors`. Absent when
    *  comments couldn't be read. Comments with no anchor have no entry. */
   commentAnchors?: Record<string, CommentAnchorInfo>;
+  /** Every comment thread as a raw Drive comment, when the `commentThreads`
+   *  option asked for them (Markdown files, whose comments only the Docs API
+   *  has). Absent when comments couldn't be read. */
+  commentThreads?: RawDriveComment[];
 }
 
 /** Where a comment's anchor is, as the Docs API reports it. */
@@ -650,6 +666,9 @@ export async function fetchDocData(
   googleDocId: string,
   /** Needed to detect @-mentions of the user in suggestion thread replies. */
   userEmail?: string,
+  /** `commentThreads`: also read every comment thread, so a caller that needs
+   *  both (the refresh route, for Markdown files) makes one call. */
+  options?: { commentThreads?: boolean },
 ): Promise<DocDataResult> {
   const docs = createDocs({ version: "v1", auth });
   const t0 = Date.now();
@@ -699,7 +718,7 @@ export async function fetchDocData(
         includeTabsContent: true,
         suggestionsViewMode: "SUGGESTIONS_INLINE",
         commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
-        fields: `${tabsFields},${SUGGESTION_THREAD_FIELDS},comments(commentId,anchorId)`,
+        fields: `${tabsFields},${SUGGESTION_THREAD_FIELDS},${options?.commentThreads ? COMMENT_THREAD_FIELDS : "comments(commentId,anchorId)"}`,
       }),
       `[Docs] documents.get ${googleDocId}`
     );
@@ -844,14 +863,18 @@ export async function fetchDocData(
   const commentAnchors = suggestionsUnavailable
     ? undefined
     : commentAnchorInfo(res.data.comments ?? [], anchorTabs, multiTab);
+  const commentThreads = options?.commentThreads && !suggestionsUnavailable
+    ? docsCommentsToRaw(res.data.comments, userEmail?.toLowerCase())
+    : undefined;
   const orphanCount = commentAnchors ? Object.values(commentAnchors).filter((a) => a.originalContentDeleted).length : 0;
 
-  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars${suggestionThreads ? `, ${suggestionThreads.length} suggestion threads` : ", no suggestion threads"}${commentAnchors ? `, ${Object.keys(commentAnchors).length} comment anchors (${orphanCount} deleted)` : ""}) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
+  logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars${suggestionThreads ? `, ${suggestionThreads.length} suggestion threads` : ", no suggestion threads"}${commentAnchors ? `, ${Object.keys(commentAnchors).length} comment anchors (${orphanCount} deleted)` : ""}${commentThreads ? `, ${commentThreads.length} comment threads` : ""}) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
   return {
     documentText, suggestionContent,
     ...(suggestionsUnavailable ? { suggestionsUnavailable } : {}),
     ...(suggestionThreads ? { suggestionThreads } : {}),
     ...(commentAnchors ? { commentAnchors } : {}),
+    ...(commentThreads ? { commentThreads } : {}),
   };
 }
 
@@ -963,7 +986,7 @@ export async function fetchThreadDetail(
   const emailLower = userEmail?.toLowerCase();
 
   if (options?.fromDocsApi) {
-    const raw = (await listDocsApiComments(auth, googleDocId, emailLower)).find((c) => c.id === commentId);
+    const raw = (await listDocsApiComments(auth, googleDocId, emailLower, `comment=${commentId}`)).find((c) => c.id === commentId);
     const thread = raw ? parseCommentThread(raw) : null;
     return raw && thread ? { comment: parseDriveComment(raw, emailLower), thread } : null;
   }

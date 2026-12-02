@@ -34,9 +34,16 @@ export async function GET(
     const driveAuth = await getDriveClient(userId);
 
     if (commentId && checkOnly && commentsFromDocsApi(doc.mimeType)) {
-      // The Docs API reads a comment only as part of the whole list.
-      const data = await fetchThreadDetail(driveAuth, doc.googleDocId, commentId, undefined, { fromDocsApi: true });
-      return NextResponse.json({ modifiedTime: data?.thread.modifiedTime ?? null });
+      // The Docs API reads a comment only as part of the whole list. Errors
+      // answer like the Drive check below.
+      try {
+        const data = await fetchThreadDetail(driveAuth, doc.googleDocId, commentId, undefined, { fromDocsApi: true });
+        return NextResponse.json({ modifiedTime: data?.thread.modifiedTime ?? null });
+      } catch (err) {
+        if (isDriveErrorCode(err, 404)) return NextResponse.json({ modifiedTime: null });
+        if (isDriveErrorCode(err, 403)) return NextResponse.json({ modifiedTime: null, forbidden: true });
+        throw err;
+      }
     }
     if (commentId && checkOnly) {
       const drive = createDriveService(driveAuth);

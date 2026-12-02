@@ -76,7 +76,7 @@ Click a comment row to expand it and see the full thread. The expanded view show
 - Status controls to move the thread between Inbox, Archived, and Muted.
 - A link to **open the comment in Google Docs** (or Sheets/Slides), which navigates directly to the commented text.
 
-Comments on Markdown files have no reply box, Resolve button or Edit menu: Google doesn't allow apps to change them. Reply to them, resolve them and edit them in Google Docs.
+Comments on Markdown files have no reply box, Resolve button or Edit menu: Google doesn't allow apps to change them. Reply, resolve or edit them in Google Docs.
 
 All threads are pre-fetched when the page loads, so expanding a comment is instant.
 
