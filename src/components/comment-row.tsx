@@ -189,9 +189,10 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
     navigateToComment(googleDocId, comment.googleCommentId ?? "", driveUrl, comment.resolved);
   }
 
-  // Preserve extension-sourced fields (originalContentDeleted, tabName)
-  // from previous thread state when replacing with Drive API data (which doesn't carry them).
-  function preserveExtensionFields(prev: CommentThread[], next: CommentThread[]): CommentThread[] {
+  // Preserve the anchor fields (originalContentDeleted, tabName) from the previous
+  // thread state when replacing it with Drive API data, which doesn't carry them.
+  // They come from the Docs API (laid over initialThread by DocDetail) or the extension.
+  function preserveAnchorFields(prev: CommentThread[], next: CommentThread[]): CommentThread[] {
     if (next.length === 0 || !prev[0]) return next;
     const p = prev[0];
     const restore: Partial<CommentThread> = {};
@@ -204,7 +205,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
   function applyThreadUpdate(data: { threads: ThreadMap; comment: Comment; suggestionContent?: Record<string, SuggestionContent> }) {
     const threadList = Object.values(data.threads);
     if (data.suggestionContent) onSuggestionContentUpdate?.(data.suggestionContent);
-    setThreads(prev => preserveExtensionFields(prev, threadList));
+    setThreads(prev => preserveAnchorFields(prev, threadList));
     if (onThreadUpdate && threadList.length > 0) {
       onThreadUpdate(threadId, threadList[0]);
     }
@@ -230,7 +231,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       } else {
         setThreadLoadError(null);
       }
-      setThreads(prev => preserveExtensionFields(prev, threadList));
+      setThreads(prev => preserveAnchorFields(prev, threadList));
       if (onThreadUpdate && threadList.length > 0) {
         onThreadUpdate(threadId, threadList[0]);
       }

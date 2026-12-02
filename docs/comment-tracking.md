@@ -896,7 +896,8 @@ For full suggestion sync details, see [`suggestions.md`](./suggestions.md).
   - A comment whose anchor is in no tab's `commentAnchors` gets `originalContentDeleted: true`. Deleting all of the commented text removes the anchor, while the comment itself stays listed, open or resolved. Otherwise it gets `false`.
   - In docs with more than one tab, `tabName` is the title of the tab holding the anchor.
   - Comments with no `anchorId` (never anchored to text) get no entry.
-  - The Docs API's comment IDs are the same as Drive's, so `DocDetail` merges the entries into the thread map the same way as the extension's (`mergeCommentAnchors`). A missing `tabName` keeps the extension's, since the API names tabs only in multi-tab docs.
+  - The Docs API's comment IDs are the same as Drive's. `DocDetail` keeps the entries in their own map, replaced on each `/content` or `/refresh`, and lays them over the thread map when it hands a row its thread (`applyCommentAnchor` in `src/lib/comment-anchors.ts`). For comments the API's value wins over the extension's, so the result doesn't depend on which arrived first. A missing `tabName` keeps the extension's, since the API names tabs only in multi-tab docs. The Deleted filter also reads an entry whose thread hasn't loaded yet.
+  - A comment row's own Refresh reads only Drive and the extension, not the Docs API, so the row keeps its last anchor state until the page's next `/content` or Refresh.
   - Anchors come from the same read as suggestion threads, so they're absent when comments can't be read (`suggestionsUnavailable`).
   - Drive's `comments.list` is still the source of comment threads. The Docs API's `comments[]` has the same live threads and replies but leaves out deleted ones, which the slot-based read tracking counts (see TODO.md).
 - **`startModifiedTime`**: RFC 3339 timestamp; filters to comments modified after this time.

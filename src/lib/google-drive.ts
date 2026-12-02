@@ -658,8 +658,9 @@ export async function fetchDocData(
     return parts.join(",");
   }
   // A field mask only returns what it names, so child tabs must be listed
-  // explicitly, nested to a fixed depth like the content fields. Without them,
-  // text and comment anchors in child tabs would be missing.
+  // explicitly. Docs allows three levels of tabs, so two levels of childTabs
+  // cover every tab. Without them, text and comment anchors in child tabs
+  // would be missing.
   function tabFields(perTab: string, depth: number): string {
     return depth > 0 ? `${perTab},childTabs(${tabFields(perTab, depth - 1)})` : perTab;
   }
