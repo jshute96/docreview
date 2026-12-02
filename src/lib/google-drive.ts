@@ -647,6 +647,11 @@ export interface CommentAnchorInfo {
   originalContentDeleted: boolean;
   /** Title of the tab holding the anchor. Set only in docs with more than one tab. */
   tabName?: string;
+  /** The text the anchor covers in the document now (plain text). The quoted
+   *  text of a comment is a snapshot from when it was created; this follows
+   *  later edits. Absent when the anchor is gone or covers no text (an
+   *  image, for example). */
+  currentText?: string;
 }
 
 /**
@@ -681,7 +686,9 @@ export async function fetchDocData(
   // tables are rare but possible — 2 levels covers practical documents).
   const textRunFields = "textRun(content,suggestedInsertionIds,suggestedDeletionIds,suggestedTextStyleChanges)";
   const textRunFieldsNoSuggestions = "textRun(content)";
-  const paraFields = (tr: string) => `paragraph(elements(${tr}))`;
+  // startIndex places each run in its tab's text, so that the current text of a
+  // comment anchor can be cut out of the body (see textInRanges).
+  const paraFields = (tr: string) => `paragraph(elements(startIndex,${tr}))`;
   // Build nested content fields: paragraph + table(tableRows/tableCells/content(...)) + tableOfContents(content(...))
   // Each level of nesting includes paragraph, table, and tableOfContents.
   function contentFields(tr: string, depth: number): string {
@@ -785,6 +792,8 @@ export async function fetchDocData(
   // The tab title for each comment anchor still in the text ("" when the tab
   // has no title), so comments can be checked for deleted anchors.
   const anchorTabs = new Map<string, string>();
+  // The text each of those anchors covers now.
+  const anchorTexts = new Map<string, string>();
   let tabCount = 0;
   function collectTabContent(tabs: docs_v1.Schema$Tab[] | undefined): void {
     for (const tab of tabs ?? []) {
@@ -793,8 +802,15 @@ export async function fetchDocData(
       for (const el of tab.documentTab?.body?.content ?? []) {
         allContent.push({ el, tabTitle });
       }
-      for (const anchorId of Object.keys(tab.documentTab?.commentAnchors ?? {})) {
+      const anchors = Object.entries(tab.documentTab?.commentAnchors ?? {});
+      const runs = anchors.length > 0 ? tabTextRuns(tab.documentTab?.body?.content ?? []) : [];
+      for (const [anchorId, anchor] of anchors) {
         anchorTabs.set(anchorId, tabTitle ?? "");
+        // An anchor that covers no text (an image, a chip, or text that is
+        // only a pending suggestion) gets no current text, so the quoted text
+        // from when the comment was created is shown.
+        const text = textInRanges(runs, anchor.ranges ?? []);
+        if (text) anchorTexts.set(anchorId, text);
       }
       if (tab.childTabs) collectTabContent(tab.childTabs);
     }
@@ -861,7 +877,7 @@ export async function fetchDocData(
   // are missing exactly when the suggestions are.
   const commentAnchors = suggestionsUnavailable
     ? undefined
-    : commentAnchorInfo(res.data.comments ?? [], anchorTabs, multiTab);
+    : commentAnchorInfo(res.data.comments ?? [], anchorTabs, multiTab, anchorTexts);
   const commentThreads = options?.commentThreads && !suggestionsUnavailable
     ? docsCommentsToRaw(res.data.comments, userEmail?.toLowerCase())
     : undefined;
@@ -875,6 +891,64 @@ export async function fetchDocData(
     ...(commentAnchors ? { commentAnchors } : {}),
     ...(commentThreads ? { commentThreads } : {}),
   };
+}
+
+/** A run of text in a tab's body, with the index of its first character. */
+export interface TabTextRun { start: number; text: string }
+
+/**
+ * The text runs of a tab's body in reading order, including those inside
+ * tables and tables of contents. Suggested insertions are left out: that text
+ * is not in the document until the suggestion is accepted. Text that a
+ * suggestion would delete is still in the document, so it stays.
+ */
+export function tabTextRuns(content: docs_v1.Schema$StructuralElement[]): TabTextRun[] {
+  const runs: TabTextRun[] = [];
+  const walk = (elements: docs_v1.Schema$StructuralElement[]): void => {
+    for (const el of elements) {
+      for (const pe of el.paragraph?.elements ?? []) {
+        const run = pe.textRun;
+        if (!run?.content || run.suggestedInsertionIds?.length) continue;
+        runs.push({ start: pe.startIndex ?? 0, text: run.content });
+      }
+      for (const row of el.table?.tableRows ?? []) {
+        for (const cell of row.tableCells ?? []) walk(cell.content ?? []);
+      }
+      if (el.tableOfContents) walk(el.tableOfContents.content ?? []);
+    }
+  };
+  walk(content);
+  return runs;
+}
+
+/** Longest anchor text kept. A comment on a whole long document would otherwise repeat its text. */
+const MAX_ANCHOR_TEXT = 1000;
+
+/**
+ * The text of `runs` that lies inside `ranges` (document indexes, which count
+ * UTF-16 code units like JavaScript strings do), trimmed. An anchor has more
+ * than one range when its text is split up; the parts are joined with a line
+ * break. Images and other elements that aren't text add nothing, which matches
+ * the quoted text Google gives for a new comment.
+ */
+export function textInRanges(runs: TabTextRun[], ranges: docs_v1.Schema$Range[]): string {
+  const parts = ranges.map((range) => {
+    const from = range.startIndex ?? 0;
+    const to = range.endIndex ?? 0;
+    let text = "";
+    for (const run of runs) {
+      const end = run.start + run.text.length;
+      if (end <= from || run.start >= to) continue;
+      text += run.text.slice(Math.max(from - run.start, 0), to - run.start);
+    }
+    return text;
+  });
+  const text = parts.filter((p) => p.trim()).join("\n").trim();
+  if (text.length <= MAX_ANCHOR_TEXT) return text;
+  // Don't cut between the two halves of a character outside the basic plane (an emoji, for example).
+  const lastKept = text.charCodeAt(MAX_ANCHOR_TEXT - 1);
+  const cut = lastKept >= 0xd800 && lastKept <= 0xdbff ? MAX_ANCHOR_TEXT - 1 : MAX_ANCHOR_TEXT;
+  return `${text.slice(0, cut)}…`;
 }
 
 /**
@@ -892,6 +966,7 @@ export function commentAnchorInfo(
   comments: Pick<docs_v1.Schema$CommentThread, "commentId" | "anchorId">[],
   anchorTabs: ReadonlyMap<string, string>,
   multiTab: boolean,
+  anchorTexts?: ReadonlyMap<string, string>,
 ): Record<string, CommentAnchorInfo> {
   const result: Record<string, CommentAnchorInfo> = {};
   for (const c of comments) {
@@ -900,6 +975,7 @@ export function commentAnchorInfo(
     result[c.commentId] = {
       originalContentDeleted: tabTitle === undefined,
       ...(multiTab && tabTitle ? { tabName: tabTitle } : {}),
+      ...(tabTitle !== undefined && anchorTexts?.has(c.anchorId) ? { currentText: anchorTexts.get(c.anchorId) } : {}),
     };
   }
   return result;
@@ -938,6 +1014,9 @@ export interface CommentThread {
   resolved: boolean;
   replies: ThreadReply[];
   quotedFileContent?: { mimeType: string; value: string } | null;
+  /** The text the comment's anchor covers in the document now, from the Docs
+   *  API (comments on Docs only; see CommentAnchorInfo.currentText). */
+  currentQuotedText?: string;
   originalContentDeleted?: boolean; // true when the anchored text has been deleted (detected by extension)
   tabName?: string;                 // tab name from extension's stream view header (e.g., "Tab 1")
 }

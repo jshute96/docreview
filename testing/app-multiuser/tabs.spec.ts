@@ -46,7 +46,7 @@ test.describe('Fixture doc with two tabs', () => {
     expect(res.ok()).toBe(true);
     const { suggestionThreads, commentAnchors } = await res.json() as {
       suggestionThreads?: Record<string, { tabName?: string }>;
-      commentAnchors?: Record<string, { originalContentDeleted: boolean; tabName?: string }>;
+      commentAnchors?: Record<string, { originalContentDeleted: boolean; tabName?: string; currentText?: string }>;
     };
     expect(suggestionThreads, 'the response has suggestion threads').toBeTruthy();
     for (const [name, thread] of threads.filter(([, t]) => t.kind === 'suggestion')) {
@@ -56,7 +56,9 @@ test.describe('Fixture doc with two tabs', () => {
     // And each comment with the tab its anchor is in, without the extension.
     expect(commentAnchors, 'the response has comment anchors').toBeTruthy();
     for (const [name, thread] of threads.filter(([, t]) => t.kind === 'comment')) {
-      expect.soft(commentAnchors![thread.discoId], `${name}: anchor`).toEqual({ originalContentDeleted: false, tabName: thread.tab });
+      expect.soft(commentAnchors![thread.discoId], `${name}: anchor`).toMatchObject({ originalContentDeleted: false, tabName: thread.tab });
+      // The anchor also has the text it covers now.
+      expect.soft(commentAnchors![thread.discoId]?.currentText, `${name}: current text`).toBeTruthy();
     }
   });
 

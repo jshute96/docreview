@@ -27,6 +27,8 @@ import {
   isInvalidGrantError,
   commentsAreHidden,
   commentAnchorInfo,
+  tabTextRuns,
+  textInRanges,
 } from "./google-drive";
 
 describe("driveUrlFor", () => {
@@ -678,14 +680,14 @@ describe("commentAnchorInfo", () => {
 
 describe("fetchDocData comment anchors", () => {
   const auth = {} as Parameters<typeof fetchDocData>[0];
-  const body = { content: [{ paragraph: { elements: [{ textRun: { content: "Hi" } }] } }] };
+  const body = { content: [{ paragraph: { elements: [{ startIndex: 1, textRun: { content: "Hi there" } }] } }] };
 
   it("reads anchors from every tab, including child tabs", async () => {
     documentsGet.mockReset().mockResolvedValue({
       data: {
         tabs: [{
           tabProperties: { title: "Main" },
-          documentTab: { body, commentAnchors: { "kix.a": { anchorId: "kix.a" } } },
+          documentTab: { body, commentAnchors: { "kix.a": { anchorId: "kix.a", ranges: [{ startIndex: 4, endIndex: 9 }] } } },
           childTabs: [{
             tabProperties: { title: "Child" },
             documentTab: { body, commentAnchors: { "kix.b": { anchorId: "kix.b" } } },
@@ -705,8 +707,10 @@ describe("fetchDocData comment anchors", () => {
     const fields: string = documentsGet.mock.calls[0][0].fields;
     expect(fields).toContain("comments(commentId,anchorId)");
     expect(fields).toMatch(/childTabs\(.*commentAnchors/);
+    // The start index of each run places the anchors' ranges in the text.
+    expect(fields).toContain("paragraph(elements(startIndex,");
     expect(result.commentAnchors).toEqual({
-      c1: { originalContentDeleted: false, tabName: "Main" },
+      c1: { originalContentDeleted: false, tabName: "Main", currentText: "there" },
       c2: { originalContentDeleted: false, tabName: "Child" },
       c3: { originalContentDeleted: true },
     });
@@ -769,5 +773,61 @@ describe("comments from the Docs API (Markdown files)", () => {
     expect(documentsGet).toHaveBeenCalledTimes(1);
     expect(result.commentThreads?.map((c) => c.id)).toEqual(["c1", "c2"]);
     expect(result.commentAnchors).toEqual({ c1: { originalContentDeleted: false } });
+  });
+});
+
+describe("tabTextRuns and textInRanges", () => {
+  const para = (...runs: [number, string, string[]?][]) => ({
+    paragraph: { elements: runs.map(([startIndex, content, suggestedInsertionIds]) => ({ startIndex, textRun: { content, suggestedInsertionIds } })) },
+  });
+
+  it("cuts a range out of the middle of the runs", () => {
+    const runs = tabTextRuns([para([1, "Alpha bravo "], [13, "charlie delta\n"])]);
+    expect(textInRanges(runs, [{ startIndex: 7, endIndex: 20 }])).toBe("bravo charlie");
+  });
+
+  it("reads text inside tables and across paragraphs", () => {
+    const runs = tabTextRuns([
+      para([1, "done\n"]),
+      { table: { tableRows: [{ tableCells: [{ content: [para([8, "cell one\n"])] }, { content: [para([18, "cell two\n"])] }] }] } },
+    ]);
+    expect(textInRanges(runs, [{ startIndex: 2, endIndex: 26 }])).toBe("one\ncell one\ncell two");
+  });
+
+  it("leaves out suggested insertions and keeps text a suggestion would delete", () => {
+    const runs = tabTextRuns([para([1, "Kilo "], [6, "SUGG ", ["suggest.a"]], [11, "lima mike\n"])]);
+    expect(textInRanges(runs, [{ startIndex: 1, endIndex: 20 }])).toBe("Kilo lima mike");
+  });
+
+  it("gives an empty string for a range with no text, such as an image", () => {
+    const runs = tabTextRuns([{ paragraph: { elements: [{ startIndex: 1, textRun: { content: "Image: " } }, { startIndex: 8, inlineObjectElement: {} }] } }]);
+    expect(textInRanges(runs, [{ startIndex: 8, endIndex: 9 }])).toBe("");
+    expect(textInRanges(runs, [{ startIndex: 1, endIndex: 9 }])).toBe("Image:");
+  });
+
+  it("counts indexes in UTF-16 code units", () => {
+    const runs = tabTextRuns([para([1, "Emoji \u{1F600} smile\n"])]);
+    expect(textInRanges(runs, [{ startIndex: 7, endIndex: 15 }])).toBe("\u{1F600} smile");
+  });
+
+  it("joins the parts of a split anchor and cuts very long text", () => {
+    const runs = tabTextRuns([para([1, "one two three\n"])]);
+    expect(textInRanges(runs, [{ startIndex: 1, endIndex: 4 }, { startIndex: 9, endIndex: 14 }])).toBe("one\nthree");
+    const long = tabTextRuns([para([1, "x".repeat(1500)])]);
+    expect(textInRanges(long, [{ startIndex: 1, endIndex: 1501 }])).toBe(`${"x".repeat(1000)}…`);
+    // An emoji that straddles the limit is left out whole.
+    const emoji = tabTextRuns([para([1, `${"x".repeat(999)}\u{1F600}more`])]);
+    expect(textInRanges(emoji, [{ startIndex: 1, endIndex: 1006 }])).toBe(`${"x".repeat(999)}…`);
+  });
+});
+
+describe("commentAnchorInfo with anchor texts", () => {
+  it("gives the current text of an anchor that is still there, and none for a deleted one", () => {
+    const comments = [{ commentId: "c1", anchorId: "kix.a" }, { commentId: "c2", anchorId: "kix.gone" }];
+    const result = commentAnchorInfo(comments, new Map([["kix.a", ""]]), false, new Map([["kix.a", "now"], ["kix.gone", "stale"]]));
+    expect(result).toEqual({
+      c1: { originalContentDeleted: false, currentText: "now" },
+      c2: { originalContentDeleted: true },
+    });
   });
 });

@@ -69,7 +69,7 @@ test.describe('Fixture doc with a table and a child tab', () => {
     }
     // Each comment's anchor is found in its tab, the child tab included.
     for (const [name, thread] of Object.entries(fixture.threads).filter(([, t]) => t.kind === 'comment')) {
-      expect.soft(content.commentAnchors?.[thread.discoId], `${name}: anchor`).toEqual({ originalContentDeleted: false, tabName: thread.tab });
+      expect.soft(content.commentAnchors?.[thread.discoId], `${name}: anchor`).toMatchObject({ originalContentDeleted: false, tabName: thread.tab });
     }
     const row = threadRow(page, fixture.threads.commentChildTab.text);
     await expandThread(row);

@@ -226,7 +226,8 @@ suggestion threads can be covered there.
 - [ ] Count chip tooltips add the filtered and per-mode counts when they differ
 - [x] "Deleted" filter appears when a thread is orphaned; include/exclude filters on that state
 - [ ] "Deleted" filter is absent when no thread is orphaned, and sits between Resolved and Unread
-- [ ] When extension confirms comment is NOT orphaned but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
+- [x] A comment on a Doc whose text was edited shows the text it is on now, with no warning about a changed quote
+- [ ] When only the extension confirms a thread is NOT orphaned (suggestions; comments when the Docs API can't read them) but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
 - [x] Show proposed insertion, deletion, or edit text
 - [x] Suggestions show Google's summary text: a deletion as the deleted text, a replacement as old → new text, a formatting suggestion as the summary itself ("Format: bold")
 - [ ] Long suggestion text is truncated with "…"

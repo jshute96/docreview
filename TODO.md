@@ -63,11 +63,11 @@ Easy:
 * comment anchors in the Drive API are immutable, from time of creation
   * on Docs, the Docs API's `commentAnchors` now tells us which comments lost their anchored text (see docs/comment-tracking.md); Sheets and Slides still can't tell
   * the quoted text is also immutable
-    * on Docs, `commentAnchors` gives the anchor's current ranges, which could show the current quoted text
+    * on Docs, the thread now shows the anchor's current text, cut from the body with the ranges in `commentAnchors` (see docs/comment-tracking.md); Sheets, Slides and suggestions still show the snapshot
   * the quoted text doesn't pass through formatting, just plain text
     * nothing for images. for tables, seems to just give the top row.
     * we don't get clickable links in the view
-* *the quoted text we display for comments is always a snapshot from creation time*
+* *the quoted text we display for comments on Sheets and Slides is always a snapshot from creation time*
 * other locales / languages - some parsing code for emails, times and dates, etc, won't work right
 
 ## cleanup after the suggestion-threads transition

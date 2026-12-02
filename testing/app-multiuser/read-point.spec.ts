@@ -226,15 +226,15 @@ test.describe('Read state inside a thread', () => {
     await expect(modified).toContainText('↕');
     expect(await order()).toEqual(['newer', 'older']);
 
-    // A click on the header sorts again. The first click also reverses the
-    // direction (oldest change first), which here is the order already shown.
-    await modified.click();
-    await expect(modified).toContainText('↑');
-    await expect.poll(order).toEqual(['newer', 'older']);
-    // The next click gives most recent first: the replied thread moves to the top.
+    // A click on the header sorts again, in the same direction (most recent
+    // first): the replied thread moves to the top.
     await modified.click();
     await expect(modified).toContainText('↓');
     await expect.poll(order).toEqual(['older', 'newer']);
+    // The next click reverses the direction.
+    await modified.click();
+    await expect(modified).toContainText('↑');
+    await expect.poll(order).toEqual(['newer', 'older']);
   });
 
   test('a new thread is read through my own reply, and the replies after it are unread', async ({ owner, reviewer }) => {

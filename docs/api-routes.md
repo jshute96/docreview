@@ -106,7 +106,7 @@ GET. One `documents.get` (see `fetchDocData`) returning
 - `suggestions` is display content (old/new text, description) keyed by `suggest.xxx`.
 - `suggestionThreads` is the Docs API suggestion threads as `Record<suggest.xxx,
   CommentThread>`, absent when the Docs API wouldn't return threads for this user.
-- `commentAnchors` is each anchored comment's `{ originalContentDeleted, tabName? }`,
+- `commentAnchors` is each anchored comment's `{ originalContentDeleted, tabName?, currentText? }`,
   keyed by comment ID (see "Comment anchors" in `docs/comment-tracking.md`). It is
   absent when comments can't be read.
 

@@ -23,6 +23,12 @@ describe("applyCommentAnchor", () => {
     expect(applyCommentAnchor(t, { originalContentDeleted: false, tabName: "Notes" }).tabName).toBe("Notes");
   });
 
+  it("carries the anchor's current text, and none when the anchor is gone", () => {
+    const t = thread();
+    expect(applyCommentAnchor(t, { originalContentDeleted: false, currentText: "now" }).currentQuotedText).toBe("now");
+    expect(applyCommentAnchor(t, { originalContentDeleted: true, currentText: "stale" }).currentQuotedText).toBeUndefined();
+  });
+
   it("returns the same object when nothing changes", () => {
     const t = thread({ originalContentDeleted: false, tabName: "Notes" });
     expect(applyCommentAnchor(t, { originalContentDeleted: false, tabName: "Notes" })).toBe(t);

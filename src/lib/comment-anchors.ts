@@ -9,14 +9,20 @@ import type { CommentAnchorInfo, CommentThread, ThreadMap } from "@/lib/google-d
  * doc tab, merged into the thread map). For comments the API wins, so the result
  * doesn't depend on which answer arrived last. The API names a tab only in
  * multi-tab docs, so without one the thread keeps its own (the extension's).
+ * The API also gives the text the anchor covers now (`currentQuotedText`).
  *
  * Returns `thread` itself when nothing changes, so memoized rows keep identity.
  */
 export function applyCommentAnchor(thread: CommentThread, anchor: CommentAnchorInfo | undefined): CommentThread {
   if (!anchor) return thread;
   const tabName = anchor.tabName ?? thread.tabName;
-  if (thread.originalContentDeleted === anchor.originalContentDeleted && thread.tabName === tabName) return thread;
-  return { ...thread, originalContentDeleted: anchor.originalContentDeleted, tabName };
+  const currentQuotedText = anchor.originalContentDeleted ? undefined : anchor.currentText;
+  if (
+    thread.originalContentDeleted === anchor.originalContentDeleted &&
+    thread.tabName === tabName &&
+    thread.currentQuotedText === currentQuotedText
+  ) return thread;
+  return { ...thread, originalContentDeleted: anchor.originalContentDeleted, tabName, currentQuotedText };
 }
 
 /**

@@ -194,7 +194,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
     navigateToComment(googleDocId, comment.googleCommentId ?? "", driveUrl, comment.resolved);
   }
 
-  // Preserve the anchor fields (originalContentDeleted, tabName) from the previous
+  // Preserve the anchor fields (originalContentDeleted, tabName, currentQuotedText) from the previous
   // thread state when replacing it with Drive API data, which doesn't carry them.
   // They come from the Docs API (laid over initialThread by DocDetail) or the extension.
   function preserveAnchorFields(prev: CommentThread[], next: CommentThread[]): CommentThread[] {
@@ -203,6 +203,7 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
     const restore: Partial<CommentThread> = {};
     if (p.originalContentDeleted !== undefined && next[0].originalContentDeleted === undefined) restore.originalContentDeleted = p.originalContentDeleted;
     if (p.tabName && !next[0].tabName) restore.tabName = p.tabName;
+    if (p.currentQuotedText !== undefined && next[0].currentQuotedText === undefined) restore.currentQuotedText = p.currentQuotedText;
     if (Object.keys(restore).length > 0) return [{ ...next[0], ...restore }, ...next.slice(1)];
     return next;
   }

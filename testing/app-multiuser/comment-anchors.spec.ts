@@ -4,8 +4,12 @@
  * Docs API's `commentAnchors` in the same `documents.get` call that reads the
  * doc's text and suggestions, and returns it from `/content` and `/refresh`.
  *
- * Writes to the scratch doc and removes the text it added. Its two comments
- * stay in the doc, resolved, and one of them keeps its Deleted state.
+ * The same data gives the text a comment is on now, which the thread shows in
+ * place of the quoted text from when the comment was created.
+ *
+ * Writes to the scratch doc and removes the text it added. Its comments stay
+ * in the doc, resolved, and those whose text was removed keep their Deleted
+ * state.
  */
 
 import { scratchDocId, addComment, tidyScratchDoc } from '../shared/scratch';
@@ -17,7 +21,7 @@ import {
   test, expect, ensureTracked, gotoComments, refreshComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread, dbThread, uniqueWord,
 } from './fixtures';
 
-type Anchors = Record<string, { originalContentDeleted: boolean; tabName?: string }>;
+type Anchors = Record<string, { originalContentDeleted: boolean; tabName?: string; currentText?: string }>;
 
 test.describe('Comment anchors without the extension', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
@@ -60,7 +64,8 @@ test.describe('Comment anchors without the extension', () => {
       const { commentAnchors } = await res.json() as { commentAnchors?: Anchors };
       return [commentAnchors?.[commentId], commentAnchors?.[intactId]];
     };
-    const expected = [{ originalContentDeleted: true }, { originalContentDeleted: false }];
+    // A deleted anchor has no current text. The other comment has the text it is on.
+    const expected = [{ originalContentDeleted: true }, { originalContentDeleted: false, currentText: expect.stringMatching(/\S/) }];
     await expect.poll(async () => {
       const content = await owner.api.get(`${TEST_BASE_URL}/api/docs/${docId}/content`);
       return content.ok() ? await anchorsFrom(content) : `HTTP ${content.status()}`;
@@ -100,5 +105,41 @@ test.describe('Comment anchors without the extension', () => {
     await showAllThreads(page);
     await expect(threadRow(page, word).getByText('Deleted', { exact: true })).toBeVisible();
     await expect(threadRow(page, intact).getByText('Deleted', { exact: true })).toHaveCount(0);
+  });
+  test('a comment whose text was edited shows the text it is on now', async ({ owner }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('first');
+    const phrase = `${word} last`;
+
+    // Add a phrase at the end of the doc and comment on it.
+    const { text, base } = docText(await getDoc(owner.google, googleDocId));
+    const end = base + text.length - 1; // before the final newline
+    await batchUpdate(owner.google, googleDocId, [insertTextReq(end, ` ${phrase}`)]);
+    const start = end + 1;
+    let added = phrase.length;
+    try {
+      const [commentId] = createdCommentIds(await batchUpdate(owner.google, googleDocId, [
+        insertCommentReq({ startIndex: start, endIndex: start + phrase.length }, `Comment on ${word}`),
+      ]));
+      // Change the commented text: a word goes in the middle of it.
+      await batchUpdate(owner.google, googleDocId, [insertTextReq(start + word.length, ' middle')]);
+      added += ' middle'.length;
+
+      const docId = await ensureTracked(owner, googleDocId);
+      const page = owner.page;
+      await gotoComments(page, docId);
+      await refreshCommentsUntil(page, async () => !!(await dbThread(owner, googleDocId, commentId)));
+      await showAllThreads(page);
+      const row = threadRow(page, word);
+      await expandThread(row);
+
+      // The thread quotes the text as it is now, with no note about a changed quote.
+      const quote = row.locator('div.border-l-2.bg-zinc-100');
+      await expect(quote).toHaveText(`${word} middle last`, { timeout: 20_000 });
+      await expect(row.locator('p.text-amber-600')).toHaveCount(0);
+    } finally {
+      // The cleanup after the test doesn't remove text.
+      await batchUpdate(owner.google, googleDocId, [deleteRangeReq({ startIndex: end, endIndex: start + added })]);
+    }
   });
 });

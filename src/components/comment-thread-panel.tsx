@@ -1055,12 +1055,18 @@ export function CommentThreadPanel({
               {threadIndex === 0 && (() => {
                 const typeLabel = isSuggestion ? "suggestion" : "comment";
                 // Compute anchor text warning (at most one):
-                // 1. Extension says content deleted → definitive orphaned warning
-                // 2. Quoted text not found in document + extension says not deleted → text changed
-                // 3. Quoted text not found in document + no extension data → uncertain warning
+                // 1. Content deleted (Docs API or extension) → definitive orphaned warning
+                // 2. Quoted text not found in document + known not deleted → text changed
+                // 3. Quoted text not found in document + no anchor data → uncertain warning
+                // Cases 2 and 3 don't apply when the current text is shown.
                 let anchorWarning = deletedContentWarning(thread, !!isSuggestion, !!resolved);
                 let anchorWarningTitle: string | undefined;
-                if (!anchorWarning && !thread.originalContentDeleted && thread.quotedFileContent?.value && documentText !== undefined) {
+                // The Docs API gives the text a comment is on now (comments on
+                // Docs only). It is shown in place of the quoted text, which
+                // is a snapshot from when the comment was created, and it
+                // needs none of the warnings below about a changed quote.
+                const currentQuote = (!isSuggestion && !thread.originalContentDeleted && thread.currentQuotedText) || undefined;
+                if (currentQuote === undefined && !anchorWarning && !thread.originalContentDeleted && thread.quotedFileContent?.value && documentText !== undefined) {
                   const trimmed = thread.quotedFileContent.value.replace(/\.{3}$|…$/, "");
                   if (!documentText.toLowerCase().includes(trimmed.toLowerCase())) {
                     if (thread.originalContentDeleted === false) {
@@ -1072,13 +1078,13 @@ export function CommentThreadPanel({
                   }
                 }
                 return <>
-                  {thread.quotedFileContent?.value && (
+                  {(currentQuote || thread.quotedFileContent?.value) && (
                     <div className="mb-2">
                       <div className="rounded border-l-2 border-zinc-300 bg-zinc-100 px-3 py-1.5">
-                        {thread.quotedFileContent.mimeType === "text/html" ? (
+                        {!currentQuote && thread.quotedFileContent?.mimeType === "text/html" ? (
                           <p className="text-xs text-zinc-500 whitespace-pre-wrap [&_a]:text-blue-600 [&_a]:underline" dangerouslySetInnerHTML={{ __html: sanitizeHtml(thread.quotedFileContent.value) }} />
                         ) : (
-                          <p className="text-xs text-zinc-500 whitespace-pre-wrap">{thread.quotedFileContent.value}</p>
+                          <p className="text-xs text-zinc-500 whitespace-pre-wrap">{currentQuote ?? thread.quotedFileContent?.value}</p>
                         )}
                       </div>
                     </div>

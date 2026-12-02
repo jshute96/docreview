@@ -45,5 +45,5 @@ test('the reviewer sees the comments made in the Docs editor, read-only, with th
   expect(res.ok()).toBe(true);
   const body = await res.json() as { documentText?: string; commentAnchors?: Record<string, unknown> };
   expect(body.documentText).toContain('Tests comment on this paragraph in the Docs editor.');
-  expect(body.commentAnchors?.[sample.commentId]).toEqual({ originalContentDeleted: false });
+  expect(body.commentAnchors?.[sample.commentId]).toMatchObject({ originalContentDeleted: false });
 });
