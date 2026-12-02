@@ -45,7 +45,10 @@ async function withUser(role: FixtureRole, context: BrowserContext, use: (user: 
   });
   // Going over the budget closes the context, which fails the test, and
   // `maxFailures: 1` in playwright.config.ts then stops the run.
-  const budget = watchRequestBudget(context, `${role}'s pages`, () => void context.close());
+  const budget = await watchRequestBudget(context, `${role}'s pages`, () => void context.close()).catch(async (err) => {
+    await context.close();
+    throw err;
+  });
   await use(user);
   await context.close();
   const report = budget.report();
@@ -72,6 +75,6 @@ async function makeUser(role: FixtureRole, context: BrowserContext): Promise<Tes
 }
 
 export {
-  trackFresh, ensureTracked, gotoComments, openComments, refreshComments, showAllThreads,
-  threadRow, expandThread, uniqueWord, dbThread, dbSuggestion,
+  trackFresh, ensureTracked, gotoComments, openComments, openCommentsUntil, refreshComments, refreshCommentsUntil, showAllThreads, showOpenThreads,
+  threadRow, expandThread, uniqueWord, dbThread, dbSuggestion, docStatus, setDocStatus, syncDocRecord, clickToExclude,
 } from '../shared/docreview-app';

@@ -69,6 +69,9 @@ test.describe('Fixture doc shared view-only', () => {
     for (const thread of Object.values(fixture.threads)) {
       await expect(threadRow(reviewer.page, thread.text)).toHaveCount(0);
     }
+    // The page says why the list is empty, in place of "No comments yet".
+    await expect(reviewer.page.getByText('Comments not visible on this document.')).toBeVisible();
+    await expect(reviewer.page.getByText('No comments yet')).toHaveCount(0);
   });
 
   test('owner sees the threads the viewer cannot', async ({ owner }) => {

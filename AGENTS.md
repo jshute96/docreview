@@ -75,7 +75,13 @@ using different APIs and different IDs.  See `docs/comment-tracking.md` and
   ```
   See `testing/README.md` for setup and details.
 - **Live Google tests**: `testing/app-live/`, `testing/app-multiuser/` and `testing/extension-google/` call real Google APIs as real test accounts, so they are not part of `pnpm test:e2e`. Run them on demand, one file at a time while iterating. Never script the Google sign-in: sessions come from a manual login (see `testing/app-multiuser/README.md`). Reuse the fixture docs from `testing/setup-fixtures.ts` instead of creating documents.
-- **Test coverage tracking**: `testing/TODO.md` lists user-facing behaviors that need e2e coverage. When adding or changing user-facing behaviors that don't yet have e2e tests, add an entry to this list.
+- **E2E tests for new behavior**: When adding or changing user-facing behavior, add or update an e2e test for it in the same change, whenever that is practical. Pick the suite by what the behavior needs:
+    - `testing/app-offline/` for UI that needs no Google data.
+    - `testing/app-multiuser/` for behavior that depends on real comments, suggestions, sharing or a second user.
+    - `testing/extension-google/` for behavior of the Chrome extension on Google pages.
+  Run the new test and see it pass before reporting the work as done. Unit tests alone don't show that a feature works in the app.
+- **Check your own work in the running app**: While developing a feature or a fix, try it in the app yourself with the `test-ui` skill (the test server, the test users and the fixture docs) before handing it over. Don't ask the user to test by hand what you can check this way. Report what you checked and what you could not.
+- **Test coverage tracking**: `testing/TODO.md` lists user-facing behaviors with their e2e coverage. Check an item off when a test covers it, and name the spec in the section's "Files:" line. Add an unchecked entry only for behavior that a test can't practically cover in the same change, with the reason (for example, it needs a Gmail notification, or a failure that real Google can't be made to produce).
 
 ### UI Controls
 - **Tooltips**: All buttons, filter controls, and column headings should have a `title` attribute providing a brief description of what the control does. When adding new controls, always include a tooltip. For toggle buttons with two states (e.g., Archive/Unarchive), use a dynamic title that reflects the current action.

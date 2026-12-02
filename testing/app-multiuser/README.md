@@ -33,29 +33,61 @@ No test signs in to Google or opens the Google Docs editor.
 
 ```bash
 scripts/run-test.sh testing/app-multiuser/                             # whole suite
-scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only tests
+scripts/run-test.sh testing/app-multiuser/fixture-threads.spec.ts      # read-only: each thread's state
+scripts/run-test.sh testing/app-multiuser/comments-page.spec.ts        # read-only: filters, bulk actions
+scripts/run-test.sh testing/app-multiuser/synced-attributes.spec.ts    # read-only: stored and served fields
+scripts/run-test.sh testing/app-multiuser/doc-list.spec.ts             # read-only: doc list row
+scripts/run-test.sh testing/app-multiuser/doc-list-view.spec.ts        # doc list sorting, filters, search, row actions
+scripts/run-test.sh testing/app-multiuser/doc-dialogs.spec.ts          # Edit, Edit All and Help dialogs
+scripts/run-test.sh testing/app-multiuser/add-doc.spec.ts              # Add page, Add dialog, /open
+scripts/run-test.sh testing/app-multiuser/load-dialog.spec.ts          # Load dialog: Drive scan and import
+scripts/run-test.sh testing/app-multiuser/refresh-menu.spec.ts         # refresh actions in the doc list menu
+scripts/run-test.sh testing/app-multiuser/signed-out.spec.ts           # no session: login redirects
+scripts/run-test.sh testing/app-multiuser/browser-cache.spec.ts        # doc titles cached in the browser
+scripts/run-test.sh testing/app-multiuser/cross-tab.spec.ts            # changes reaching another open tab
+scripts/run-test.sh testing/app-multiuser/comments-detail.spec.ts      # read-only: header, views, thread panel
+scripts/run-test.sh testing/app-multiuser/comments-misc.spec.ts        # count chips, Untrack, re-add, withdrawn suggestion
+scripts/run-test.sh testing/app-multiuser/tabs.spec.ts                 # two-tab doc
+scripts/run-test.sh testing/app-multiuser/rich-doc.spec.ts             # read-only: table and child tab
+scripts/run-test.sh testing/app-multiuser/sheets-slides.spec.ts        # a Sheet and a Slides file
 scripts/run-test.sh testing/app-multiuser/suggestion-roundtrip.spec.ts # suggestion write tests
 scripts/run-test.sh testing/app-multiuser/comment-roundtrip.spec.ts    # comment write tests
+scripts/run-test.sh testing/app-multiuser/read-state.spec.ts           # read state, doc returning to Inbox
+scripts/run-test.sh testing/app-multiuser/read-point.spec.ts           # unread counts, per-message read point, folds
+scripts/run-test.sh testing/app-multiuser/smart-unarchive.spec.ts      # when an archived doc returns to the Inbox
+scripts/run-test.sh testing/app-multiuser/mentions.spec.ts             # @-mentions
+scripts/run-test.sh testing/app-multiuser/access.spec.ts               # lost access, trash and restore
+scripts/run-test.sh testing/app-multiuser/suggestion-kinds.spec.ts     # deletion, replacement, formatting
+scripts/run-test.sh testing/app-multiuser/thread-actions.spec.ts       # edit, delete, Reply & Archive, editor
+scripts/run-test.sh testing/app-multiuser/thread-panel-more.spec.ts    # panel controls, links, a failed edit
+scripts/run-test.sh testing/app-multiuser/deleted-replies.spec.ts      # read state when replies are deleted
 ```
 
 The suite is run on demand. It is not part of `pnpm test:e2e`.
 
 ## Fixture docs
 
-`testing/setup-fixtures.ts` creates three docs in the owner's Drive and records
+`testing/setup-fixtures.ts` creates seven files in the owner's Drive and records
 their IDs and thread states in `testing/fixtures.json` (gitignored). It creates
-only the docs that aren't recorded yet.
+only the files that aren't recorded yet.
 
 | Name | Shared with the reviewer as | Contents |
 |------|-----------------------------|----------|
 | `threads` | commenter | Comments and suggestions by both users in each state: open, replied to, resolved, accepted, rejected |
 | `viewer` | viewer | One comment and one suggestion, which a viewer can't read |
 | `scratch` | commenter | Nearly empty; write tests add and close their own comments and suggestions here |
+| `tabs` | commenter | Two doc tabs, each with a comment by the owner and a suggestion by the reviewer |
+| `sheet` | commenter | An empty Google Sheet with three comments: open, replied to, resolved |
+| `slides` | commenter | An empty Slides file with the same three comments |
+| `rich` | commenter | A comment and a suggestion inside a table, and the same in a child tab |
 
 To rebuild one, use `npx tsx testing/setup-fixtures.ts --recreate <name>`. The
 old doc is moved to the owner's trash. The `scratch` doc gains closed comment
 and suggestion threads on each run of the write tests, so recreate it now and
-then. `app-live/comments.spec.ts` uses the `scratch` doc too.
+then. `app-live/comments.spec.ts` uses the `scratch` doc too. The write tests
+on `sheet`, `slides` and `tabs` delete their comments, but Google keeps a record of
+each deleted comment that every later sync reads, so recreate those three
+after many runs.
 
 Don't edit the fixture docs by hand. The read-only tests compare docreview with
 the states recorded in `fixtures.json`.
@@ -67,11 +99,12 @@ These tests use real accounts, so they are written to send little traffic:
 - Fixture docs are reused. A test run creates no documents.
 - Tests make a few API calls each, and `shared/google-docs-api.ts` leaves a gap
   between calls.
-- Each user's page may make at most 60 docreview API requests per test (most of
-  them make docreview call Google). Past that, `fixtures.ts` closes the browser
+- Each user's pages may make at most 60 docreview API requests (most of them
+  make docreview call Google) and 40 page loads per test, and may not load one
+  page 8 times within 2 seconds. Past that, `fixtures.ts` closes the browser
   and fails the test, with the page's recent activity in the error. This guard
-  exists because comments pages that kept reloading under the dev server once
-  sent Google several hundred calls a minute.
+  exists because pages that kept reloading under the dev server have sent
+  Google hundreds of calls a minute (see "Reload loops" in `../README.md`).
 - The suite runs with one worker and no retries, and stops at the first failed
   test, so a test stopped by the request budget ends the run.
 
@@ -89,6 +122,31 @@ docreview `page`, an `api` request context for docreview's own routes, and a
 - `threadRow(page, text)` finds a thread in the table by text it shows.
 - `dbThread` and `dbSuggestion` read the user's comment row from the test database.
 
+Write tests on the scratch doc use `shared/scratch.ts`: `suggestWord` and `addComment`
+add a thread as either user, and `tidyScratchDoc(owner)` in an `afterEach`
+closes whatever is still open and returns the doc to the owner's Inbox.
+`addReply` and `deleteReply` post and remove a reply on a comment.
+
+A comment or reply whose text has `+<email>` is stored by Google as a mention of
+that user. Google may email the mentioned account, so `mentions.spec.ts`,
+`deleted-replies.spec.ts` and `smart-unarchive.spec.ts` send the test accounts a
+few notifications on each run.
+
+`access.spec.ts` removes the reviewer's share of the scratch doc and puts it
+back, before and after its test. If a run is killed in between, run that spec
+again to restore the share. `thread-actions.spec.ts` gives the reviewer edit
+access for one test and restores comment access afterwards. If a run is killed
+during that test, run it or `access.spec.ts` again to restore the share.
+
+`access.spec.ts` also moves the `slides` fixture file to the owner's trash and
+takes it back out, before and after its test. If a run is killed during that
+test, run `access.spec.ts` again before other specs or the extension suite:
+they can't use the file while it is in the trash.
+
+After a write through a Google API, use `refreshCommentsUntil` (or
+`openCommentsUntil` when the page isn't open yet) when the next step depends on
+docreview having synced it: the write isn't always visible to the next read.
+
 Suggestions and anchored comments are made with `batchUpdate()` and the request
 builders in `shared/google-docs-api.ts`. Pass `{ suggest: true }` to make the
 edits in a batch as suggestions.
@@ -100,5 +158,17 @@ Three things to know about the Docs API:
 - Inserted suggestion text shifts the document indexes after it, so make
   multiple suggestions from the bottom of the doc up, or read the doc again.
 - A read just after a post is edited or deleted can still return the old post
-  for a second or two. Poll with a few spaced reads (see `GOOGLE_POLL` in
-  `suggestion-roundtrip.spec.ts`) when checking Google after such a write.
+  for a second or two. Poll with a few spaced reads (`GOOGLE_POLL` in
+  `shared/google-docs-api.ts`) when checking Google after such a write.
+
+## Known failures
+
+Two tests are marked `test.fixme`. Each describes behavior that should work and
+doesn't, with the details in a comment above it:
+
+- `comment-roundtrip.spec.ts`: after a reply from docreview, the time Drive
+  records for the user's last view of the doc often moves to about the time of
+  the write, although docreview sets it back.
+- `rich-doc.spec.ts`: docreview never reads child tabs, so a comment in a child
+  tab gets a false "text no longer exists" warning and a suggestion there gets
+  no tab name.

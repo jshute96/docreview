@@ -8,36 +8,19 @@
 
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import {
-  getDoc, batchUpdate, insertCommentReq, replyReq, createdCommentIds,
-} from '../shared/google-docs-api';
+import { getDoc, batchUpdate, replyReq, viewedByMeTime } from '../shared/google-docs-api';
+import { addComment, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, ensureTracked, openComments, refreshComments, showAllThreads,
   threadRow, expandThread, dbThread, uniqueWord, type TestUser,
 } from './fixtures';
-
-/** The first two words of the scratch doc ("Scratch document"), which its text always starts with. */
-const ANCHOR = { startIndex: 1, endIndex: 17 };
-
-/** As `user`, add a comment anchored to the start of the scratch doc. Returns the comment ID. */
-async function addComment(user: TestUser, googleDocId: string, text: string): Promise<string> {
-  return createdCommentIds(await batchUpdate(user.google, googleDocId, [insertCommentReq(ANCHOR, text)]))[0];
-}
 
 async function commentThread(user: TestUser, googleDocId: string, commentId: string) {
   return (await getDoc(user.google, googleDocId)).comments?.find((c) => c.commentId === commentId);
 }
 
 test.describe('Comment round trips', () => {
-  // Some tests end with their comment still open, and a test that fails part
-  // way can too, so the owner resolves whatever is open on the scratch doc.
-  test.afterEach(async ({ owner }) => {
-    const { docId: googleDocId } = getFixtureDoc('scratch');
-    const open = ((await getDoc(owner.google, googleDocId)).comments ?? []).filter((c) => c.status === 'OPEN');
-    if (open.length > 0) {
-      await batchUpdate(owner.google, googleDocId, open.map((c) => replyReq({ commentId: c.commentId }, undefined, 'RESOLVE')));
-    }
-  });
+  test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
 
   test('reviewer replies to the owner comment from docreview, then the owner resolves it', async ({ owner, reviewer }) => {
     const { docId: googleDocId } = getFixtureDoc('scratch');
@@ -47,7 +30,7 @@ test.describe('Comment round trips', () => {
     const ownerDocId = await ensureTracked(owner, googleDocId);
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const commentId = await addComment(owner, googleDocId, commentText);
+    const commentId = await addComment(owner, commentText);
 
     // A comment that doesn't involve the reviewer is tracked but kept out of their Inbox.
     await openComments(reviewer, reviewerDocId);
@@ -90,7 +73,7 @@ test.describe('Comment round trips', () => {
     const word = uniqueWord('back');
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const commentId = await addComment(reviewer, googleDocId, `Reviewer comment ${word}`);
+    const commentId = await addComment(reviewer, `Reviewer comment ${word}`);
 
     // My own comment starts in the Inbox. Archive it from the row.
     await openComments(reviewer, reviewerDocId);
@@ -108,5 +91,30 @@ test.describe('Comment round trips', () => {
     const after = await dbThread(reviewer, googleDocId, commentId);
     expect(after).toMatchObject({ status: CommentStatus.INBOX, replyCount: 1 });
     expect(after!.readMessageCount).toBeLessThan(2);
+  });
+
+  // Known failure, found while writing these tests: fails often. Docreview
+  // notes the time the doc was last viewed before a reply and sets it back
+  // afterwards, so that the write doesn't mark the doc as viewed in Drive. Its
+  // log for one day ("[ViewedPin] ...") shows, for about 65 of 146 writes: the
+  // time unchanged right after the write, and then, when read back after the
+  // restore, moved to about the time of the write. So Drive seems to apply the
+  // view a moment after docreview has already read and restored the time.
+  // Remove `fixme` when the time is the same after a reply as before it.
+  test.fixme('a reply from docreview leaves the time the doc was last viewed in Drive unchanged', async ({ owner, reviewer }) => {
+    const { docId: googleDocId } = getFixtureDoc('scratch');
+    const word = uniqueWord('seen');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+    const commentId = await addComment(owner, `Owner comment ${word}`);
+    await openComments(reviewer, reviewerDocId);
+    const row = threadRow(reviewer.page, word);
+    await expandThread(row);
+
+    const viewedBefore = await viewedByMeTime(reviewer.google, googleDocId);
+    await row.locator('textarea[placeholder="Reply..."]').fill(`Reviewer reply ${word}`);
+    await row.getByTitle('Reply to this comment').click();
+    await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount, { timeout: 30_000 }).toBe(1);
+    // The test reads the view time here, before any Docs API read as the reviewer, because such a read may count as a view.
+    expect(await viewedByMeTime(reviewer.google, googleDocId)).toBe(viewedBefore);
   });
 });

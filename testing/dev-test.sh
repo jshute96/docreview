@@ -86,6 +86,7 @@ exec env \
   PORT="$PORT" \
   AUTH_TRUST_HOST=true \
   NEXT_DIST_DIR=.next-test-interactive \
+  NEXT_NO_DEV_CACHE=1 \
   ${OFFLINE_ENV:+"$OFFLINE_ENV"} \
   ${USER_ID_ENV:+"$USER_ID_ENV"} \
   pnpm exec next dev --port "$PORT"
