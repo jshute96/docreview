@@ -10,25 +10,12 @@
 
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import {
-  getDoc, docText, batchUpdate, insertTextReq, replyReq, acceptSuggestionReq, deleteSuggestionReq,
-  rejectSuggestionReq, createdSuggestionIds,
-} from '../shared/google-docs-api';
+import { getDoc, docText, batchUpdate, replyReq, acceptSuggestionReq, deleteSuggestionReq, GOOGLE_POLL } from '../shared/google-docs-api';
+import { suggestWord, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, ensureTracked, gotoComments, openComments, refreshComments, showAllThreads,
   threadRow, expandThread, dbSuggestion, uniqueWord, type TestUser,
 } from './fixtures';
-
-/** As `user`, suggest adding `word` at the end of the scratch doc. Returns the suggestion ID. */
-async function suggestWord(user: TestUser, googleDocId: string, word: string): Promise<string> {
-  const { text, base } = docText(await getDoc(user.google, googleDocId));
-  // The body ends with a newline that can't be written past, so insert before it.
-  const res = await batchUpdate(user.google, googleDocId, [insertTextReq(base + text.length - 1, ` ${word}`)], { suggest: true });
-  // Docs merges an insertion into an open suggestion by the same author right
-  // next to it, and then reports no new suggestion. The afterEach below keeps
-  // the doc free of open suggestions so that doesn't happen.
-  return createdSuggestionIds(res)[0];
-}
 
 async function suggestionThread(user: TestUser, googleDocId: string, suggestionId: string) {
   const doc = await getDoc(user.google, googleDocId);
@@ -40,8 +27,6 @@ async function suggestionThread(user: TestUser, googleDocId: string, suggestionI
  * the old post for a second or two after the write succeeds. The intervals keep
  * this to about six reads at most.
  */
-const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 15_000 };
-
 /** The text of each reply on a suggestion thread that isn't deleted. */
 async function liveReplyTexts(user: TestUser, googleDocId: string, suggestionId: string): Promise<string[]> {
   const { thread } = await suggestionThread(user, googleDocId, suggestionId);
@@ -49,16 +34,7 @@ async function liveReplyTexts(user: TestUser, googleDocId: string, suggestionId:
 }
 
 test.describe('Suggestion round trips', () => {
-  // The scratch doc should hold no open suggestions between tests. Some tests
-  // end with theirs still open, and a test that fails part way can too, so the
-  // owner rejects whatever is open.
-  test.afterEach(async ({ owner }) => {
-    const { docId: googleDocId } = getFixtureDoc('scratch');
-    const open = ((await getDoc(owner.google, googleDocId)).suggestions ?? []).filter((s) => s.status === 'OPEN');
-    if (open.length > 0) {
-      await batchUpdate(owner.google, googleDocId, open.map((s) => rejectSuggestionReq(s.suggestionId)));
-    }
-  });
+  test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
 
   test('owner accepts a reviewer suggestion from docreview', async ({ owner, reviewer }) => {
     const { docId: googleDocId } = getFixtureDoc('scratch');
@@ -66,7 +42,7 @@ test.describe('Suggestion round trips', () => {
     const ownerDocId = await ensureTracked(owner, googleDocId);
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const suggestionId = await suggestWord(reviewer, googleDocId, word);
+    const suggestionId = await suggestWord(reviewer, word);
 
     // The owner's refresh picks the suggestion up as an open thread by someone else.
     await openComments(owner, ownerDocId);
@@ -109,7 +85,7 @@ test.describe('Suggestion round trips', () => {
     const ownerDocId = await ensureTracked(owner, googleDocId);
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const suggestionId = await suggestWord(owner, googleDocId, word);
+    const suggestionId = await suggestWord(owner, word);
 
     // The reviewer replies on the owner's suggestion.
     await openComments(reviewer, reviewerDocId);
@@ -154,7 +130,7 @@ test.describe('Suggestion round trips', () => {
     const word = uniqueWord('withdraw');
     const ownerDocId = await ensureTracked(owner, googleDocId);
 
-    const suggestionId = await suggestWord(reviewer, googleDocId, word);
+    const suggestionId = await suggestWord(reviewer, word);
     await openComments(owner, ownerDocId);
     await expect(threadRow(owner.page, word)).toHaveCount(1);
     expect(await dbSuggestion(owner, googleDocId, suggestionId)).toMatchObject({ resolved: false });
@@ -175,8 +151,8 @@ test.describe('Suggestion round trips', () => {
     const ownerDocId = await ensureTracked(owner, googleDocId);
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const reviewerSuggestion = await suggestWord(reviewer, googleDocId, reviewerWord);
-    const ownerSuggestion = await suggestWord(owner, googleDocId, ownerWord);
+    const reviewerSuggestion = await suggestWord(reviewer, reviewerWord);
+    const ownerSuggestion = await suggestWord(owner, ownerWord);
 
     // The reviewer has comment access only: no Accept anywhere, Reject on their own suggestion only.
     await openComments(reviewer, reviewerDocId);
@@ -238,7 +214,7 @@ test.describe('Suggestion round trips', () => {
     const edited = `Second wording ${word}`;
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
-    const suggestionId = await suggestWord(owner, googleDocId, word);
+    const suggestionId = await suggestWord(owner, word);
     await batchUpdate(reviewer.google, googleDocId, [replyReq({ suggestionId }, original)]);
 
     await openComments(reviewer, reviewerDocId);
@@ -268,7 +244,7 @@ test.describe('Suggestion round trips', () => {
     const word = uniqueWord('tabs');
     const ownerDocId = await ensureTracked(owner, googleDocId);
 
-    const suggestionId = await suggestWord(reviewer, googleDocId, word);
+    const suggestionId = await suggestWord(reviewer, word);
     await openComments(owner, ownerDocId);
     const row = threadRow(owner.page, word);
     await expandThread(row);
