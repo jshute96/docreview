@@ -115,7 +115,7 @@ One-line descriptions of every source file, grouped by layer.
 | `filter-bar.tsx` | Doc list filter bar — tri-state buttons for type/author/starred/labels/active/comments + title regex |
 | `hamburger-button.tsx` | Shared "more options" hamburger trigger for dropdown menus — one drawing for every menu, in three sizes (`default`, `compact`, `mini`) |
 | `comment-filter-bar.tsx` | Comment list filter bar — toggles for my threads/comments, starred, show mode, suggestions, unread, each with a count chip |
-| `comment-row.tsx` | Single comment row — expandable, shows content preview, thread panel, status actions; preserves extension-sourced fields (tabName) across refreshes |
+| `comment-row.tsx` | Single comment row — expandable, shows content preview, thread panel, status actions; preserves the anchor fields (originalContentDeleted, tabName) across refreshes |
 | `comment-thread-panel.tsx` | Expanded thread view — shows all replies, unread markers (rail + "N unread" divider) and per-message read-point controls, reply textarea, resolve/reopen buttons, and an edit/delete menu on your own comments and replies |
 | `add-doc-form.tsx` | Shared add/update/re-add doc form body — URL validation (Add mode) or fixed doc (Re-add mode), label picker, notes; used by dialogs and standalone page |
 | `add-doc-dialog.tsx` | Dialog wrapper for adding/updating a doc — renders `add-doc-form` inside a dialog, dynamic title and button text |
@@ -222,7 +222,8 @@ Shadcn/ui components:
 | `prisma-obscure.ts` | Prisma client extension that base64-encodes/decodes Doc.title, Doc.notes, Label.name transparently |
 | `sanitize-html.ts` | `sanitizeHtml()` — DOMPurify wrapper that scrubs Drive comment `htmlContent`/`quotedFileContent` before `dangerouslySetInnerHTML` and forces links to `target="_blank"`; strips tags on the server (no DOM) |
 | `comment-filters.ts` | Comment page filter predicates (show mode, tri-state badges, search) and the counts shown under each filter control, with their tooltips |
-| `deleted-content-warning.ts` | `deletedContentWarning()` — the "Original content deleted" message shown when the extension reports a thread's anchored text is gone; shared by the thread panel warning and the collapsed row's "Deleted" badge tooltip |
+| `comment-anchors.ts` | `applyCommentAnchor()` — lays the Docs API's comment anchor state over a thread; `withAnchorFields()` — keeps the extension's anchor fields when Drive threads are reloaded |
+| `deleted-content-warning.ts` | `deletedContentWarning()` — the "Original content deleted" message shown when the Docs API or the extension reports a thread's anchored text is gone; shared by the thread panel warning and the collapsed row's "Deleted" badge tooltip |
 | `bulk-edit.ts` | `BulkEditState` type and `cycleBulkEditState` helper for multi-doc editing |
 | `env-config.ts` | Client-accessible environment config — `CHROME_EXTENSION_URL` with env var override |
 | `tab-targets.ts` | Named window targets for tab reuse — `commentsTarget()`, `docTarget()`, `openCommentsPage()`, `openDocPage()` |
@@ -295,7 +296,7 @@ Shadcn/ui components:
 | `setup-test-db.sh` | Create/migrate the `docreview_test` database for UI tests |
 | `dev-test.sh` | Start dev server on port 3009 against test DB for interactive use |
 | `open-browser-live.sh` | Open a regular Chrome with a dedicated profile for online mode (Google session saved); `--user N` selects a separate profile per test user |
-| `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests through the Drive and Docs APIs, and record them in `fixtures.json` |
+| `setup-fixtures.ts` | Create the fixture files (Google Docs, a Sheet and a Slides file) for the two-user tests through the Drive and Docs APIs, and record them in `fixtures.json` |
 | `fixtures.json` | IDs and thread states of the fixture docs (gitignored) |
 | `open-browser-with-extension.sh` | Open Chromium with the Docreview extension loaded and a debugging port that the `extension-google` tests attach to |
 | `test_users.json` | Test account credentials (gitignored) |
@@ -305,7 +306,9 @@ Shadcn/ui components:
 | `shared/test-session.ts` | Docreview session cookie for a test user, read from the test database |
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers for tests: create and share docs, comments, suggestions, replies, accept/reject |
 | `shared/docreview-app.ts` | Helpers for driving docreview in live tests: tracking a doc, the comments page, the user's database rows |
-| `shared/request-budget.ts` | Stops a test's pages once they make too many docreview API requests, to protect Google API quota |
+| `shared/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc: add a suggestion or comment, close open threads, restore the reviewer's share |
+| `shared/fixture-comments.ts` | Deletes the comments a test added to a fixture file, leaving its recorded threads |
+| `shared/request-budget.ts` | Stops a test's pages once they make too many docreview API requests or page loads, or reload in a loop, to protect Google API quota |
 | `shared/fixtures-file.ts` | Types and readers for the fixture docs recorded in `fixtures.json` |
 | `extension-snapshot/playwright.config.ts` | Config for DOM snapshot tests (Python HTTP server on port 8889) |
 | `extension-snapshot/content-script.spec.ts` | Playwright tests for content script DOM injection against saved snapshots |
@@ -328,12 +331,49 @@ Shadcn/ui components:
 | `app-live/comments.spec.ts` | Comment lifecycle on the scratch fixture doc: create, refresh, reply, resolve, reopen, resolve-with-text |
 | `extension-google/README.md` | How the extension tests attach to a signed-in browser, and their prerequisites |
 | `extension-google/playwright.config.ts` | Config for extension tests against real Google Docs (Next.js on port 3010; launches no browser) |
-| `extension-google/fixtures.ts` | Attaches to the running extension browser, reloads and configures the extension, provides the Docs and docreview tabs |
+| `extension-google/fixtures.ts` | Attaches to the running extension browser, points the extension at the test server (reloading it if its worker is stale), provides the Docs and docreview tabs, for the owner's browser and on request the reviewer's |
+| `extension-google/badge.spec.ts` | Clicking the titlebar badge opens the comments page for a tracked doc, Sheet or Slides file and the Add page for an untracked doc |
 | `extension-google/doc-tab.spec.ts` | Extension with a Google Doc open: titlebar badge, detection by docreview, thread info, comment navigation |
+| `extension-google/scratch-doc.spec.ts` | Extension on the scratch doc: the Deleted badge for a comment whose text was removed, and activity in the Docs sidebar reaching docreview |
+| `extension-google/tabs.spec.ts` | The extension on the two-tab fixture doc and on the doc with a table and a child tab: thread info with tab names, navigation into another tab, selection sync |
+| `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, and a resolve in the Docs sidebar reaching each user's docreview |
+| `extension-google/page-helper.spec.ts` | The extension's page helper in a Docs tab: listing threads, lookups by ID, loading all comments, and a view-only doc |
+| `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, and a new one after it is closed |
+| `extension-google/sidebar-activity.spec.ts` | Replies, edits, deletes and a rejected suggestion made in the Docs sidebar reaching docreview with no refresh |
+| `extension-google/google-pages.spec.ts` | The extension's icons in a Google Drive file list and its link on Google's "You need access" page |
+| `extension-google/sheets-slides.spec.ts` | The extension with a Sheet and a Slides file open: thread info, navigation from Open, and a reply in the comment list reaching docreview |
+| `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |
 | `app-multiuser/playwright.config.ts` | Config for two-user tests against real Google Docs (Next.js on port 3010, online mode) |
 | `app-multiuser/fixtures.ts` | `owner` and `reviewer` test fixtures (docreview session + Google client each) |
 | `app-multiuser/fixture-threads.spec.ts` | Read-only tests: each user's view of the static fixture docs, including view-only access |
 | `app-multiuser/suggestion-roundtrip.spec.ts` | Suggestion round trips between two users: accept, reject, replies, edit access, withdrawn suggestion, cross-tab refresh |
 | `app-multiuser/comment-roundtrip.spec.ts` | Comment round trips between two users: reply, resolve, and a reply returning an archived comment to the Inbox |
+| `app-multiuser/read-state.spec.ts` | Suggestion read state as each user acts, and an archived doc returning to the Inbox |
+| `app-multiuser/mentions.spec.ts` | @-mentions: Inbox placement, the Mentioned badge, muted threads, mentions on suggestion replies |
+| `app-multiuser/access.spec.ts` | The reviewer losing and regaining access to a doc, and a file moved to the trash and restored |
+| `app-multiuser/comments-page.spec.ts` | Show modes, filters, search and bulk actions on the comments page, against the static fixture threads |
+| `app-multiuser/doc-list.spec.ts` | Doc list row for a doc with real threads: title, counts, archive and unarchive |
+| `app-multiuser/suggestion-kinds.spec.ts` | How deletion, replacement and formatting suggestions are shown |
+| `app-multiuser/thread-actions.spec.ts` | Thread actions from docreview that change the doc: edit and delete my comment, Reply & Archive, Accept with edit access |
+| `app-multiuser/deleted-replies.spec.ts` | Read state and Inbox state when replies are deleted in the doc |
+| `app-multiuser/doc-list-view.spec.ts` | Doc list page on the six fixture files: row contents, sorting, filters, search, row actions and toolbar |
+| `app-multiuser/doc-dialogs.spec.ts` | Edit Document, Edit All (bulk edit) and Help dialogs |
+| `app-multiuser/doc-list-state.ts` | Sets and clears a known doc list state (star, notes, labels, role, status) and doc list helpers for the specs that use the list |
+| `app-multiuser/add-doc.spec.ts` | Adding docs from the Add page and the Add dialog, and the `/open` redirect |
+| `app-multiuser/signed-out.spec.ts` | Without a session: app pages redirect to the login page and the API answers 401 |
+| `app-multiuser/comments-detail.spec.ts` | Comments page header, default view, muting, more filters, row contents, thread panel controls, bulk actions and sort freeze |
+| `app-multiuser/comments-misc.spec.ts` | Comments page count chips and row tint, the menu's Untrack and Delete & re-add, and a withdrawn suggestion |
+| `app-multiuser/rich-doc.spec.ts` | Threads inside a table and in a child tab of the `rich` fixture doc |
+| `app-multiuser/cross-tab.spec.ts` | Edits, labels and synced threads from one browser tab showing up in another tab without a reload |
+| `app-multiuser/comments-view.ts` | Helpers that set the comments page's show mode and filters and check which fixture threads are shown |
+| `app-multiuser/read-point.spec.ts` | Read state inside a thread: unread counts after a sync, the per-message read point, and the fold over read messages |
+| `app-multiuser/load-dialog.spec.ts` | Load dialog: a Drive scan, the New and All views, and importing a selected file with label, notes and star |
+| `app-multiuser/refresh-menu.spec.ts` | The doc list menu's Refresh selected, Refresh from Drive and Full refresh actions (Full refresh is answered by the test) |
+| `app-multiuser/synced-attributes.spec.ts` | The fields docreview stores and serves for a doc and its comment threads after a sync |
+| `app-multiuser/smart-unarchive.spec.ts` | Which activity returns an archived doc to the Inbox: suggestions, a resolve by someone else, muted threads and mentions |
+| `app-multiuser/thread-panel-more.spec.ts` | The expanded thread's own status controls, a suggestion's row controls and author, links in comment text, and a failed edit |
+| `app-multiuser/browser-cache.spec.ts` | The doc list's title cache in local storage: reuse on the next load, eviction of old entries, Clear cache, and a failed title request |
+| `app-multiuser/tabs.spec.ts` | Comments and suggestions in both tabs of the two-tab fixture doc, with a reply and resolve on a second-tab comment |
+| `app-multiuser/sheets-slides.spec.ts` | Comments on the Sheet and Slides fixture files, and the doc list's type icons and filters |
 | `gmail_notifications/` | `.eml` + `.json` pairs for testing `parse-gmail-notification.ts` |

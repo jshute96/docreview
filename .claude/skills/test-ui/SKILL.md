@@ -5,7 +5,9 @@ description: >
   Use this skill whenever the user asks to interactively test the docreview UI,
   open the browser for testing, test comments or Google Docs integration,
   do end-to-end browser testing, or verify UI behavior after code changes.
-  Also triggers on /test-ui.
+  Also use it on your own initiative while developing a feature or a fix that
+  changes user-facing behavior, to check that it works in the running app
+  before reporting it as done. Also triggers on /test-ui.
 ---
 
 # Interactive Docreview UI Testing
@@ -13,6 +15,18 @@ description: >
 You are testing the Docreview app interactively using Playwright MCP browser tools. You interact with real production Google services (Docs, Drive, Gmail), so be careful and deliberate.
 
 $ARGUMENTS
+
+## When to Use This During Development
+
+Use this skill without being asked while you build a user-facing feature or fix:
+
+- Try the change in the running app as you go, and again when it is finished.
+  Don't hand a feature to the user to test by hand when you can check it here.
+- The only step that needs the user is a Google login when a test user's session
+  has expired (see "Test Server and Login").
+- Once the feature works, turn what you checked into an e2e test in `testing/`
+  (see "E2E tests for new behavior" in `AGENTS.md`).
+- Report what you checked, and anything you could not check and why.
 
 ## Safety Rules
 
@@ -42,6 +56,11 @@ Interactive testing uses the test server on port 3009, which runs against the
    account behind a verification prompt. The user logs in with:
    - `testing/open-browser-live.sh` for the first test user
    - `testing/open-browser-live.sh --user 2` for the second
+   - `testing/open-browser-with-extension.sh [--user 2]` for the extension test browsers
+
+   When you open a browser window for a login yourself, tell the user at once
+   which window it is and which test user to sign in as in it (for example "the
+   second test user, the reviewer"). Don't leave them to guess.
 4. A manual login leaves a docreview session and Google OAuth tokens in the test
    database. With those you can work without a Google-signed-in browser:
    - **Docreview UI**: set the `authjs.session-token` cookie from the user's session
@@ -49,18 +68,26 @@ Interactive testing uses the test server on port 3009, which runs against the
    - **Google Docs changes**: use the Drive and Docs API helpers in
      `testing/shared/google-docs-api.ts` with `getTestAuthClient(email)`. They create
      and share docs, add anchored comments, make suggestions (`{ suggest: true }`),
-     reply, resolve, accept, reject and withdraw.
+     reply, resolve, accept, reject and withdraw. For Sheets and Slides they add,
+     read and delete comments through the Drive API.
 
 The Playwright MCP browsers are only signed in to Google if the user has logged in
 inside them, so prefer the API helpers over the Google Docs editor for changing docs.
 
 ## Fixture Docs
 
-`testing/setup-fixtures.ts` keeps three reusable Google Docs (recorded in
-`testing/fixtures.json`): `threads` (threads in each state, read-only), `viewer`
-(shared view-only) and `scratch` (for write tests). Use the `scratch` doc for
-interactive writes instead of creating a new document. See
-`testing/app-multiuser/README.md`.
+`testing/setup-fixtures.ts` keeps seven reusable files (recorded in
+`testing/fixtures.json`):
+
+- `threads`: a Google Doc with threads in each state (read-only)
+- `viewer`: a Google Doc shared view-only
+- `scratch`: a Google Doc for write tests
+- `tabs`: a Google Doc with two doc tabs
+- `rich`: a Google Doc with threads in a table and in a child tab (read-only)
+- `sheet` and `slides`: a Google Sheet and a Slides file with three comments each
+
+Use the `scratch` doc for interactive writes instead of creating a new
+document. See `testing/app-multiuser/README.md`.
 
 ## Allowed Sites
 
@@ -217,6 +244,18 @@ async (page) => {
 For testing, we normally choose when to do these Refreshes manually so we can control and observe the state updates.
 
 **Consent screens**: During Google login, you may encounter multiple consent/warning screens. Click "Continue" on each one — there can be 2-3 of them.
+
+**Device pixels**: In the extension browser (attached over CDP), screenshots are
+in device pixels. Divide screenshot coordinates by `devicePixelRatio` before
+passing them to `page.mouse`.
+
+**`page.evaluate` from tsx scripts**: tsx compiles named inner functions with a
+`__name` helper that doesn't exist in the page, so the evaluate throws
+`__name is not defined`. Pass the in-page code as a string instead.
+
+**Markdown files in Docs**: The first edit or comment on a Markdown file opens a
+"Markdown doesn't support some formatting" dialog that swallows keystrokes.
+Click its OK before typing.
 
 ## Google Drive reload
 

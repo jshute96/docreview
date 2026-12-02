@@ -48,6 +48,8 @@ scripts/run-test.sh testing/app-live/ --headed        # visible browser
 ## Request budget
 
 Specs import `test` from `./fixtures`, which stops a test whose pages make more
-than 60 docreview API requests and fails it. The run then stops at the first
-failure. This keeps a page stuck in a reload loop from sending Google hundreds
-of calls a minute. See `../shared/request-budget.ts`.
+than 60 docreview API requests or 40 page loads, or load one page 8 times
+within 2 seconds, and fails it. The run then stops at the first failure. This
+keeps a page stuck in a reload loop from sending Google hundreds of calls a
+minute. See `../shared/request-budget.ts`, and "Reload loops" in
+`../README.md`.

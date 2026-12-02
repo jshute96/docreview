@@ -16,7 +16,7 @@ The subagent should:
 While the review agent runs in the background, also do your own review:
 - Check if any docs in `docs/*.md` or elsewhere need updating for this change.
 - Update docs if necessary.
-- If new user-facing behavior was added that should be tested e2e, make sure it's listed in `testing/TODO.md`.
+- If user-facing behavior was added or changed, make sure an e2e test covers it (see "E2E tests for new behavior" in `AGENTS.md`) and that `testing/TODO.md` is up to date. If no test was practical, the behavior must be listed there unchecked, with the reason.
 
 $ARGUMENTS
 

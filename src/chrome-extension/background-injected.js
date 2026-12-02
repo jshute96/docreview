@@ -114,16 +114,21 @@ function injectDiscoIdHelpers() {
   // (newer format rolled out in late 2026).
   //
   // Discovery strategy:
-  //   - With 2+ items: diff two items' trees. Paths that exist in both but have
-  //     different values are per-item IDs. Paths through array indices contain the
-  //     shared model array (all IDs) — filter those out.
-  //   - With 1 item: find the shortest path to a disco ID string that doesn't traverse
-  //     an array index. The shared array goes through numeric indices; the per-item
-  //     ID is at a short, direct property path.
+  //   - With two different threads listed: diff their trees. Paths that exist in
+  //     both but have different values are per-item IDs. Paths through array
+  //     indices contain the shared model array (all IDs) — filter those out. The
+  //     first item is compared with each later one until a pair differs, because
+  //     the same thread can be listed twice.
+  //   - With one thread only: find the shortest path to a disco ID string that
+  //     doesn't traverse an array index. The shared array goes through numeric
+  //     indices; the per-item ID is at a short, direct property path. This is a
+  //     guess, so the path is found again once a second thread is listed.
   //
-  // The discovered path is cached across calls for the lifetime of the page.
+  // A path found by a diff is cached across calls for the lifetime of the page.
 
   var discoveredIdPath = null;
+  // True while discoveredIdPath is the one-thread guess, not the result of a diff.
+  var idPathIsGuess = false;
 
   // Walk an object tree collecting paths to disco-ID-shaped strings
   // (AAA[A-Z]... or doco....).
@@ -169,30 +174,37 @@ function injectDiscoIdHelpers() {
 
   // Discover the property path to the per-item disco ID.
   function discoverIdPath(items) {
-    if (items.length >= 2) {
-      var root0 = getClickRoot(items[0]);
-      var root1 = getClickRoot(items[1]);
-      if (!root0 || !root1) return null;
-      var paths0 = collectIdPaths(root0, 4);
-      var paths1 = collectIdPaths(root1, 4);
-      var map0 = {}, map1 = {};
-      paths0.forEach(function(p) { if (!p.throughArray) map0[p.path.join('.')] = p.value; });
-      paths1.forEach(function(p) { if (!p.throughArray) map1[p.path.join('.')] = p.value; });
+    // The ID is the value that differs between two threads at the same path.
+    // The first item is compared with each later one until a pair differs: the
+    // same thread can be listed twice (once in the sidebar and once in the
+    // comments pane), and such a pair has no differing value.
+    function idMap(item) {
+      var root = getClickRoot(item);
+      if (!root) return null;
+      var map = {};
+      collectIdPaths(root, 4).forEach(function(p) { if (!p.throughArray) map[p.path.join('.')] = p.value; });
+      return map;
+    }
+    // The first item that has ID values is the one the others are compared
+    // with. An item can have none, for example while Docs is still drawing it.
+    var map0 = null;
+    for (var j = 0; j < items.length; j++) {
+      var mapJ = idMap(items[j]);
+      if (!mapJ || Object.keys(mapJ).length === 0) continue;
+      if (!map0) { map0 = mapJ; continue; }
       var candidates = [];
       for (var key in map0) {
-        if (map1[key] && map0[key] !== map1[key]) candidates.push(key);
+        if (mapJ[key] && map0[key] !== mapJ[key]) candidates.push(key);
       }
       candidates.sort(function(a, b) { return a.length - b.length; });
-      if (candidates.length > 0) return candidates[0].split('.');
-    } else if (items.length === 1) {
-      var root = getClickRoot(items[0]);
-      if (!root) return null;
-      var paths = collectIdPaths(root, 4);
-      var nonArray = paths.filter(function(p) { return !p.throughArray; });
-      nonArray.sort(function(a, b) { return a.path.length - b.path.length; });
-      if (nonArray.length > 0) return nonArray[0].path;
+      if (candidates.length > 0) { idPathIsGuess = false; return candidates[0].split('.'); }
     }
-    return null;
+    if (!map0) return null;
+    idPathIsGuess = true;
+    // One thread only, however many times it is listed: take the shortest path.
+    var keys = Object.keys(map0);
+    keys.sort(function(a, b) { return a.split('.').length - b.split('.').length; });
+    return keys.length > 0 ? keys[0].split('.') : null;
   }
 
   // Extract the disco ID from an item using a known property path.
@@ -208,7 +220,7 @@ function injectDiscoIdHelpers() {
   // Get the disco ID for a [role="listitem"] element. Discovers the property
   // path on first call (or re-discovers if the cached path fails).
   function getDiscoId(item) {
-    if (discoveredIdPath) {
+    if (discoveredIdPath && !idPathIsGuess) {
       var id = extractIdByPath(item, discoveredIdPath);
       if (id) return id;
     }

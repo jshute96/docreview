@@ -234,6 +234,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         // No cooldown — fire immediately with hints and start cooldown
         console.log('[background] commentActivity for', docId + label, '(firing immediately)');
         fireCommentSync(docId, commentType, googleCommentId);
+        scheduleSettleSync(key, docId, commentType, googleCommentId);
         var timerId = setTimeout(function() {
           var s = commentSyncTimers.get(key);
           commentSyncTimers.delete(key);
@@ -243,6 +244,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
             console.log('[background] commentActivity for', docId + label, '(firing trailing after cooldown)');
             // Per-comment trailing: re-sync same comment. Per-doc trailing: full sync.
             fireCommentSync(docId, s.commentType, s.googleCommentId);
+            scheduleSettleSync(key, docId, s.commentType, s.googleCommentId);
           }
         }, COMMENT_SYNC_COOLDOWN);
         commentSyncTimers.set(key, {

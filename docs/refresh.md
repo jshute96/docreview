@@ -393,14 +393,16 @@ in `DocTable` has the full set. Source-specific refreshes from the hamburger men
 the same pattern via `handleSourceRefresh`.
 
 **Per-doc refresh:** The `POST /api/docs/[docId]/refresh` response includes the full updated doc
-with its comments array, plus thread details, suggestion content, document text,
-`viewedByMeTime`, and `forbidden` (whether Drive is withholding this doc's comments — see
+with its comments array, plus thread details, suggestion content, document text, comment
+anchor state (`commentAnchors`, from the Docs API: which comments lost their anchored text,
+and their tab names), `viewedByMeTime`, and `forbidden` (whether Drive is withholding this doc's comments — see
 `docs/api-routes.md`), which lets a refresh both raise and clear the "Comments not visible"
 empty state. `DocDetail` destructures all of this from the response and updates state
 directly — no follow-up `/comments` or `/content` fetches needed. After applying the server
 response, the client also runs `fetchExtensionThreadInfo()` to read the DOM-only thread flags
 (`originalContentDeleted`, `tabName`) for comments and suggestions from the Chrome extension
-(if available), and merges them into the thread map for orphan detection. The owner and modified date in the header
+(if available), and merges them into the thread map for orphan detection, as it does with
+`commentAnchors`. The extension is the only source of this state for suggestions. The owner and modified date in the header
 reflect the latest Drive data without a page reload. Titles are fetched separately via the
 browser's title cache.
 

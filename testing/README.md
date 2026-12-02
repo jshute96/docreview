@@ -122,13 +122,34 @@ by replacing the database name with `docreview_test`.
 | `shared/google-docs-api.ts` | Docs and Drive REST helpers: docs, comments, suggestions, replies |
 | `shared/fixtures-file.ts` | Reader for the fixture docs recorded in `fixtures.json` |
 | `shared/docreview-app.ts` | Docreview page and tracking helpers for the live suites |
-| `shared/request-budget.ts` | Cap on docreview API requests per test, for the live suites |
-| `setup-fixtures.ts` | Create the fixture Google Docs for the two-user tests |
+| `shared/scratch.ts` | Setup and cleanup for write tests on the scratch fixture doc |
+| `shared/fixture-comments.ts` | Cleanup of comments that tests add to fixture files |
+| `shared/request-budget.ts` | Caps on docreview API requests and page loads per test, for the live suites |
+| `setup-fixtures.ts` | Create the fixture files (Google Docs, a Sheet and a Slides file) for the two-user tests |
 | `fixtures.json` | Fixture doc IDs and thread states (gitignored) |
 | `setup-test-db.sh` | Create/migrate the test database |
 | `test_users.json` | Test account credentials (gitignored) |
 | `chrome-extension.md` | Full test case catalog (auto + manual) |
 | `gmail_notifications/` | Sample Gmail notification emails for parser tests |
+
+## Reload loops
+
+A docreview page under the dev server can get stuck reloading itself, up to 70
+times a second. Each load of a live page makes docreview call Google, so this
+is the main risk to the test accounts' API quota.
+
+- **Cause:** the dev server keeps a build cache on disk (in `.next-test/` for
+  the test server). When that cache is stale, the server reports the page's
+  entry chunks as changed on every load, and the page reloads to pick up the
+  "change". Starting the same server without the cache stops the loop.
+- **Fix:** the test servers run with `NEXT_NO_DEV_CACHE=1`, which turns the
+  on-disk cache off in `next.config.ts`. `shared/test-env.ts` and
+  `dev-test.sh` set it.
+- **Guard:** the request budget (`shared/request-budget.ts`) stops a test whose
+  pages load one page 8 times within 2 seconds, and blocks their further
+  requests. Its error lists the page's console output and the dev server's
+  messages. A loop shows as a `turbopack-message` of type `restart` before each
+  `document request`.
 
 ## Directory structure
 
@@ -152,7 +173,9 @@ testing/
     google-docs-api.ts             — Docs and Drive REST helpers
     fixtures-file.ts               — reader for fixtures.json
     docreview-app.ts               — docreview page and tracking helpers
-    request-budget.ts              — cap on docreview API requests per test
+    scratch.ts                     — setup and cleanup for the scratch doc
+    fixture-comments.ts            — cleanup of comments that tests add to fixture files
+    request-budget.ts              — caps on docreview API requests and page loads per test
   extension-snapshot/
     playwright.config.ts           — static HTTP server on port 8889
     content-script.spec.ts         — DOM injection tests
@@ -177,8 +200,18 @@ testing/
   extension-google/
     README.md                      — how the tests attach to a signed-in browser
     playwright.config.ts           — Next.js in online mode; launches no browser
-    fixtures.ts                    — attach over CDP, reload and configure the extension
+    fixtures.ts                    — attach over CDP, configure the extension
+    badge.spec.ts                  — titlebar badge click opens the doc, Sheet or Slides file in docreview
     doc-tab.spec.ts                — badge, extension detection, thread info, comment navigation
+    scratch-doc.spec.ts            — Deleted badge, auto-sync from the Docs sidebar
+    selection.spec.ts              — selection sync both ways, navigation to a resolved comment
+    tabs.spec.ts                   — tab names, navigation and selection on docs with more than one tab
+    two-users.spec.ts              — both test users signed in, each in their own browser
+    page-helper.spec.ts            — the helper that reads comments out of the Docs page
+    tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one
+    sidebar-activity.spec.ts       — replies, edits and deletes in the Docs sidebar reach docreview
+    sheets-slides.spec.ts          — thread info, Open navigation and a reply on a Sheet and a Slides file
+    google-pages.spec.ts           — icons in Google Drive, link on the "You need access" page
   app-multiuser/
     README.md                      — how the two-user tests work
     playwright.config.ts           — Next.js in online mode, one worker, no retries
@@ -186,6 +219,34 @@ testing/
     fixture-threads.spec.ts        — each user's view of the static fixture docs
     suggestion-roundtrip.spec.ts   — suggestions: accept, reject, replies, edit access, cross-tab
     comment-roundtrip.spec.ts      — comments: reply, resolve, return to Inbox
+    read-state.spec.ts             — read state, archived doc returning to Inbox
+    mentions.spec.ts               — @-mentions and muted threads
+    access.spec.ts                 — reviewer loses and regains access; a file is trashed and restored
+    comments-page.spec.ts          — show modes, filters, search, bulk actions
+    doc-list.spec.ts               — doc list row: title, counts, archive
+    doc-list-view.spec.ts          — doc list rows, sorting, filters, search, row actions, toolbar
+    doc-dialogs.spec.ts            — Edit Document, Edit All and Help dialogs
+    doc-list-state.ts              — a known doc list state, and doc list helpers, for the specs that use the list
+    add-doc.spec.ts                — Add page, Add dialog and the /open link
+    signed-out.spec.ts             — redirects to the login page, 401 from the API
+    comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions
+    comments-misc.spec.ts          — count chips, row tint, Untrack and re-add, a withdrawn suggestion
+    rich-doc.spec.ts               — threads inside a table and in a child tab
+    comment-anchors.spec.ts        — Deleted badge, filter and warning from the Docs API, without the extension
+    cross-tab.spec.ts              — changes in one tab reaching another tab
+    comments-view.ts               — show-mode and filter helpers for the comments page specs
+    read-point.spec.ts             — unread counts, per-message read point, folded read messages
+    load-dialog.spec.ts            — Load dialog: scan Drive, pick files, import
+    refresh-menu.spec.ts           — Refresh selected, Refresh from Drive, Full refresh
+    synced-attributes.spec.ts      — stored and served fields of a doc and its threads
+    smart-unarchive.spec.ts        — when an archived doc returns to the Inbox
+    browser-cache.spec.ts          — doc titles cached in the browser, eviction, Clear cache
+    thread-panel-more.spec.ts      — panel status controls, a suggestion's controls and author, links, a failed edit
+    suggestion-kinds.spec.ts       — deletion, replacement and formatting suggestions
+    thread-actions.spec.ts         — edit and delete my comment, Reply & Archive, accept as editor
+    deleted-replies.spec.ts        — read state when replies are deleted
+    tabs.spec.ts                   — threads in both tabs of a two-tab doc
+    sheets-slides.spec.ts          — comments on a Sheet and a Slides file, type filters
   gmail_notifications/
     README.md                      — notification testing guide
     *.eml / *.json                 — sample emails and parsed structures
@@ -193,6 +254,11 @@ testing/
 
 ## Test coverage TODO
 
-See [`TODO.md`](TODO.md) for a list of user-facing behaviors that still need
-e2e test coverage. Grab items from that list when writing new tests, and add
-entries when introducing user-facing changes that aren't yet covered.
+[`TODO.md`](TODO.md) lists user-facing behaviors with their e2e coverage.
+
+- A change to user-facing behavior comes with an e2e test in the same change,
+  whenever that is practical. Check the item off and name the spec in the
+  section's "Files:" line.
+- Add an unchecked entry only for behavior that a test can't practically cover
+  yet, with the reason.
+- Grab unchecked items from the list when writing new tests.

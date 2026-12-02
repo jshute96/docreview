@@ -94,18 +94,23 @@ POST. Full refresh of one doc — fetches metadata, comments, suggestions, and
 document text in parallel. Returns everything the client needs to update both
 the comment list and expanded thread panels without additional fetches.
 `threads` includes the Docs API suggestion threads (keyed by `suggest.xxx`)
-alongside the Drive comment threads (keyed by disco ID).
+alongside the Drive comment threads (keyed by disco ID). For Docs it also returns
+`commentAnchors`, as `/content` does.
 
 Google API: Drive, Docs.
 
 ### `/api/docs/[docId]/content` — Document text and suggestion content
 
 GET. One `documents.get` (see `fetchDocData`) returning
-`{ suggestions, suggestionThreads?, documentText? }`: `suggestions` is display
-content (old/new text, description) keyed by `suggest.xxx`, and
-`suggestionThreads` the Docs API suggestion threads as `Record<suggest.xxx,
-CommentThread>` — absent when the Docs API wouldn't return threads for this
-user. Slides return text only (via Drive export).
+`{ suggestions, suggestionThreads?, documentText?, commentAnchors? }`:
+- `suggestions` is display content (old/new text, description) keyed by `suggest.xxx`.
+- `suggestionThreads` is the Docs API suggestion threads as `Record<suggest.xxx,
+  CommentThread>`, absent when the Docs API wouldn't return threads for this user.
+- `commentAnchors` is each anchored comment's `{ originalContentDeleted, tabName? }`,
+  keyed by comment ID (see "Comment anchors" in `docs/comment-tracking.md`). It is
+  absent when comments can't be read.
+
+Slides return text only (via Drive export).
 
 Google API: Docs (Drive for Slides).
 
@@ -259,6 +264,12 @@ Drive 404 (already deleted) as a 404. As in the reply route, once the write has
 landed, a later failure (restoring `viewedByMeTime`, the re-read) is a 502 saying
 the change was saved.
 
+Drive answers an edit of a comment that was deleted elsewhere with an unnamed
+error, not a 404. So after an edit fails with no clear cause, the route reads the
+comment once more, and answers 404 when it is gone. An edit whose re-read finds
+the comment gone (it was deleted while the edit was saving) is a 404 too. Deleting
+a thread whose `Comment` record is already gone still succeeds.
+
 Editing and deleting a reply re-sync the thread and return `{ comment, threads }`.
 Deleting the whole thread deletes the `Comment` record and returns
 `{ deleted: true }`.
@@ -294,7 +305,7 @@ Google API: Drive, Docs.
 | `GET /threads` | doc-detail page load, cross-tab handler | Yes (Drive) | Fetches all threads as Record + `viewedByMeTime` |
 | `GET /threads?commentId=X` | comment-row expand, cross-tab (targeted) | Yes (Drive; Docs for suggestions) | Fetches one thread as Record |
 | `POST /threads?commentId=X` | comment-row Refresh button | Yes (Drive; Docs for suggestions) | Syncs single thread to DB, returns updated comment + thread |
-| `GET /content` | doc-detail page load, suggestion cross-tab events | Yes (Docs) | Suggestion display content + suggestion threads + doc text |
+| `GET /content` | doc-detail page load, suggestion cross-tab events | Yes (Docs) | Suggestion display content + suggestion threads + doc text + comment anchors |
 | `GET /threads?checkOnly=true` | comment-row background check | Yes (Drive) | Lightweight — just checks `modifiedTime` |
 
 ## Labels

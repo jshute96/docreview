@@ -1,7 +1,7 @@
 #!/usr/bin/env -S npx tsx
 /**
- * Create the fixture Google Docs used by the two-user live tests, and record
- * them in testing/fixtures.json (gitignored).
+ * Create the fixture files (Google Docs, a Sheet and a Slides file) used by the
+ * two-user live tests, and record them in testing/fixtures.json (gitignored).
  *
  * The docs are created once and reused by every test run. This script only
  * creates fixtures that aren't recorded yet, so running it again is a no-op.
@@ -23,19 +23,20 @@ import {
 import {
   createDoc, shareDoc, trashDoc, getDoc, batchUpdate, rangeOf,
   insertTextReq, deleteRangeReq, insertCommentReq, replyReq,
-  acceptSuggestionReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds,
-  type ApiDocument, type ApiPost,
+  acceptSuggestionReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds, addTabReq, createdTabId,
+  addDriveComment, addDriveReply, insertTableReq, tableCellStarts, rangeInDoc,
+  type ApiDocument, type ApiPost, type FileKind,
 } from './shared/google-docs-api';
 
 const USAGE = `Usage: npx tsx testing/setup-fixtures.ts [--recreate <name>]...
 
 Creates the fixture docs that aren't recorded in testing/fixtures.json yet.
 
-  --recreate <name>   Trash the recorded doc (threads, viewer or scratch) and
+  --recreate <name>   Trash the recorded doc (threads, viewer, scratch, tabs, sheet, slides or rich) and
                       create it again.
 `;
 
-const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch'];
+const NAMES: FixtureName[] = ['threads', 'viewer', 'scratch', 'tabs', 'sheet', 'slides', 'rich'];
 
 type Auths = Record<FixtureRole, OAuth2Client>;
 type Emails = Record<FixtureRole, string>;
@@ -158,6 +159,144 @@ async function createScratchDoc(auths: Auths, emails: Emails): Promise<FixtureDo
   return { docId, title, reviewerRole: 'commenter', threads: {} };
 }
 
+// ── "tabs": a comment and a suggestion in each of two doc tabs ──
+//
+// Two open threads per tab on purpose: with exactly one open thread in view the
+// extension can't read any comment IDs (see the known failure in
+// extension-google/scratch-doc.spec.ts).
+
+const SECOND_TAB = 'Second tab';
+const FIRST_TAB_TEXT =
+  'Fixture document with two tabs. Do not edit by hand.\n' +
+  'First tab: the owner made a note about this part.\n' +
+  'First tab: the reviewer proposes extra words.\n';
+const SECOND_TAB_TEXT =
+  'Second tab: the owner made a note about that part.\n' +
+  'Second tab: the reviewer proposes more words.\n';
+
+async function createTabsDoc(auths: Auths, emails: Emails): Promise<FixtureDoc> {
+  const title = 'Docreview fixture: tabs';
+  const { owner, reviewer } = auths;
+  const docId = await createDoc(owner, title);
+  console.log(`  new doc ${docId}`);
+  await batchUpdate(owner, docId, [insertTextReq(1, FIRST_TAB_TEXT)]);
+  const tabId = createdTabId(await batchUpdate(owner, docId, [addTabReq(SECOND_TAB)]));
+  await batchUpdate(owner, docId, [insertTextReq(1, SECOND_TAB_TEXT, tabId)]);
+  await shareDoc(owner, docId, emails.reviewer, 'commenter');
+
+  const [firstComment, secondComment] = createdCommentIds(await batchUpdate(owner, docId, [
+    insertCommentReq(rangeOf(FIRST_TAB_TEXT, 'this part'), 'Owner comment in the first tab.'),
+    insertCommentReq(rangeOf(SECOND_TAB_TEXT, 'that part', 1, tabId), 'Owner comment in the second tab.'),
+  ]));
+  const [firstSuggestion, secondSuggestion] = createdSuggestionIds(await batchUpdate(reviewer, docId, [
+    insertTextReq(rangeOf(FIRST_TAB_TEXT, 'extra words').endIndex, ' in tab one'),
+    insertTextReq(rangeOf(SECOND_TAB_TEXT, 'more words').endIndex, ' in tab two', tabId),
+  ], { suggest: true }));
+
+  const doc = await getDoc(owner, docId);
+  const firstTab = doc.tabs?.[0]?.tabProperties?.title;
+  if (!firstTab) throw new Error('the first tab has no title');
+  return {
+    docId, title, reviewerRole: 'commenter',
+    threads: {
+      commentFirstTab: { ...comment(doc, firstComment, 'owner', 'Owner comment in the first tab.'), tab: firstTab },
+      commentSecondTab: { ...comment(doc, secondComment, 'owner', 'Owner comment in the second tab.'), tab: SECOND_TAB },
+      suggestionFirstTab: { ...suggestion(doc, firstSuggestion, 'reviewer', 'in tab one'), tab: firstTab },
+      suggestionSecondTab: { ...suggestion(doc, secondSuggestion, 'reviewer', 'in tab two'), tab: SECOND_TAB },
+    },
+  };
+}
+
+// ── "sheet" and "slides": static comments on a Google Sheet and a Slides file ──
+//
+// The files stay empty. Their comments are added through the Drive API, which
+// gives them no anchor in the file.
+
+async function createCommentedFile(auths: Auths, emails: Emails, kind: FileKind, label: string): Promise<FixtureDoc> {
+  const title = `Docreview fixture: ${label}`;
+  const { owner, reviewer } = auths;
+  const docId = await createDoc(owner, title, kind);
+  console.log(`  new file ${docId}`);
+  await shareDoc(owner, docId, emails.reviewer, 'commenter');
+
+  const texts = {
+    open: `Owner comment on the ${label}.`,
+    replied: `Reviewer question about the ${label}.`,
+    resolved: `Finished discussion on the ${label}.`,
+  };
+  const open = await addDriveComment(owner, docId, texts.open);
+  const replied = await addDriveComment(reviewer, docId, texts.replied);
+  await addDriveReply(owner, docId, replied, 'Owner answer.');
+  const resolved = await addDriveComment(owner, docId, texts.resolved);
+  await addDriveReply(reviewer, docId, resolved, 'Done.', { resolve: true });
+
+  const thread = (
+    discoId: string, author: FixtureRole, text: string, status: FixtureThreadStatus, repliedBy: FixtureRole[],
+  ): FixtureThread => ({ kind: 'comment', discoId, author, text, status, replies: repliedBy.length, repliedBy });
+  return {
+    docId, title, reviewerRole: 'commenter',
+    threads: {
+      commentOwnerOpen: thread(open, 'owner', texts.open, 'open', []),
+      commentReviewerReplied: thread(replied, 'reviewer', texts.replied, 'open', ['owner']),
+      commentResolved: thread(resolved, 'owner', texts.resolved, 'resolved', ['reviewer']),
+    },
+  };
+}
+
+// ── "rich": a comment and a suggestion inside a table, and in a child tab ──
+
+const CHILD_TAB = 'Child tab';
+const RICH_INTRO =
+  'Fixture document with a table and a child tab. Do not edit by hand.\n' +
+  'Intro paragraph: plain text before the table.\n';
+const RICH_CELLS = ['First cell: the owner made a note in the table.', 'Second cell: the reviewer proposes extra words.'];
+const RICH_CHILD_TEXT =
+  'Child tab: the owner made a note down here.\n' +
+  'Child tab: the reviewer proposes more words.\n';
+
+async function createRichDoc(auths: Auths, emails: Emails): Promise<FixtureDoc> {
+  const title = 'Docreview fixture: rich';
+  const { owner, reviewer } = auths;
+  const docId = await createDoc(owner, title);
+  console.log(`  new doc ${docId}`);
+  await batchUpdate(owner, docId, [insertTextReq(1, RICH_INTRO)]);
+  await batchUpdate(owner, docId, [insertTableReq(1, 2)]);
+  // Fill the cells last one first, so that the earlier cell's index stays right.
+  const cells = tableCellStarts(await getDoc(owner, docId));
+  await batchUpdate(owner, docId, [insertTextReq(cells[1], RICH_CELLS[1]), insertTextReq(cells[0], RICH_CELLS[0])]);
+  const firstTabId = (await getDoc(owner, docId)).tabs?.[0]?.tabProperties?.tabId;
+  if (!firstTabId) throw new Error('the doc has no first tab');
+  const childTabId = createdTabId(await batchUpdate(owner, docId, [addTabReq(CHILD_TAB, firstTabId)]));
+  await batchUpdate(owner, docId, [insertTextReq(1, RICH_CHILD_TEXT, childTabId)]);
+  await shareDoc(owner, docId, emails.reviewer, 'commenter');
+
+  const written = await getDoc(owner, docId);
+  const [tableComment, childComment] = createdCommentIds(await batchUpdate(owner, docId, [
+    insertCommentReq(rangeInDoc(written, 'in the table'), 'Owner comment in the table.'),
+    insertCommentReq(rangeInDoc(written, 'down here'), 'Owner comment in the child tab.'),
+  ]));
+  const afterCell = rangeInDoc(written, 'extra words');
+  const afterChild = rangeInDoc(written, 'more words');
+  const [tableSuggestion, childSuggestion] = createdSuggestionIds(await batchUpdate(reviewer, docId, [
+    // The two places are in different tabs, so the order of the requests doesn't matter.
+    insertTextReq(afterChild.endIndex, ' in the child tab', afterChild.tabId),
+    insertTextReq(afterCell.endIndex, ' in a cell'),
+  ], { suggest: true })).reverse();
+
+  const doc = await getDoc(owner, docId);
+  const firstTab = doc.tabs?.[0]?.tabProperties?.title;
+  if (!firstTab) throw new Error('the first tab has no title');
+  return {
+    docId, title, reviewerRole: 'commenter',
+    threads: {
+      commentTable: { ...comment(doc, tableComment, 'owner', 'Owner comment in the table.'), tab: firstTab },
+      commentChildTab: { ...comment(doc, childComment, 'owner', 'Owner comment in the child tab.'), tab: CHILD_TAB },
+      suggestionTable: { ...suggestion(doc, tableSuggestion, 'reviewer', 'in a cell'), tab: firstTab },
+      suggestionChildTab: { ...suggestion(doc, childSuggestion, 'reviewer', 'in the child tab'), tab: CHILD_TAB },
+    },
+  };
+}
+
 // ── Recording thread state from what Google returns ──
 
 function repliedBy(replies: ApiPost[] | undefined): FixtureRole[] {
@@ -194,6 +333,10 @@ const CREATORS: Record<FixtureName, (auths: Auths, emails: Emails) => Promise<Fi
   threads: createThreadsDoc,
   viewer: createViewerDoc,
   scratch: createScratchDoc,
+  tabs: createTabsDoc,
+  sheet: (auths, emails) => createCommentedFile(auths, emails, 'spreadsheet', 'sheet'),
+  slides: (auths, emails) => createCommentedFile(auths, emails, 'presentation', 'slides'),
+  rich: createRichDoc,
 };
 
 async function main() {

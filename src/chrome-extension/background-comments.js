@@ -23,6 +23,24 @@ var pendingCommentIds = new Map();
 var commentSyncTimers = new Map(); // key -> { timerId, pending, commentType?, googleCommentId? }
 var COMMENT_SYNC_COOLDOWN = 1000;
 
+// --- Settle sync ---
+// Google doesn't always serve an action back at once: a sync made a second
+// after a reply can read the comment without the reply, and one made right
+// after an accept or reject can read the suggestion as still open. So each
+// sync is followed by one more with the same hints a few seconds later.
+// Another sync for the same key in that time restarts the wait.
+var commentSettleTimers = new Map(); // key -> timerId
+var COMMENT_SETTLE_DELAY = 4000;
+
+function scheduleSettleSync(key, docId, commentType, googleCommentId) {
+  clearTimeout(commentSettleTimers.get(key));
+  commentSettleTimers.set(key, setTimeout(function() {
+    commentSettleTimers.delete(key);
+    console.log('[background] settle sync for', docId + syncLabel(commentType, googleCommentId));
+    fireCommentSync(docId, commentType, googleCommentId, true);
+  }, COMMENT_SETTLE_DELAY));
+}
+
 function syncLabel(commentType, googleCommentId) {
   var parts = [];
   if (commentType === 'suggestion') parts.push('suggestion');
@@ -77,12 +95,15 @@ function notifyDocreviewTabs(baseUrl, docId, commentType, googleCommentId, threa
   });
 }
 
-function fireCommentSync(docId, commentType, googleCommentId) {
+// `settle` marks the follow-up sync (see scheduleSettleSync). The server then
+// reads the comment once, without waiting for a recent modified time.
+function fireCommentSync(docId, commentType, googleCommentId, settle) {
   chrome.storage.sync.get({ baseUrl: DEFAULTS.baseUrl }, function(config) {
     var url = config.baseUrl + '/api/docs/sync-comments/' + docId;
     var body = {};
     if (commentType) body.commentType = commentType;
     if (googleCommentId) body.googleCommentId = googleCommentId;
+    if (settle) body.settle = true;
     var fetchOpts = { method: 'POST', credentials: 'include' };
     if (commentType || googleCommentId) {
       fetchOpts.headers = { 'Content-Type': 'application/json' };

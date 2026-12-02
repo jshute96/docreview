@@ -7,6 +7,7 @@
  */
 
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import type { DocStatus } from '@prisma/client';
 import { getTestDb } from './test-db';
 import { TEST_BASE_URL } from './test-env';
 
@@ -59,6 +60,42 @@ export async function ensureTracked(user: AppUser, googleDocId: string): Promise
   return (await findDocId(user, googleDocId)) ?? addDoc(user, googleDocId);
 }
 
+/** The Inbox status of a user's docreview record of a doc. */
+export async function docStatus(docId: string): Promise<DocStatus | undefined> {
+  return (await getTestDb().doc.findUnique({ where: { docId }, select: { status: true } }))?.status;
+}
+
+/** Move a user's docreview record of a doc to the Inbox or out of it. */
+export async function setDocStatus(user: AppUser, docId: string, status: DocStatus): Promise<void> {
+  const res = await user.api.patch(`${TEST_BASE_URL}/api/docs/${docId}`, { data: { status } });
+  expect(res.ok(), `setting the doc's status as ${user.role ?? 'the test user'} returned ${res.status()}`).toBe(true);
+}
+
+/** Sync a user's docreview record of a doc with Google, if they track it. */
+export async function syncDocRecord(user: AppUser, googleDocId: string): Promise<void> {
+  const docId = await findDocId(user, googleDocId);
+  if (!docId) return;
+  const res = await user.api.post(`${TEST_BASE_URL}/api/docs/${docId}/refresh`);
+  expect(res.ok(), `refreshing the doc as ${user.role ?? 'the test user'} returned ${res.status()}`).toBe(true);
+  await res.body(); // the route answers as a stream, which ends when the sync is done
+}
+
+/**
+ * Take a filter button that is off to "exclude". That needs two clicks less
+ * than a second apart: a later second click turns the filter off instead. An
+ * excluded filter shows a strike across its button, so check for that, and
+ * click twice again if the pair came out too slow.
+ */
+export async function clickToExclude(button: Locator): Promise<void> {
+  const strike = button.locator('span[aria-hidden]');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await button.click();
+    await button.click();
+    if (await strike.count() > 0) return;
+  }
+  await expect(strike, 'the filter button shows its "exclude" strike').toHaveCount(1);
+}
+
 // ── Comments page ──
 
 /** Click Refresh on the comments page and wait for the refresh request to finish. */
@@ -74,6 +111,21 @@ export async function refreshComments(page: Page): Promise<void> {
   await expect(page.locator('button[title="Refresh comments"] svg.animate-spin')).toBeHidden();
 }
 
+/**
+ * Refresh the comments page until `arrived` reports that a change made through
+ * a Google API has reached docreview, for at most three refreshes a few seconds
+ * apart. A write to Google isn't always visible to the next read, more so when
+ * it was made through one API and is read through another. Assert on the state
+ * afterwards: this returns after the last refresh whether or not it arrived.
+ */
+export async function refreshCommentsUntil(page: Page, arrived: () => Promise<boolean>): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await page.waitForTimeout(3000);
+    await refreshComments(page);
+    if (await arrived()) return;
+  }
+}
+
 /** Open a doc's comments page in `page` and wait until it can be used. */
 export async function gotoComments(page: Page, docId: string): Promise<void> {
   // The page fetches the doc's threads from an effect, so that response shows
@@ -84,11 +136,27 @@ export async function gotoComments(page: Page, docId: string): Promise<void> {
   ]);
 }
 
+/**
+ * Open a doc's comments page, refresh it until `arrived` reports that a change
+ * made through a Google API has reached docreview (see `refreshCommentsUntil`),
+ * and show all threads, closed ones included.
+ */
+export async function openCommentsUntil(user: { page: Page }, docId: string, arrived: () => Promise<boolean>): Promise<void> {
+  await gotoComments(user.page, docId);
+  await refreshCommentsUntil(user.page, arrived);
+  await showAllThreads(user.page);
+}
+
 /** Open a doc's comments page, refresh it from Google and show all threads, closed ones included. */
 export async function openComments(user: { page: Page }, docId: string): Promise<void> {
   await gotoComments(user.page, docId);
   await refreshComments(user.page);
   await showAllThreads(user.page);
+}
+
+/** Switch the comments page to show only unresolved threads, whatever their Inbox status. */
+export async function showOpenThreads(page: Page): Promise<void> {
+  await page.locator('button[title^="Show all unresolved comments"]').click();
 }
 
 /** Switch the comments page to show all threads, including resolved and archived ones. */

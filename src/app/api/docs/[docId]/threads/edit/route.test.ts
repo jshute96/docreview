@@ -1,15 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
+const txDeleteMany = vi.hoisted(() => vi.fn());
+
 vi.mock("@/auth", () => ({
   auth: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     doc: { findUnique: vi.fn() },
-    comment: { findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), update: vi.fn() },
+    comment: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
-      fn({ comment: { delete: vi.fn() } })
+      fn({ comment: { deleteMany: txDeleteMany } })
     ),
   },
 }));
@@ -22,6 +24,7 @@ vi.mock("@/lib/google-drive", async () => {
     editReply: vi.fn(),
     deleteComment: vi.fn(),
     deleteReply: vi.fn(),
+    fetchThreadDetail: vi.fn(),
     // The viewedByMeTime pin is exercised by the reply route; here it just runs
     // the wrapped write so these tests don't need Drive file mocks.
     withViewedTimePinned: vi.fn(async (_a: unknown, _b: unknown, _c: unknown, fn: () => unknown) => fn()),
@@ -41,7 +44,7 @@ vi.mock("@/lib/docs-suggestion-threads", async () => {
 import { PATCH, DELETE } from "./route";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { editComment, editReply, deleteComment, deleteReply, withViewedTimePinned } from "@/lib/google-drive";
+import { editComment, editReply, deleteComment, deleteReply, fetchThreadDetail, withViewedTimePinned } from "@/lib/google-drive";
 import { syncSingleComment, syncSingleSuggestion } from "@/lib/sync-comments";
 import { editSuggestionReply, deleteSuggestionReply, findSuggestionReplyIndex } from "@/lib/docs-suggestion-threads";
 
@@ -50,7 +53,6 @@ const mockDoc = prisma.doc as unknown as { findUnique: ReturnType<typeof vi.fn> 
 const mockComment = prisma.comment as unknown as {
   findFirst: ReturnType<typeof vi.fn>;
   findUnique: ReturnType<typeof vi.fn>;
-  delete: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 };
 
@@ -157,6 +159,60 @@ describe("PATCH /api/docs/[docId]/threads/edit", () => {
     expect((await res.json()).error).toMatch(/was saved/i);
   });
 
+  // Drive answers an edit of a deleted comment with an unnamed error, not a 404.
+  it("reports an edit of a comment that was deleted elsewhere as gone, and drops its row", async () => {
+    vi.mocked(editComment).mockRejectedValue(new Error("Unknown Error."));
+    vi.mocked(fetchThreadDetail).mockResolvedValue(null);
+    txDeleteMany.mockResolvedValue({ count: 1 });
+    const res = await PATCH(makeReq("PATCH", { commentId: "disco1", content: "hi" }), makeParams("d1"));
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe("This comment no longer exists in the document.");
+    expect(txDeleteMany).toHaveBeenCalledWith({ where: { docId: "d1", googleCommentId: "disco1", type: "COMMENT" } });
+    // A read only: the row of a comment that is still there must not be re-synced here.
+    expect(syncSingleComment).not.toHaveBeenCalled();
+  });
+
+  it("treats a 404 on the re-read as gone too", async () => {
+    vi.mocked(editComment).mockRejectedValue(new Error("Unknown Error."));
+    vi.mocked(fetchThreadDetail).mockRejectedValue(driveError(404));
+    txDeleteMany.mockResolvedValue({ count: 0 });
+    const res = await PATCH(makeReq("PATCH", { commentId: "disco1", content: "hi" }), makeParams("d1"));
+    expect(res.status).toBe(404);
+  });
+
+  it("keeps the general failure when the comment is still there after an unnamed error", async () => {
+    vi.mocked(editComment).mockRejectedValue(new Error("Unknown Error."));
+    vi.mocked(fetchThreadDetail).mockResolvedValue({ comment: {}, thread: {} } as never);
+    const res = await PATCH(makeReq("PATCH", { commentId: "disco1", content: "hi" }), makeParams("d1"));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe("Failed to edit comment");
+    expect(txDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps the general failure when the re-read fails for another reason", async () => {
+    vi.mocked(editComment).mockRejectedValue(new Error("Unknown Error."));
+    vi.mocked(fetchThreadDetail).mockRejectedValue(driveError(500));
+    const res = await PATCH(makeReq("PATCH", { commentId: "disco1", content: "hi" }), makeParams("d1"));
+    expect(res.status).toBe(502);
+    expect(txDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("doesn't re-read the comment after a refusal that already has a cause", async () => {
+    vi.mocked(editComment).mockRejectedValue(driveError(403));
+    await PATCH(makeReq("PATCH", { commentId: "disco1", content: "hi" }), makeParams("d1"));
+    expect(fetchThreadDetail).not.toHaveBeenCalled();
+  });
+
+  // A delete of the same comment landed while the edit was saving.
+  it("reports the comment as gone when it vanished between the edit and the re-read", async () => {
+    vi.mocked(syncSingleComment).mockResolvedValue({
+      comment: null, created: false, updated: false, deleted: true, shouldUnarchive: false,
+    } as unknown as Awaited<ReturnType<typeof syncSingleComment>>);
+    const res = await PATCH(makeReq("PATCH", { commentId: "disco1", content: "hi" }), makeParams("d1"));
+    expect(editComment).toHaveBeenCalled();
+    expect(res.status).toBe(404);
+  });
+
   it("says 'replies' when a reply edit is refused", async () => {
     vi.mocked(editReply).mockRejectedValue(driveError(403));
     const res = await PATCH(makeReq("PATCH", { commentId: "disco1", replyId: "r1", content: "hi" }), makeParams("d1"));
@@ -195,6 +251,8 @@ describe("DELETE /api/docs/[docId]/threads/edit", () => {
     expect(await res.json()).toEqual({ deleted: true });
     // The row is gone, so there is nothing left to re-sync from Drive.
     expect(syncSingleComment).not.toHaveBeenCalled();
+    // deleteMany, so a row that an overlapping edit already removed isn't an error.
+    expect(txDeleteMany).toHaveBeenCalledWith({ where: { commentId: "c1" } });
   });
 
   it("marks a reply delete as a self-edit too", async () => {

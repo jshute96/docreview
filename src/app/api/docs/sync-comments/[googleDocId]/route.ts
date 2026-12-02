@@ -50,7 +50,7 @@ export async function POST(
 
     const t0 = Date.now();
     const hints = (commentType || googleCommentId)
-      ? { commentType, googleCommentId } : undefined;
+      ? { commentType, googleCommentId, settle: body.settle === true } : undefined;
     try {
       const result = await syncComments(doc, driveAuth, userEmail, undefined, hints);
       await unarchiveDocIfNeeded(doc.docId, doc.status, result.shouldUnarchive);

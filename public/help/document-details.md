@@ -25,7 +25,7 @@ Below the show mode buttons, badge filters let you narrow the list further. Each
 - **Assigned** -- Comments assigned to you (only shown if any exist).
 - **@Mentioned** -- Comments where you were @mentioned (only shown if any exist).
 - **Resolved** -- Filter by resolved/unresolved state.
-- **Deleted** -- Comments whose original text was deleted from the document (they no longer appear in Google Docs). Only shown when the browser extension has reported at least one such comment.
+- **Deleted** -- Comments whose original text was deleted from the document (they no longer appear in Google Docs). Only shown when at least one comment is in this state. For suggestions, this needs the browser extension.
 - **Unread** -- Comments with messages you have not read yet (usually because someone else commented last).
 - **Starred** -- Comment-level stars.
 - **Suggestions** -- Tracked changes from Google Docs suggestion mode.

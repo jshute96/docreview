@@ -1,9 +1,10 @@
 import type { CommentThread } from "@/lib/google-drive";
 
 /**
- * Message shown when the browser extension reports that the text a thread
- * was anchored to has been deleted from the document (so Google Docs no
- * longer shows the thread in the margin). Returns undefined when the thread
+ * Message shown when the Docs API (comments) or the browser extension
+ * (comments and suggestions) reports that the text a thread was anchored to
+ * has been deleted from the document, so Google Docs no longer shows the
+ * thread in the margin. Returns undefined when the thread
  * is not known to be orphaned.
  *
  * Shared by the expanded thread panel (inline warning) and the collapsed

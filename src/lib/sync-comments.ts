@@ -115,6 +115,10 @@ export interface SyncHints {
   commentType?: ExtCommentType;
   /** Google Drive comment ID (disco ID) — fetch only this comment instead of all. */
   googleCommentId?: string;
+  /** This is the extension's follow-up sync, a few seconds after the action.
+   *  The comment's modified time is no longer recent by then, so the read is
+   *  not repeated to wait for a recent one. */
+  settle?: boolean;
 }
 
 // --- Single-comment sync ---
@@ -210,7 +214,8 @@ export async function syncSingleComment(
   if (!result) {
     if (existing) {
       await prisma.$transaction(async (tx) => {
-        await tx.comment.delete({ where: { commentId: existing.commentId } });
+        // deleteMany: a request running at the same time can have removed the row.
+        await tx.comment.deleteMany({ where: { commentId: existing.commentId } });
         await bumpLastCommentActivity(doc.docId, [new Date()], tx);
       });
       return { comment: null, deleted: true, created: false, updated: false, shouldUnarchive: false };
@@ -330,7 +335,7 @@ export async function syncComments(
   // Uses a targeted DB lookup + single Drive API call instead of batch-fetching.
   if (!skipComments && hints?.googleCommentId) {
     try {
-      const result = await syncSingleComment(doc, hints.googleCommentId, driveAuth, { expectRecentComment: true, userEmail });
+      const result = await syncSingleComment(doc, hints.googleCommentId, driveAuth, { expectRecentComment: !hints.settle, userEmail });
       // A 403 on the targeted fetch says nothing about the rest of the doc, so
       // fall through to the full sync — it stamps sync time and flags the denial.
       if (!result.permissionDenied) {
@@ -821,11 +826,16 @@ function buildCommentUpdate(
   // message". A timestamp move that isn't real activity (a self-edit) doesn't
   // count, which is what keeps the user's own edit from marking their thread
   // unread.
+  // A new reply slot counts even when the timestamp didn't move: Drive can
+  // serve a comment with its new modifiedTime a moment before it serves the
+  // reply that caused it, so one sync stores the time and the next one finds
+  // the reply. Without this, the user's own reply would stay unread.
+  const newSlotsArrived = c.replySlotCount > existing.replySlotCount;
   const effectiveReadSlotCount = nextReadSlotCount({
     storedCount: existing.readSlotCount,
     oldReplySlotCount: existing.replySlotCount,
     replyDeleted: c.replyDeleted,
-    hasActivity: modifiedChanged && activity,
+    hasActivity: (modifiedChanged || newSlotsArrived) && activity,
     iActedLast: c.isRead,
   });
   // The same boundary in render space, cached so the docs table can count
