@@ -224,10 +224,21 @@ when the Docs API won't return suggestion threads, for the same reason as above.
 ### `/api/docs/[docId]/threads/reply` — Reply to thread
 
 POST `{ commentId, content?, resolve?, suggestionAction? }`. Posts a reply,
-optionally resolving or reopening the thread. Reads `viewedByMeTime` before and
-after the write, and sets it back if the write moved it, so that the write
-doesn't mark the doc as viewed in Drive. The time is not written back when it
-is unchanged: after such an update, Drive moves the time to now.
+optionally resolving or reopening the thread.
+
+**Viewed time:** a write to Google can change `viewedByMeTime`, the time Drive
+records for the user's last view of the doc. The route keeps the time as it was
+before the write (`withViewedTimePinned`):
+
+- It reads the time before the write and again right after it. If the two
+  differ, it writes the earlier time back.
+- If the two are the same, it writes nothing. Writing a time that the file
+  already has makes Drive change the time to now.
+- A write to a suggestion changes the time only 1 to 3 seconds after the write
+  has finished, which the read right after the write is too early to see. For
+  a suggestion, the route therefore reads the time two more times, 3 and 6
+  seconds after the write, and writes the earlier time back if it changed.
+  These two reads run after the response has been sent.
 
 **Suggestions** go through the Docs API's `batchUpdate` instead: `content`
 becomes an `addCommentReply`, and `suggestionAction: "accept" | "reject"` an
@@ -258,8 +269,9 @@ Google API: Drive (Docs for suggestions).
 
 `PATCH { commentId, replyId?, content }` edits the text of a comment or one of
 its replies. `DELETE { commentId, replyId? }` deletes a reply, or the whole
-thread when `replyId` is omitted. Both pin `viewedByMeTime` like the reply
-route.
+thread when `replyId` is omitted. Both keep `viewedByMeTime` unchanged the same
+way as the reply route, including the two later reads for a reply on a
+suggestion.
 
 Drive only permits these on entries the signed-in user authored, so a Drive 403
 is returned as a 403 with an ownership message rather than a generic 502, and a

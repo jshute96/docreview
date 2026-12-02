@@ -567,12 +567,13 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Reply & Resolve
 
-**Files:** `app-live/comments.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`
+**Files:** `app-live/comments.spec.ts`, `app-multiuser/comment-roundtrip.spec.ts`, `app-multiuser/suggestion-roundtrip.spec.ts`
 
 - [x] Reply posts to Google Drive, syncs back
 - [x] Resolve posts to Drive, syncs back
 - [x] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive)
-- [ ] viewedByMeTime pinned during a reply or an action on a suggestion (not working: the Docs API moves the time a second or two after the write returns, after docreview has read it)
+- [x] viewedByMeTime pinned during a reply on a suggestion
+- [ ] viewedByMeTime pinned during accept or reject of a suggestion, and during edit or delete of a reply on a suggestion (no test: each would add a 9 second wait and more writes to Google for a code path the reply test already runs)
 
 ---
 

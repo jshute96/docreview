@@ -10,7 +10,7 @@
 
 import { CommentStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { getDoc, docText, batchUpdate, replyReq, acceptSuggestionReq, deleteSuggestionReq, GOOGLE_POLL } from '../shared/google-docs-api';
+import { getDoc, docText, batchUpdate, replyReq, acceptSuggestionReq, deleteSuggestionReq, viewedByMeTime, GOOGLE_POLL } from '../shared/google-docs-api';
 import { suggestWord, tidyScratchDoc } from '../shared/scratch';
 import {
   test, expect, ensureTracked, gotoComments, openComments, refreshComments, showAllThreads,
@@ -123,6 +123,24 @@ test.describe('Suggestion round trips', () => {
     expect(await dbSuggestion(owner, googleDocId, suggestionId)).toMatchObject({
       resolved: true, status: CommentStatus.ARCHIVED,
     });
+  });
+
+  test('a reply on a suggestion from docreview leaves the time the doc was last viewed in Drive unchanged', async ({ owner, reviewer }) => {
+    const { docId: googleDocId } = getFixtureDoc('scratch');
+    const word = uniqueWord('seen');
+    const reviewerDocId = await ensureTracked(reviewer, googleDocId);
+    const suggestionId = await suggestWord(owner, word);
+    await openComments(reviewer, reviewerDocId);
+    const row = threadRow(reviewer.page, word);
+    await expandThread(row);
+
+    const viewedBefore = await viewedByMeTime(reviewer.google, googleDocId);
+    await row.locator('textarea[placeholder="Reply..."]').fill(`Reviewer reply about ${word}`);
+    await row.getByTitle('Reply to this suggestion').click();
+    await expect.poll(async () => (await dbSuggestion(reviewer, googleDocId, suggestionId))?.replyCount, { timeout: 30_000 }).toBe(1);
+    // Docreview reads the time again 3 and 6 seconds after the write and sets it back if it moved.
+    await reviewer.page.waitForTimeout(9000);
+    expect(await viewedByMeTime(reviewer.google, googleDocId)).toBe(viewedBefore);
   });
 
   test('a suggestion withdrawn by its author is resolved on the next refresh', async ({ owner, reviewer }) => {

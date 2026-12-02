@@ -35,7 +35,7 @@ vi.mock("@/lib/docs-suggestion-threads", async () => {
 import { POST } from "./route";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { replyToComment } from "@/lib/google-drive";
+import { replyToComment, withViewedTimePinned } from "@/lib/google-drive";
 import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { writeSuggestion } from "@/lib/docs-suggestion-threads";
 import { OfflineModeError } from "@/lib/offline";
@@ -148,6 +148,8 @@ describe("POST /api/docs/[docId]/threads/reply — suggestions", () => {
     const res = await POST(makeReq({ commentId: "suggest.x", content: " looks good ", suggestionAction: "accept" }), params);
     expect(res.status).toBe(200);
     expect(writeSuggestion).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", { reply: "looks good", action: "accept" });
+    // A Docs API write moves the viewed time late, so the pin watches for it.
+    expect(withViewedTimePinned).toHaveBeenLastCalledWith(undefined, "gdoc1", expect.any(String), expect.any(Function), { lateViewFor: "u1" });
     expect(replyToComment).not.toHaveBeenCalled();
     const data = await res.json();
     expect(data.threads).toHaveProperty("suggest.x");

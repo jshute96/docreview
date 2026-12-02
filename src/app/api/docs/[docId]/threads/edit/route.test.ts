@@ -305,6 +305,7 @@ describe("suggestion replies", () => {
     const res = await PATCH(makeReq("PATCH", { commentId: "suggest.x", replyId: "doco.r1", content: "new" }), makeParams("d1"));
     expect(res.status).toBe(200);
     expect(editSuggestionReply).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", "doco.r1", "new");
+    expect(withViewedTimePinned).toHaveBeenLastCalledWith(undefined, "gdoc1", expect.any(String), expect.any(Function), { lateViewFor: "u1" });
     expect(editReply).not.toHaveBeenCalled();
     expect((await res.json()).threads).toHaveProperty("suggest.x");
   });
@@ -313,6 +314,7 @@ describe("suggestion replies", () => {
     const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r1" }), makeParams("d1"));
     expect(res.status).toBe(200);
     expect(deleteSuggestionReply).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", "doco.r1");
+    expect(withViewedTimePinned).toHaveBeenLastCalledWith(undefined, "gdoc1", expect.any(String), expect.any(Function), { lateViewFor: "u1" });
   });
 
   it("moves the stored read boundary down past a deleted reply that was read", async () => {

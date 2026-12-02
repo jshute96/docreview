@@ -278,7 +278,7 @@ export async function PATCH(
         await withViewedTimePinned(driveAuth, doc.googleDocId, `edit suggestion reply=${replyId}`, async () => {
           await editSuggestionReply(driveAuth, doc.googleDocId, suggestionId, replyId!, content);
           writeLanded = true;
-        });
+        }, { lateViewFor: userId });
         return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
       } catch (err) {
         return errorResponseForEditOrDelete(err, "edit", "reply", docId, commentId, { isSuggestion: true, writeLanded });
@@ -350,7 +350,7 @@ export async function DELETE(
           // Shift right away, before anything else that can throw: skipping it
           // would make the next sync credit the next unread reply as read.
           if (replyIndex !== null) await shiftCountsForDeletedReply(record.commentId, replyIndex);
-        });
+        }, { lateViewFor: userId });
         return NextResponse.json(await resyncSuggestionAfterWrite(doc, suggestionId, driveAuth, userEmail));
       } catch (err) {
         return errorResponseForEditOrDelete(err, "delete", "reply", docId, commentId, { isSuggestion: true, writeLanded });

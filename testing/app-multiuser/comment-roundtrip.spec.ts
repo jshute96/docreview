@@ -111,7 +111,6 @@ test.describe('Comment round trips', () => {
     await row.getByTitle('Reply to this comment').click();
     await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount, { timeout: 30_000 }).toBe(1);
     await reviewer.page.waitForTimeout(3000);
-    // The test reads the view time here, before any Docs API read as the reviewer, because such a read may count as a view.
     expect(await viewedByMeTime(reviewer.google, googleDocId)).toBe(viewedBefore);
   });
 });

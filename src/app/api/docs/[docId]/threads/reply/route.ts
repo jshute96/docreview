@@ -152,7 +152,7 @@ async function replyToSuggestionRoute(
     await withViewedTimePinned(driveAuth, doc.googleDocId, `${action ?? "reply"} suggestion=${suggestionId}`, async () => {
       await writeSuggestion(driveAuth, doc.googleDocId, suggestionId, { reply: trimmed || undefined, action });
       writeLanded = true;
-    });
+    }, { lateViewFor: userId });
 
     const result = await syncSingleSuggestion(doc, suggestionId, driveAuth, userEmail);
     if (result.unavailable) throw new PostWriteError(new Error(`suggestion threads unavailable (${result.unavailable})`));

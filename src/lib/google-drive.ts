@@ -1057,6 +1057,19 @@ export async function deleteReply(
 }
 
 /**
+ * Waits between the delayed reads of viewedByMeTime after a Docs API write.
+ * Drive was measured to move the time 1 to 3 seconds after such a write.
+ */
+const LATE_VIEW_WAITS_MS = [3000, 3000];
+
+/**
+ * The viewed times that a delayed restore is still watching, by user and file.
+ * `time` is the time from before the first write. A new write to the same file
+ * takes it over with a new `token`, and the older watcher then stops.
+ */
+const lateViewWatches = new Map<string, { time: string; token: symbol }>();
+
+/**
  * Runs a comment write with the file's viewedByMeTime pinned: reads it before
  * and after the write, and sets it back if the write moved it. A write that
  * marks the doc as viewed in Drive would clear its unread state even though
@@ -1066,15 +1079,18 @@ export async function deleteReply(
  * the time it already has, Drive moves the time to now about a second later,
  * so an unconditional restore marks the doc as viewed.
  *
- * Not covered: a write through the Docs API (replies and actions on
- * suggestions) moves the time a second or two after it returns, which is
- * after the read here.
+ * A write through the Docs API (replies and actions on suggestions) moves the
+ * time 1 to 3 seconds after it returns, which is after the read here. Pass
+ * `lateViewFor` (the user's ID) for such a write: the time is then read again
+ * a few seconds later, after this function has returned, and set back if it
+ * moved.
  */
 export async function withViewedTimePinned<T>(
   auth: Awaited<ReturnType<typeof getDriveClient>>,
   googleDocId: string,
   label: string,
   fn: () => Promise<T>,
+  opts: { lateViewFor?: string } = {},
 ): Promise<T> {
   const drive = createDrive({ version: "v3", auth });
   const getViewed = async () => {
@@ -1085,22 +1101,58 @@ export async function withViewedTimePinned<T>(
     });
     return r.data.viewedByMeTime ?? null;
   };
+  const setViewed = (time: string) => drive.files.update({
+    fileId: googleDocId,
+    requestBody: { viewedByMeTime: time },
+    fields: "viewedByMeTime",
+  });
   const fmt = (t: string | null) => (t ? formatDate(new Date(t)) : "null");
 
-  const viewedBefore = await getViewed();
+  // While an earlier write to this file is still being watched, the time in
+  // Drive may already be the moved one. The time to keep is the watched one.
+  const watchKey = opts.lateViewFor ? `${opts.lateViewFor}:${googleDocId}` : null;
+  const watched = watchKey ? lateViewWatches.get(watchKey)?.time : undefined;
+  const viewedBefore = watched ?? await getViewed();
   logInfo(`[ViewedPin] Before ${label}: viewedByMeTime=${fmt(viewedBefore)} (doc=${googleDocId})`);
 
-  const result = await fn();
+  // Registered before the write, so that a write that overlaps this one keeps
+  // the same time. The delayed reads start when the write ends, also when it
+  // throws: a write can fail after it has landed in Google.
+  const token = Symbol(label);
+  const watching = !!(watchKey && viewedBefore);
+  if (watching) lateViewWatches.set(watchKey!, { time: viewedBefore!, token });
+  const stillWatching = () => lateViewWatches.get(watchKey!)?.token === token;
+  const watchForLateView = async () => {
+    try {
+      for (const wait of LATE_VIEW_WAITS_MS) {
+        await new Promise((r) => setTimeout(r, wait));
+        if (!stillWatching()) return;
+        const viewedLater = await getViewed();
+        if (viewedLater !== viewedBefore && stillWatching()) {
+          await setViewed(viewedBefore!);
+          logInfo(`[ViewedPin] Restored viewedByMeTime to ${fmt(viewedBefore)} after ${label}: it had moved to ${fmt(viewedLater)}`);
+        }
+      }
+    } catch (err) {
+      logWarning(`[ViewedPin] Delayed check after ${label} failed (doc=${googleDocId}):`, err);
+    } finally {
+      if (stillWatching()) lateViewWatches.delete(watchKey!);
+    }
+  };
+
+  let result: T;
+  try {
+    result = await fn();
+  } finally {
+    // Not awaited: the caller's response doesn't wait for these reads.
+    if (watching) void watchForLateView();
+  }
 
   const viewedAfter = await getViewed();
   logInfo(`[ViewedPin] After ${label}: viewedByMeTime=${fmt(viewedAfter)} (was ${fmt(viewedBefore)})`);
 
   if (viewedBefore && viewedAfter !== viewedBefore) {
-    await drive.files.update({
-      fileId: googleDocId,
-      requestBody: { viewedByMeTime: viewedBefore },
-      fields: "viewedByMeTime",
-    });
+    await setViewed(viewedBefore);
     const viewedRestored = await getViewed();
     logInfo(`[ViewedPin] Restored viewedByMeTime to ${fmt(viewedBefore)}, verified ${fmt(viewedRestored)}`);
   }

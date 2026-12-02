@@ -727,4 +727,91 @@ describe("withViewedTimePinned", () => {
 
     expect(filesUpdate).not.toHaveBeenCalled();
   });
+  describe("with lateViewFor", () => {
+    const before = "2026-01-01T00:00:00.000Z";
+    const moved = "2026-01-02T00:00:00.000Z";
+
+    it("sets the time back when it moves a few seconds after the write", async () => {
+      vi.useFakeTimers();
+      try {
+        // Unchanged before and right after the write, moved at the first delayed read.
+        filesGet.mockReset()
+          .mockResolvedValueOnce(viewed(before))
+          .mockResolvedValueOnce(viewed(before))
+          .mockResolvedValueOnce(viewed(moved))
+          .mockResolvedValue(viewed(before));
+        filesUpdate.mockReset().mockResolvedValue({});
+
+        await withViewedTimePinned(auth, "docLate1", "reply", async () => "done", { lateViewFor: "u1" });
+        expect(filesUpdate).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(filesUpdate).toHaveBeenCalledTimes(1);
+        expect(filesUpdate).toHaveBeenCalledWith(expect.objectContaining({ requestBody: { viewedByMeTime: before } }));
+
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(filesUpdate).toHaveBeenCalledTimes(1);
+        expect(filesGet).toHaveBeenCalledTimes(4);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the first write's time when a second write comes during the watch", async () => {
+      vi.useFakeTimers();
+      try {
+        filesGet.mockReset()
+          .mockResolvedValueOnce(viewed(before))   // first write: before
+          .mockResolvedValueOnce(viewed(before))   // first write: after
+          .mockResolvedValue(viewed(moved));       // from here on Drive shows the moved time
+        filesUpdate.mockReset().mockResolvedValue({});
+
+        await withViewedTimePinned(auth, "docLate2", "reply", async () => "one", { lateViewFor: "u1" });
+        await vi.advanceTimersByTimeAsync(1000);
+        // The second write doesn't read a new "before": it restores to the first one.
+        await withViewedTimePinned(auth, "docLate2", "accept", async () => "two", { lateViewFor: "u1" });
+
+        expect(filesUpdate).toHaveBeenCalledWith(expect.objectContaining({ requestBody: { viewedByMeTime: before } }));
+        expect(filesUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ requestBody: { viewedByMeTime: moved } }));
+        await vi.advanceTimersByTimeAsync(10_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("still checks later when the write throws, and logs a failed check without rejecting", async () => {
+      vi.useFakeTimers();
+      try {
+        filesGet.mockReset()
+          .mockResolvedValueOnce(viewed(before))
+          .mockRejectedValue(new Error("drive down"));
+        filesUpdate.mockReset();
+
+        await expect(withViewedTimePinned(auth, "docLate4", "reply", async () => { throw new Error("write failed"); }, { lateViewFor: "u1" }))
+          .rejects.toThrow("write failed");
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        // The "before" read and one delayed read, which failed and ended the watch.
+        expect(filesGet).toHaveBeenCalledTimes(2);
+        expect(filesUpdate).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not read again later without lateViewFor", async () => {
+      vi.useFakeTimers();
+      try {
+        filesGet.mockReset().mockResolvedValue(viewed(before));
+        filesUpdate.mockReset();
+
+        await withViewedTimePinned(auth, "docLate3", "reply", async () => "done");
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(filesGet).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });
