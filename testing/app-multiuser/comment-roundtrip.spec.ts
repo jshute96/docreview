@@ -93,15 +93,11 @@ test.describe('Comment round trips', () => {
     expect(after!.readMessageCount).toBeLessThan(2);
   });
 
-  // Known failure, found while writing these tests: fails often. Docreview
-  // notes the time the doc was last viewed before a reply and sets it back
-  // afterwards, so that the write doesn't mark the doc as viewed in Drive. Its
-  // log for one day ("[ViewedPin] ...") shows, for about 65 of 146 writes: the
-  // time unchanged right after the write, and then, when read back after the
-  // restore, moved to about the time of the write. So Drive seems to apply the
-  // view a moment after docreview has already read and restored the time.
-  // Remove `fixme` when the time is the same after a reply as before it.
-  test.fixme('a reply from docreview leaves the time the doc was last viewed in Drive unchanged', async ({ owner, reviewer }) => {
+  // Docreview reads the time the doc was last viewed before and after a reply,
+  // and sets it back only if the reply moved it. Drive records a view about a
+  // second after an update that holds the time the file already has, so the
+  // test waits before it reads the time again.
+  test('a reply from docreview leaves the time the doc was last viewed in Drive unchanged', async ({ owner, reviewer }) => {
     const { docId: googleDocId } = getFixtureDoc('scratch');
     const word = uniqueWord('seen');
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
@@ -114,6 +110,7 @@ test.describe('Comment round trips', () => {
     await row.locator('textarea[placeholder="Reply..."]').fill(`Reviewer reply ${word}`);
     await row.getByTitle('Reply to this comment').click();
     await expect.poll(async () => (await dbThread(reviewer, googleDocId, commentId))?.replyCount, { timeout: 30_000 }).toBe(1);
+    await reviewer.page.waitForTimeout(3000);
     // The test reads the view time here, before any Docs API read as the reviewer, because such a read may count as a view.
     expect(await viewedByMeTime(reviewer.google, googleDocId)).toBe(viewedBefore);
   });

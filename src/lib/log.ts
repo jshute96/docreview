@@ -162,3 +162,9 @@ export function logInfo(message: string, ...args: [...unknown[], { _reqId: strin
 export function logSilent(message: string, ...args: unknown[]) {
   writeToFile("INFO ", message, args);
 }
+
+/** Like `logWarning`, but writes to the log file only. For failures the
+ *  console already shows some other way. */
+export function logSilentWarning(message: string, ...args: unknown[]) {
+  writeToFile("WARN ", message, args);
+}

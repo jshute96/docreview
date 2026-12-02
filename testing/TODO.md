@@ -574,7 +574,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 - [x] Reply posts to Google Drive, syncs back
 - [x] Resolve posts to Drive, syncs back
-- [ ] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive) (test written, marked `fixme`: the restore often doesn't hold)
+- [x] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive)
+- [ ] viewedByMeTime pinned during a reply or an action on a suggestion (not working: the Docs API moves the time a second or two after the write returns, after docreview has read it)
 
 ---
 
@@ -794,6 +795,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] When the tracked tab navigates away to a different doc, the next Open creates a fresh tab instead of taking over the navigated-away tab
 - [ ] The same when the tracked tab navigates to a non-Docs page
 - [x] When tracked tab is closed, mapping is cleaned up so the next Open opens a new tab rather than targeting the stale tabId
+- [ ] Open on a tab that is closing opens a new tab; a tab closed while the navigation runs is not replaced (no test: the timing of a closing tab can't be set up reliably)
 - [ ] After the diff-view fallback creates an adjacent non-diff tab and the original diff tab is later closed, the next Open reuses the surviving non-diff tab (via URL scan) instead of opening another one
 - [ ] Navigation works on doc with no comments (no error from loadAllComments)
 - [ ] Navigation works on view-only doc (no hang from loadAllComments)
@@ -918,7 +920,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Extension comment activity sync works for actions on non-first tabs
 - [x] Comment navigation (Docreview → Google Docs) works for comments on non-first tabs
 - [x] A comment selected in the doc's second tab is highlighted in docreview
-- [ ] Going back to a first-tab comment moves the highlight (test written, marked `fixme`: fails when other tests ran first in the same browser)
+- [x] Going back to a first-tab comment moves the highlight
 - [ ] This all works on multi-level nested tabs too
 - [x] Refresh on the comments/ page syncs suggestions
 - [ ] Refresh one suggestion from its thread on the comments/ page

@@ -98,14 +98,7 @@ test.describe('Extension on a doc with two tabs', () => {
     await expect(row).toHaveClass(/bg-blue-/, { timeout: 15_000 });
   });
 
-  // Known failure, found while writing these tests. After a comment in the
-  // second tab was selected, selecting a first-tab comment through Open does
-  // select it in the doc, but docreview doesn't mark its row. This failed in
-  // each of three runs where the tests above had run first in the same
-  // browser, and passed in the one run where this test ran alone, so the cause
-  // is state that outlives a reload of the doc. Remove `fixme` when a selection
-  // in the doc always reaches docreview.
-  test.fixme('going back to a first-tab comment moves the highlight to its row', async ({ appPage, docsPage, owner }) => {
+  test('going back to a first-tab comment moves the highlight to its row', async ({ appPage, docsPage, owner }) => {
     const fixture = getFixtureDoc('tabs');
     const { commentSecondTab: second, commentFirstTab: first } = fixture.threads;
     await openGoogleDoc(docsPage, fixture.docId);

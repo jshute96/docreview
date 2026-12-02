@@ -184,7 +184,10 @@ API calls. Logs write to both the console and daily rotating log files in
 `runWithRequestId()` (`src/lib/request-context.ts`), which assigns an 8-character
 hex ID via `AsyncLocalStorage`. All log lines within a request include this ID,
 making it easy to trace a single request's activity across log files. Client
-requests also send a context ID header for cross-request correlation.
+requests also send a context ID header for cross-request correlation. The
+wrapper also logs each response with status 400 or above, with the `error` text
+of a JSON body, since many routes return an error status without logging it. A
+5xx, or a handler that throws, is logged as a warning.
 
 ## Related Docs
 

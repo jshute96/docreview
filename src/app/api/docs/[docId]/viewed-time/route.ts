@@ -45,6 +45,18 @@ export async function PUT(
 
     try {
       const drive = createDriveService(driveAuth);
+      // When an update gives the file the time it already has, Drive moves the
+      // time to now about a second later. So an unchanged time is not written.
+      const wanted = new Date(viewedByMeTime).getTime();
+      const current = await drive.files.get({
+        fileId: doc.googleDocId,
+        fields: "viewedByMeTime",
+        supportsAllDrives: true,
+      });
+      const currentTime = current.data.viewedByMeTime;
+      if (currentTime && new Date(currentTime).getTime() === wanted) {
+        return NextResponse.json({ viewedByMeTime: currentTime });
+      }
       const res = await drive.files.update({
         fileId: doc.googleDocId,
         requestBody: { viewedByMeTime: new Date(viewedByMeTime).toISOString() },

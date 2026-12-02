@@ -118,7 +118,8 @@ Google API: Docs (Drive for Slides).
 ### `/api/docs/[docId]/viewed-time` — Update viewed time
 
 PUT `{ viewedByMeTime: string }`. Stamps the doc's `viewedByMeTime` in Drive
-so Google treats it as recently viewed.
+so Google treats it as recently viewed. A time equal to the one the file
+already has is not written, because Drive would then move the time to now.
 
 Google API: Drive.
 
@@ -226,8 +227,10 @@ when the Docs API won't return suggestion threads, for the same reason as above.
 POST `{ commentId, content?, resolve?, suggestionAction? }`. Posts a reply,
 optionally resolving or reopening the thread. Returns 400 for a Markdown file,
 whose comments no API can change (see "Markdown files" in
-`docs/comment-tracking.md`); the edit route does the same. Pins `viewedByMeTime` before and
-after to prevent Drive from auto-marking the doc as viewed.
+`docs/comment-tracking.md`); the edit route does the same. Reads
+`viewedByMeTime` before and after the write, and sets it back if the write moved
+it, so that the write doesn't mark the doc as viewed in Drive. The time is not written back when it
+is unchanged: after such an update, Drive moves the time to now.
 
 **Suggestions** go through the Docs API's `batchUpdate` instead: `content`
 becomes an `addCommentReply`, and `suggestionAction: "accept" | "reject"` an
