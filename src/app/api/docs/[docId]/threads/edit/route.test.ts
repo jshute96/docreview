@@ -25,9 +25,6 @@ vi.mock("@/lib/google-drive", async () => {
     deleteComment: vi.fn(),
     deleteReply: vi.fn(),
     fetchThreadDetail: vi.fn(),
-    // The viewedByMeTime pin is exercised by the reply route; here it just runs
-    // the wrapped write so these tests don't need Drive file mocks.
-    withViewedTimePinned: vi.fn(async (_a: unknown, _b: unknown, _c: unknown, fn: () => unknown) => fn()),
   };
 });
 vi.mock("@/lib/sync-comments", () => ({
@@ -44,8 +41,8 @@ vi.mock("@/lib/docs-suggestion-threads", async () => {
 import { PATCH, DELETE } from "./route";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { editComment, editReply, deleteComment, deleteReply, fetchThreadDetail, withViewedTimePinned } from "@/lib/google-drive";
-import { syncSingleComment, syncSingleSuggestion } from "@/lib/sync-comments";
+import { editComment, editReply, deleteComment, deleteReply, fetchThreadDetail } from "@/lib/google-drive";
+import { syncSingleComment, syncSingleSuggestion, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { editSuggestionReply, deleteSuggestionReply, findSuggestionReplyIndex } from "@/lib/docs-suggestion-threads";
 
 const mockAuth = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
@@ -305,7 +302,6 @@ describe("suggestion replies", () => {
     const res = await PATCH(makeReq("PATCH", { commentId: "suggest.x", replyId: "doco.r1", content: "new" }), makeParams("d1"));
     expect(res.status).toBe(200);
     expect(editSuggestionReply).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", "doco.r1", "new");
-    expect(withViewedTimePinned).toHaveBeenLastCalledWith(undefined, "gdoc1", expect.any(String), expect.any(Function), { lateViewFor: "u1" });
     expect(editReply).not.toHaveBeenCalled();
     expect((await res.json()).threads).toHaveProperty("suggest.x");
   });
@@ -314,7 +310,6 @@ describe("suggestion replies", () => {
     const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r1" }), makeParams("d1"));
     expect(res.status).toBe(200);
     expect(deleteSuggestionReply).toHaveBeenCalledWith(undefined, "gdoc1", "suggest.x", "doco.r1");
-    expect(withViewedTimePinned).toHaveBeenLastCalledWith(undefined, "gdoc1", expect.any(String), expect.any(Function), { lateViewFor: "u1" });
   });
 
   it("moves the stored read boundary down past a deleted reply that was read", async () => {
@@ -354,11 +349,8 @@ describe("suggestion replies", () => {
   });
 
   it("reports a failure after the delete landed as saved, and still shifts the read boundary", async () => {
-    // The viewedByMeTime restore runs after the write; its failure doesn't undo it.
-    vi.mocked(withViewedTimePinned).mockImplementation(async (_a, _b, _c, fn) => {
-      await fn();
-      throw driveError(403);
-    });
+    // A failure after the write landed (here the unarchive step) doesn't undo it.
+    vi.mocked(unarchiveDocIfNeeded).mockRejectedValueOnce(driveError(403));
     vi.mocked(findSuggestionReplyIndex).mockResolvedValue(1);
     mockComment.findUnique.mockResolvedValue({ ...SUGGESTION, readSlotCount: 3, replySlotCount: 3, replyCount: 3 });
     const res = await DELETE(makeReq("DELETE", { commentId: "suggest.x", replyId: "doco.r2" }), makeParams("d1"));
@@ -368,10 +360,7 @@ describe("suggestion replies", () => {
   });
 
   it("reports a failure after an edit landed as saved, not as a refusal", async () => {
-    vi.mocked(withViewedTimePinned).mockImplementation(async (_a, _b, _c, fn) => {
-      await fn();
-      throw driveError(403);
-    });
+    vi.mocked(unarchiveDocIfNeeded).mockRejectedValueOnce(driveError(403));
     const res = await PATCH(makeReq("PATCH", { commentId: "suggest.x", replyId: "doco.r1", content: "new" }), makeParams("d1"));
     expect(res.status).toBe(502);
     expect((await res.json()).error).toMatch(/was saved/);

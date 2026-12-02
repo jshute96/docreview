@@ -109,6 +109,7 @@ test.describe('Individual doc page', () => {
 
     // Should show the doc metadata section
     await expect(page.locator('text=Created:')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('text=Viewed:')).toBeVisible();
     expect(page.url()).toContain('/comments/');
 
     // Should have a back link to docs list (the logo)

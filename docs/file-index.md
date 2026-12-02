@@ -93,10 +93,9 @@ One-line descriptions of every source file, grouped by layer.
 | `docs/[docId]/comments/[commentId]/route.ts` | `PATCH` update a comment's status (INBOX/ARCHIVED/MUTED), read state, or star |
 | `docs/[docId]/threads/route.ts` | `GET` fetch threads from Drive (all with `viewedByMeTime`, single, or checkOnly); `POST` refresh a single thread (updates DB) |
 | `docs/metadata/route.ts` | `POST` fetch current doc titles and owners from Google Drive for given IDs — used by client-side metadata cache for stale/missing entries |
-| `docs/[docId]/threads/reply/route.ts` | `POST` reply to / resolve / reopen a comment thread via Drive API, or reply to / accept / reject a suggestion via Docs API; pins `viewedByMeTime` around the action (debug logging) |
+| `docs/[docId]/threads/reply/route.ts` | `POST` reply to / resolve / reopen a comment thread via Drive API, or reply to / accept / reject a suggestion via Docs API |
 | `docs/[docId]/threads/edit/route.ts` | `PATCH` edit a comment or reply, `DELETE` delete a reply or a whole thread, via Drive API; suggestion replies via Docs API (own entries only) |
 | `docs/[docId]/threads/edit/route.test.ts` | Tests for comment/reply edit and delete — auth, ownership (403), suggestion rejection, thread-delete removes the record |
-| `docs/[docId]/viewed-time/route.ts` | `PUT` update `viewedByMeTime` on a Google Drive file |
 | `labels/route.ts` | `GET` list labels with document counts; `POST` create label |
 | `labels/[labelId]/route.ts` | `GET` single label with document count; `PATCH` update label color; `DELETE` delete label |
 | `labels/reorder/route.ts` | `PATCH` reorder labels by position |

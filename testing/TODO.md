@@ -572,9 +572,6 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 - [x] Reply posts to Google Drive, syncs back
 - [x] Resolve posts to Drive, syncs back
-- [x] viewedByMeTime pinned during reply (doesn't mark doc as "viewed" in Drive)
-- [x] viewedByMeTime pinned during a reply on a suggestion
-- [ ] viewedByMeTime pinned during accept or reject of a suggestion, and during edit or delete of a reply on a suggestion (no test: each would add a 9 second wait and more writes to Google for a code path the reply test already runs)
 
 ---
 

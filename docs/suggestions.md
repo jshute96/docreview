@@ -206,10 +206,9 @@ so "reply and accept" lands as a unit and the reply sits above the accept post, 
 UI orders them. The response's `suggestionResponses` lists the accepted/rejected IDs.
 
 All of these accept the `drive` OAuth scope the app already requests, so no re-consent was
-needed. Post content is capped at 2048 UTF-8 bytes; the routes check before calling. Like
-comment writes, they run inside `withViewedTimePinned`. The Docs API returns **400** (not 403)
-when you edit or delete a post that isn't yours, or act on a suggestion that's already closed;
-the routes map those to 403 and 409 respectively. `deleteSuggestion` (withdraw your own
+needed. Post content is capped at 2048 UTF-8 bytes; the routes check before calling. The
+Docs API returns **400** (not 403) when you edit or delete a post that isn't yours, or act on
+a suggestion that's already closed; the routes map those to 403 and 409 respectively. `deleteSuggestion` (withdraw your own
 suggestion) exists but isn't offered.
 
 Routes: `POST /threads/reply` (`content`, `suggestionAction`), `PATCH`/`DELETE /threads/edit`
