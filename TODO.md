@@ -114,6 +114,12 @@ The query also counts rows that legitimately lack `google_suggestion_id`: ones a
   * should have a way to get emoji reactions on comments
   * should have a way to set assigneeEmailAddress from the API
   * assignee is only reported if it's me. I can see if I was ever assigned, but can't tell if it was assigned to someone else after.
+* comments on Markdown files (`text/markdown`), made in the Docs editor
+  * should be visible to the Drive comments API: `comments.list` leaves them out, and `comments.get` returns 404 for their IDs
+  * should be writable: Docs API `batchUpdate` rejects requests on a Markdown file ("The document must not be a Markdown file"; tried insertComment, addCommentReply and resolve), and Drive returns 404 for their IDs, so docreview shows these threads read-only
+  * should keep tombstones for deleted replies (as Drive does), or allow `includeDeleted`: the Docs API leaves them out, which can move the stored read position
+  * should be able to read one comment thread by ID, instead of the whole `comments[]` list
+  * comments added through the Drive API should show in the Docs editor (they appear only in Drive's file preview)
 
 ## Possible V2 features
 * build doc viewer and diff viewer, take over from doc's lame differ
