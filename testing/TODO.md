@@ -106,7 +106,7 @@ Update this list when adding or changing user-facing behaviors.
 
 ### Show Modes
 
-**Files:** `app-multiuser/comments-page.spec.ts`, `app-multiuser/comments-detail.spec.ts`
+**Files:** `app-multiuser/comments-page.spec.ts`, `app-multiuser/comments-detail.spec.ts`, `app-multiuser/comments-misc.spec.ts`
 
 - [x] Inbox mode: only inbox-status threads
 - [x] Inbox mode is the default
@@ -162,7 +162,8 @@ Update this list when adding or changing user-facing behaviors.
 - [x] A failed edit keeps the editor open with the edited text and shows the error
 - [x] Deleting a reply removes just that reply, leaving the thread
 - [x] Deleting my first comment removes the whole thread row from the list
-- [x] Deleted replies are never drawn in the thread panel, and the "unread / total" column counts live messages only
+- [x] Deleted replies are never drawn in the thread panel
+- [ ] The "unread / total" column counts live messages only when a thread has deleted replies
       (sync behaviour around deletions is covered under Comment Status & Sync Logic → Deleted Replies)
 - [ ] Expanded thread shows "Couldn't load comments..." (not "Comment thread not available") when the thread fetch fails, e.g. expired Google auth
 - [x] A suggestion's first entry has no edit/delete menu
@@ -862,7 +863,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Partial refresh failure: summary shows error count, successful syncs still applied
 - [ ] Offline mode: all Drive/Docs/Gmail API calls gracefully skipped with logged warnings
 - [ ] View-only doc: comments page shows comments from Drive API (no extension data)
-- [x] View-only doc: extension fetches (getComment, getCommentsAndSuggestions) return gracefully (no 5s hang)
+- [x] View-only doc: the extension's getCommentsAndSuggestions returns gracefully (no 5s hang)
+- [ ] View-only doc: the extension's getComment returns gracefully (no 5s hang)
 - [ ] Doc with no comments *that the user can comment on*: comments page shows the ordinary empty state ("No comments yet")
 - [ ] View-only doc with genuinely no comments: shows "Comments not visible on this document.", not the ordinary empty state — the two are indistinguishable from Drive and this is the deliberate choice
 - [x] View-only doc: comments page shows "Comments not visible on this document." (not "No comments")
@@ -882,7 +884,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Threads in a child tab are synced
 - [x] The extension's thread info names the tab of threads in a child tab, and Open on a child-tab comment switches to that tab
 
-**Files:** `app-multiuser/tabs.spec.ts`, `extension-google/tabs.spec.ts`
+**Files:** `app-multiuser/tabs.spec.ts`, `app-multiuser/rich-doc.spec.ts`, `extension-google/tabs.spec.ts`
 
 ### Suggestions
 - [x] Suggestions on non-first tabs are detected and synced

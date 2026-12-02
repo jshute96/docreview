@@ -30,10 +30,15 @@ test.describe('Extension on the scratch doc', () => {
     const end = base + text.length - 1; // before the final newline
     await batchUpdate(owner.google, googleDocId, [insertTextReq(end, ` ${word}`)]);
     const wordRange = { startIndex: end + 1, endIndex: end + 1 + word.length };
-    const [commentId] = createdCommentIds(await batchUpdate(owner.google, googleDocId, [
-      insertCommentReq(wordRange, `Comment on ${word}`),
-    ]));
-    await batchUpdate(owner.google, googleDocId, [deleteRangeReq({ startIndex: end, endIndex: wordRange.endIndex })]);
+    let commentId: string;
+    try {
+      [commentId] = createdCommentIds(await batchUpdate(owner.google, googleDocId, [
+        insertCommentReq(wordRange, `Comment on ${word}`),
+      ]));
+    } finally {
+      // The word is deleted even if the comment couldn't be added: the cleanup after the test doesn't remove text.
+      await batchUpdate(owner.google, googleDocId, [deleteRangeReq({ startIndex: end, endIndex: wordRange.endIndex })]);
+    }
     // A second comment that keeps its text, to show the badge isn't on every
     // thread. It is resolved at once: an open comment with its text would put
     // the doc in the state of the known failure below.

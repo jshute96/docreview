@@ -356,7 +356,7 @@ Shadcn/ui components:
 | `app-multiuser/deleted-replies.spec.ts` | Read state and Inbox state when replies are deleted in the doc |
 | `app-multiuser/doc-list-view.spec.ts` | Doc list page on the six fixture files: row contents, sorting, filters, search, row actions and toolbar |
 | `app-multiuser/doc-dialogs.spec.ts` | Edit Document, Edit All (bulk edit) and Help dialogs |
-| `app-multiuser/doc-list-state.ts` | Sets and clears a known doc list state (star, notes, labels, role, status) for the doc list specs |
+| `app-multiuser/doc-list-state.ts` | Sets and clears a known doc list state (star, notes, labels, role, status) and doc list helpers for the specs that use the list |
 | `app-multiuser/add-doc.spec.ts` | Adding docs from the Add page and the Add dialog, and the `/open` redirect |
 | `app-multiuser/signed-out.spec.ts` | Without a session: app pages redirect to the login page and the API answers 401 |
 | `app-multiuser/comments-detail.spec.ts` | Comments page header, default view, muting, more filters, row contents, thread panel controls, bulk actions and sort freeze |

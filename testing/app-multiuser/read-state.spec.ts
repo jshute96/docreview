@@ -6,7 +6,7 @@
 import { CommentStatus, DocStatus } from '@prisma/client';
 import { batchUpdate, replyReq } from '../shared/google-docs-api';
 import {
-  test, expect, ensureTracked, openComments, refreshComments, refreshCommentsUntil, showAllThreads,
+  test, expect, ensureTracked, openComments, openCommentsUntil, refreshComments, refreshCommentsUntil, showAllThreads,
   threadRow, expandThread, dbSuggestion, dbThread, uniqueWord, docStatus,
 } from './fixtures';
 import { scratchDocId, suggestWord, addComment, tidyScratchDoc, returnToInbox } from './scratch';
@@ -27,7 +27,7 @@ test.describe('Read state and Inbox state', () => {
     const suggestionId = await suggestWord(reviewer, word);
 
     // Someone else's new suggestion arrives unread.
-    await openComments(owner, ownerDocId);
+    await openCommentsUntil(owner, ownerDocId, async () => !!(await dbSuggestion(owner, googleDocId, suggestionId)));
     expect(await read()).toEqual({ total: 1, read: 0 });
 
     // Marking it read from the row sticks across a refresh with no new activity.
@@ -64,13 +64,13 @@ test.describe('Read state and Inbox state', () => {
 
     // My own new comment is tracked, but doesn't bring the doc back.
     const mine = await addComment(owner, `Owner note ${word}`);
-    await refreshComments(owner.page);
+    await refreshCommentsUntil(owner.page, async () => !!(await dbThread(owner, googleDocId, mine)));
     expect(await dbThread(owner, googleDocId, mine)).toMatchObject({ isThreadAuthor: true, status: CommentStatus.INBOX });
     expect(await docStatus(ownerDocId)).toBe(DocStatus.ARCHIVED);
 
     // A comment from the reviewer does.
     const theirs = await addComment(reviewer, `Reviewer note ${word}`);
-    await refreshComments(owner.page);
+    await refreshCommentsUntil(owner.page, async () => !!(await dbThread(owner, googleDocId, theirs)));
     expect(await dbThread(owner, googleDocId, theirs)).toMatchObject({ isThreadAuthor: false, status: CommentStatus.INBOX });
     expect(await docStatus(ownerDocId)).toBe(DocStatus.INBOX);
   });

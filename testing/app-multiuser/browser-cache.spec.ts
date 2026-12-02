@@ -69,8 +69,15 @@ test.describe('Doc title cache in the browser', () => {
     const fixture = getFixtureDoc('threads');
     const docId = await ensureTracked(reviewer, fixture.docId);
 
+    // Load the page once first, so that the server has compiled it and the
+    // time measured below doesn't include that. Then empty the cache again.
+    await loadDocList(page);
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage).filter((k) => k.startsWith('docr:'))) localStorage.removeItem(key);
+    });
+
     await recordHideTime(page);
-    // A new browser has no cache: the first load asks for the title.
+    // With no cache, the load asks for the title.
     const first = recordTitleRequests(page);
     await loadDocList(page);
     first.stop();

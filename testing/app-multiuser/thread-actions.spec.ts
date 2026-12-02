@@ -5,12 +5,11 @@
  */
 
 import { CommentStatus } from '@prisma/client';
-import { getFixtureDoc } from '../shared/fixtures-file';
-import { getDoc, setShareRole } from '../shared/google-docs-api';
+import { getDoc, setShareRole, waitForEditAccess } from '../shared/google-docs-api';
 import {
-  test, expect, ensureTracked, openComments, threadRow, expandThread, dbThread, dbSuggestion, uniqueWord, type TestUser,
+  test, expect, ensureTracked, openCommentsUntil, threadRow, expandThread, dbThread, dbSuggestion, uniqueWord, type TestUser,
 } from './fixtures';
-import { scratchDocId, suggestWord, addComment, tidyScratchDoc } from './scratch';
+import { scratchDocId, suggestWord, addComment, tidyScratchDoc, restoreScratchShare } from './scratch';
 
 /** Polling for reads that follow an edit or delete: Google can return the old state for a second or two. */
 const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 15_000 };
@@ -29,7 +28,7 @@ test.describe('Thread actions from docreview', () => {
     const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
     const commentId = await addComment(reviewer, `First wording ${word}`);
-    await openComments(reviewer, reviewerDocId);
+    await openCommentsUntil(reviewer, reviewerDocId, async () => !!(await dbThread(reviewer, googleDocId, commentId)));
     const row = threadRow(reviewer.page, word);
     await expandThread(row);
 
@@ -60,7 +59,7 @@ test.describe('Thread actions from docreview', () => {
     const ownerDocId = await ensureTracked(owner, googleDocId);
 
     const commentId = await addComment(reviewer, `Reviewer request ${word}`);
-    await openComments(owner, ownerDocId);
+    await openCommentsUntil(owner, ownerDocId, async () => !!(await dbThread(owner, googleDocId, commentId)));
     expect(await dbThread(owner, googleDocId, commentId)).toMatchObject({ status: CommentStatus.INBOX });
 
     const row = threadRow(owner.page, word);
@@ -80,11 +79,10 @@ test.describe('Thread actions from docreview', () => {
     // test, and put the usual share back afterwards.
     test.beforeEach(async ({ owner, reviewer }) => {
       await setShareRole(owner.google, scratchDocId(), reviewer.email, 'writer');
+      // Docreview offers Accept by the access Google reports, which changes a moment after the role.
+      await waitForEditAccess(reviewer.google, scratchDocId(), true);
     });
-    test.afterEach(async ({ owner, reviewer }) => {
-      const fixture = getFixtureDoc('scratch');
-      await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
-    });
+    test.afterEach(async ({ owner, reviewer }) => { await restoreScratchShare(owner, reviewer); });
 
     test('an editor can accept someone else\'s suggestion', async ({ owner, reviewer }) => {
       const googleDocId = scratchDocId();
@@ -92,7 +90,7 @@ test.describe('Thread actions from docreview', () => {
       const reviewerDocId = await ensureTracked(reviewer, googleDocId);
 
       const suggestionId = await suggestWord(owner, word);
-      await openComments(reviewer, reviewerDocId);
+      await openCommentsUntil(reviewer, reviewerDocId, async () => !!(await dbSuggestion(reviewer, googleDocId, suggestionId)));
       const row = threadRow(reviewer.page, word);
       await expandThread(row);
 

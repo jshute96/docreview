@@ -136,6 +136,17 @@ export async function gotoComments(page: Page, docId: string): Promise<void> {
   ]);
 }
 
+/**
+ * Open a doc's comments page, refresh it until `arrived` reports that a change
+ * made through a Google API has reached docreview (see `refreshCommentsUntil`),
+ * and show all threads, closed ones included.
+ */
+export async function openCommentsUntil(user: { page: Page }, docId: string, arrived: () => Promise<boolean>): Promise<void> {
+  await gotoComments(user.page, docId);
+  await refreshCommentsUntil(user.page, arrived);
+  await showAllThreads(user.page);
+}
+
 /** Open a doc's comments page, refresh it from Google and show all threads, closed ones included. */
 export async function openComments(user: { page: Page }, docId: string): Promise<void> {
   await gotoComments(user.page, docId);

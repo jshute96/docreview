@@ -32,6 +32,11 @@ const GOOGLE_POLL = { intervals: [1000, 2000, 3000], timeout: 15_000 };
 
 for (const kind of KINDS.filter((k) => k.name !== 'doc')) {
   test.describe(`Comments on the ${kind.name} fixture`, () => {
+    // A run that was killed during a write test, here or in the extension
+    // suite, left its comment behind: delete it first, or the thread counts
+    // below are wrong.
+    test.beforeEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, kind.fixture, TEST_COMMENT); });
+
     test('the reviewer sees each comment in its state', async ({ reviewer }) => {
       const fixture = getFixtureDoc(kind.fixture);
       const { commentOwnerOpen, commentReviewerReplied, commentResolved } = fixture.threads;

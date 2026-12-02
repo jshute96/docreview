@@ -5,7 +5,7 @@
 
 import { DocStatus } from '@prisma/client';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, replyReq, deleteReplyReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds } from '../shared/google-docs-api';
+import { setShareRole, waitForCommentAccess, waitForEditAccess, getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, replyReq, deleteReplyReq, rejectSuggestionReq, createdSuggestionIds, createdCommentIds } from '../shared/google-docs-api';
 import { getTestDb } from '../shared/test-db';
 import { TEST_BASE_URL } from '../shared/test-env';
 import type { OAuth2Client } from 'google-auth-library';
@@ -19,6 +19,19 @@ type OwnerUser = DocUser & AppUser;
 
 /** The first two words of the scratch doc ("Scratch document"), which its text always starts with. */
 const COMMENT_ANCHOR = { startIndex: 1, endIndex: 17 };
+
+/**
+ * Give the reviewer their usual access to the scratch doc, and wait until
+ * Google applies it. Tests that remove or change the share call this before as
+ * well as after, in case an earlier run was killed with the share changed.
+ */
+export async function restoreScratchShare(owner: DocUser, reviewer: DocUser & { email: string }): Promise<void> {
+  const fixture = getFixtureDoc('scratch');
+  await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
+  await waitForCommentAccess(reviewer.google, fixture.docId, true);
+  // The usual role is below editor. A test that made the reviewer an editor waits for that to end too.
+  if (fixture.reviewerRole !== 'writer') await waitForEditAccess(reviewer.google, fixture.docId, false);
+}
 
 /** The Google Doc ID of the scratch doc. */
 export function scratchDocId(): string {

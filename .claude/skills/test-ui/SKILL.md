@@ -55,7 +55,7 @@ Interactive testing uses the test server on port 3009, which runs against the
      `testing/shared/google-docs-api.ts` with `getTestAuthClient(email)`. They create
      and share docs, add anchored comments, make suggestions (`{ suggest: true }`),
      reply, resolve, accept, reject and withdraw. For Sheets and Slides they add,
-   read and delete comments through the Drive API.
+     read and delete comments through the Drive API.
 
 The Playwright MCP browsers are only signed in to Google if the user has logged in
 inside them, so prefer the API helpers over the Google Docs editor for changing docs.

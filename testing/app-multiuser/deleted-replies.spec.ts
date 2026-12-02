@@ -8,7 +8,7 @@
 import { CommentStatus, DocStatus } from '@prisma/client';
 import { batchUpdate, replyReq, deleteDriveComment, editDriveReply } from '../shared/google-docs-api';
 import {
-  test, expect, ensureTracked, openComments, refreshComments, refreshCommentsUntil, showAllThreads,
+  test, expect, ensureTracked, gotoComments, openCommentsUntil, refreshComments, refreshCommentsUntil, showAllThreads,
   threadRow, expandThread, dbThread, docStatus, setDocStatus, uniqueWord, type TestUser,
 } from './fixtures';
 import { scratchDocId, addComment, addReply, deleteReply, tidyScratchDoc } from './scratch';
@@ -38,8 +38,9 @@ test.describe('Deleted replies', () => {
     await addReply(reviewer, commentId, `Second reply ${word}`);
 
     // Two replies from someone else arrive unread. Mark the thread read.
-    await openComments(owner, ownerDocId);
+    await gotoComments(owner.page, ownerDocId);
     await syncTo(2);
+    await showAllThreads(owner.page);
     expect(await row()).toMatchObject({ live: 2, read: 1, status: CommentStatus.INBOX });
     const uiRow = threadRow(owner.page, word);
     await uiRow.getByTitle('Mark as read', { exact: true }).click();
@@ -76,7 +77,7 @@ test.describe('Deleted replies', () => {
     const syncTo = (slots: number) => refreshCommentsUntil(owner.page, async () => (await row())?.replySlotCount === slots);
 
     const commentId = await addComment(owner, `Owner comment ${word}`);
-    await openComments(owner, ownerDocId);
+    await openCommentsUntil(owner, ownerDocId, async () => !!(await row()));
     await threadRow(owner.page, word).getByTitle('Hide this comment', { exact: true }).click();
     await expect.poll(async () => (await row())?.status).toBe(CommentStatus.ARCHIVED);
 
@@ -115,8 +116,9 @@ test.describe('Deleted replies', () => {
     const commentId = await addComment(owner, `Owner comment ${word}`);
     const first = await addReply(reviewer, commentId, `Zebra${word} reply`);
     await addReply(reviewer, commentId, `Lasting reply ${word}`);
-    await openComments(owner, ownerDocId);
+    await gotoComments(owner.page, ownerDocId);
     await syncTo(2, 2);
+    await showAllThreads(owner.page);
     const uiRow = threadRow(page, `Owner comment ${word}`);
     await uiRow.getByTitle('Mark as read', { exact: true }).click();
     await expect.poll(async () => (await row())?.readMessageCount).toBe(3);
@@ -146,6 +148,8 @@ test.describe('Deleted replies', () => {
     // the stand-in author name that Google gives a deleted reply.
     await search.fill(`Zebra${word}`);
     await expect(uiRow).toHaveCount(0);
+    await search.fill('');
+    await expect(uiRow).toHaveCount(1);
     await search.fill('Unknown');
     await expect(uiRow).toHaveCount(0);
     await search.fill('');
@@ -169,8 +173,9 @@ test.describe('Deleted replies', () => {
 
     const commentId = await addComment(owner, `Owner comment ${word}`);
     const replyId = await addReply(reviewer, commentId, `First wording ${word}`);
-    await openComments(owner, ownerDocId);
+    await gotoComments(owner.page, ownerDocId);
     await refreshCommentsUntil(page, async () => (await row())?.replyCount === 1);
+    await showAllThreads(owner.page);
     const uiRow = threadRow(page, `Owner comment ${word}`);
     await uiRow.getByTitle('Mark as read', { exact: true }).click();
     await expect.poll(async () => (await row())?.readMessageCount).toBe(2);
@@ -199,9 +204,9 @@ test.describe('Deleted replies', () => {
 
     const commentId = await addComment(owner, `Owner comment ${word}`);
     await addReply(reviewer, commentId, `Reviewer reply ${word}`);
-    await openComments(reviewer, reviewerDocId);
+    await gotoComments(reviewer.page, reviewerDocId);
     await refreshCommentsUntil(page, async () => (await row())?.replyCount === 1);
-    await showAllThreads(page);
+    await showAllThreads(reviewer.page);
     const uiRow = threadRow(page, `Owner comment ${word}`);
     await expect(uiRow).toHaveCount(1);
 
@@ -234,8 +239,9 @@ test.describe('Deleted replies', () => {
     const first = await addReply(reviewer, commentId, `First reply ${word}`);
     await addReply(reviewer, commentId, `Second reply ${word}`);
     const third = await addReply(reviewer, commentId, `Third reply ${word}`);
-    await openComments(owner, ownerDocId);
+    await gotoComments(owner.page, ownerDocId);
     await syncTo(3, 3);
+    await showAllThreads(owner.page);
     const uiRow = threadRow(page, `Owner comment ${word}`);
     const readPoint = (action: string, position: number, total: number) =>
       uiRow.getByRole('button', { name: `${action} message ${position} of ${total}`, exact: true });
@@ -290,8 +296,9 @@ test.describe('Deleted replies', () => {
 
     const commentId = await addComment(owner, `Owner comment ${word}`);
     const first = await addReply(reviewer, commentId, `First reply ${word}`);
-    await openComments(owner, ownerDocId);
+    await gotoComments(owner.page, ownerDocId);
     await syncTo(1, 1);
+    await showAllThreads(owner.page);
     await readAndArchive();
 
     // One reply deleted and a new one posted before the next sync: the new

@@ -144,13 +144,22 @@ export async function unshareDoc(auth: OAuth2Client, docId: string, email: strin
  * write that comes before it is judged by the old role.
  */
 export async function waitForCommentAccess(auth: OAuth2Client, docId: string, canComment: boolean): Promise<void> {
+  await waitForCapability(auth, docId, 'canComment', canComment);
+}
+
+/** The same wait for edit access, which a commenter doesn't have and an editor does. */
+export async function waitForEditAccess(auth: OAuth2Client, docId: string, canEdit: boolean): Promise<void> {
+  await waitForCapability(auth, docId, 'canEdit', canEdit);
+}
+
+async function waitForCapability(auth: OAuth2Client, docId: string, capability: 'canComment' | 'canEdit', wanted: boolean): Promise<void> {
   for (let attempt = 0; attempt < 8; attempt++) {
-    const file = await call<{ capabilities?: { canComment?: boolean } }>(auth, 'GET', `${DRIVE}/${docId}?fields=capabilities(canComment)`)
-      .catch(() => ({ capabilities: { canComment: false } })); // no access at all
-    if ((file.capabilities?.canComment ?? false) === canComment) return;
+    const file = await call<{ capabilities?: Record<string, boolean> }>(auth, 'GET', `${DRIVE}/${docId}?fields=capabilities(${capability})`)
+      .catch(() => ({ capabilities: {} as Record<string, boolean> })); // no access at all
+    if ((file.capabilities?.[capability] ?? false) === wanted) return;
     await new Promise((r) => setTimeout(r, 1500));
   }
-  throw new Error(`Google still reports canComment=${!canComment} for the doc after the role change`);
+  throw new Error(`Google still reports ${capability}=${!wanted} for the doc after the role change`);
 }
 
 /** When the caller last viewed the file, as Drive records it. Undefined if never. */
@@ -239,8 +248,8 @@ export function getDoc(auth: OAuth2Client, docId: string): Promise<ApiDocument> 
 /**
  * The first tab's body text, with suggested insertions and deletions inline.
  * `base` is the document index of the first character, so the index of
- * `text[i]` is `base + i`. That holds for bodies made only of plain paragraphs,
- * which is all the fixture docs contain.
+ * `text[i]` is `base + i`. That holds for bodies made only of plain paragraphs.
+ * The `rich` fixture doc has a table, so use `rangeInDoc` there.
  */
 export function docText(doc: ApiDocument): { text: string; base: number } {
   const runs = (doc.tabs?.[0]?.documentTab?.body?.content ?? [])

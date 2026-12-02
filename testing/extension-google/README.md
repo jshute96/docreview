@@ -94,6 +94,10 @@ the details in a comment above it:
   comment selects it in the doc, but docreview doesn't always highlight its
   row. It failed whenever other tests had run first in the same browser.
 
+One more thing was seen once and has no `fixme` test: in `tab-reuse.spec.ts`,
+an Open click right after the doc's tab was closed did nothing. The test waits
+1.5 seconds after closing the tab.
+
 ## What the fixtures do
 
 `fixtures.ts` sets the browser up once per run:

@@ -222,7 +222,7 @@ testing/
     doc-list.spec.ts               — doc list row: title, counts, archive
     doc-list-view.spec.ts          — doc list rows, sorting, filters, search, row actions, toolbar
     doc-dialogs.spec.ts            — Edit Document, Edit All and Help dialogs
-    doc-list-state.ts              — a known doc list state for those two specs
+    doc-list-state.ts              — a known doc list state, and doc list helpers, for the specs that use the list
     add-doc.spec.ts                — Add page, Add dialog and the /open link
     signed-out.spec.ts             — redirects to the login page, 401 from the API
     comments-detail.spec.ts        — comments page header, views, row contents, thread panel, bulk actions

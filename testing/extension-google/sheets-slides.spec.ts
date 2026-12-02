@@ -26,6 +26,9 @@ for (const { name, kind, label } of [
   { name: 'slides', kind: 'presentation', label: 'Slides file' },
 ] as const) {
   test.describe(`Extension with a ${label} open`, () => {
+    // A run that was killed during the write test left its comment behind. Delete it first.
+    test.beforeEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, name, TEST_COMMENT); });
+
     test('docreview reads thread state from the file\'s tab', async ({ appPage, docsPage, owner }) => {
       const fixture = getFixtureDoc(name);
       await openGoogleFile(docsPage, kind, fixture.docId);

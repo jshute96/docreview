@@ -9,7 +9,7 @@ import { CommentStatus } from '@prisma/client';
 import { batchUpdate, replyReq } from '../shared/google-docs-api';
 import { TEST_BASE_URL } from '../shared/test-env';
 import {
-  test, expect, ensureTracked, openComments, refreshCommentsUntil,
+  test, expect, ensureTracked, openCommentsUntil, refreshCommentsUntil,
   threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,
 } from './fixtures';
 import { scratchDocId, suggestWord, addComment, tidyScratchDoc } from './scratch';
@@ -29,10 +29,12 @@ test.describe('@-mentions', () => {
     const commentId = await addComment(owner, `+${reviewer.email} please look at ${word}`);
     // A second comment with no mention, for the filter check below.
     const plainWord = uniqueWord('plain');
-    await addComment(owner, `Owner note ${plainWord}`);
+    const plainId = await addComment(owner, `Owner note ${plainWord}`);
 
     // Without the mention this comment would start archived for the reviewer.
-    await openComments(reviewer, reviewerDocId);
+    await openCommentsUntil(reviewer, reviewerDocId, async () => (
+      !!(await dbThread(reviewer, googleDocId, commentId)) && !!(await dbThread(reviewer, googleDocId, plainId))
+    ));
     const row = threadRow(reviewer.page, word);
     expect(await dbThread(reviewer, googleDocId, commentId)).toMatchObject({
       mentionedMe: true, mentionedMeUnreplied: true, status: CommentStatus.INBOX,
@@ -83,7 +85,7 @@ test.describe('@-mentions', () => {
     const status = async () => (await dbThread(reviewer, googleDocId, commentId))?.status;
 
     const commentId = await addComment(reviewer, `Reviewer comment ${word}`);
-    await openComments(reviewer, reviewerDocId);
+    await openCommentsUntil(reviewer, reviewerDocId, async () => !!(await dbThread(reviewer, googleDocId, commentId)));
     await threadRow(reviewer.page, word).getByTitle('Permanently hide this comment', { exact: true }).click();
     await expect.poll(status).toBe(CommentStatus.MUTED);
 
@@ -109,7 +111,9 @@ test.describe('@-mentions', () => {
     const suggestionId = await suggestWord(owner, word);
     await batchUpdate(owner.google, googleDocId, [replyReq({ suggestionId }, `+${reviewer.email} is ${word} all right?`)]);
 
-    await openComments(reviewer, reviewerDocId);
+    await openCommentsUntil(reviewer, reviewerDocId, async () => (
+      (await dbSuggestion(reviewer, googleDocId, suggestionId))?.mentionedMe === true
+    ));
     expect(await dbSuggestion(reviewer, googleDocId, suggestionId)).toMatchObject({
       mentionedMe: true, status: CommentStatus.INBOX,
     });
@@ -125,8 +129,7 @@ test.describe('@-mentions', () => {
     // An owner's comment that doesn't involve the reviewer, resolved by the owner.
     const commentId = await addComment(owner, `Owner comment ${word}`);
     await batchUpdate(owner.google, googleDocId, [replyReq({ commentId }, undefined, 'RESOLVE')]);
-    await openComments(reviewer, reviewerDocId);
-    await refreshCommentsUntil(reviewer.page, async () => (await thread())?.resolved === true);
+    await openCommentsUntil(reviewer, reviewerDocId, async () => (await thread())?.resolved === true);
     expect(await thread()).toMatchObject({ resolved: true, status: CommentStatus.ARCHIVED, mentionedMe: false });
 
     // A later reply mentions the reviewer. Google reopens a resolved thread when

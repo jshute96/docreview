@@ -128,8 +128,9 @@ closes whatever is still open and returns the doc to the owner's Inbox.
 `addReply` and `deleteReply` post and remove a reply on a comment.
 
 A comment or reply whose text has `+<email>` is stored by Google as a mention of
-that user. Google may email the mentioned account, so `mentions.spec.ts` sends
-the reviewer's test account a few notifications on each run.
+that user. Google may email the mentioned account, so `mentions.spec.ts`,
+`deleted-replies.spec.ts` and `smart-unarchive.spec.ts` send the test accounts a
+few notifications on each run.
 
 `access.spec.ts` removes the reviewer's share of the scratch doc and puts it
 back, before and after its test. If a run is killed in between, run that spec
@@ -142,9 +143,9 @@ takes it back out, before and after its test. If a run is killed during that
 test, run `access.spec.ts` again before other specs or the extension suite:
 they can't use the file while it is in the trash.
 
-After a write through a Google API, use `refreshCommentsUntil` when the next
-step depends on docreview having synced it: the write isn't always visible to
-the next read.
+After a write through a Google API, use `refreshCommentsUntil` (or
+`openCommentsUntil` when the page isn't open yet) when the next step depends on
+docreview having synced it: the write isn't always visible to the next read.
 
 Suggestions and anchored comments are made with `batchUpdate()` and the request
 builders in `shared/google-docs-api.ts`. Pass `{ suggest: true }` to make the
@@ -159,3 +160,15 @@ Three things to know about the Docs API:
 - A read just after a post is edited or deleted can still return the old post
   for a second or two. Poll with a few spaced reads (see `GOOGLE_POLL` in
   `suggestion-roundtrip.spec.ts`) when checking Google after such a write.
+
+## Known failures
+
+Two tests are marked `test.fixme`. Each describes behavior that should work and
+doesn't, with the details in a comment above it:
+
+- `comment-roundtrip.spec.ts`: after a reply from docreview, the time Drive
+  records for the user's last view of the doc often moves to about the time of
+  the write, although docreview sets it back.
+- `rich-doc.spec.ts`: docreview never reads child tabs, so a comment in a child
+  tab gets a false "text no longer exists" warning and a suggestion there gets
+  no tab name.

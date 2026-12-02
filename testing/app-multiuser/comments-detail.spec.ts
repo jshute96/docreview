@@ -43,9 +43,10 @@ test.describe('Comments page in detail', () => {
     await expect(titleLink).toHaveText(fixture.title);
     await expect(titleLink).toHaveAttribute('href', new RegExp(fixture.docId));
     await expect(page.getByTitle('Open the document', { exact: true })).toHaveAttribute('href', new RegExp(fixture.docId));
-    await expect(page.getByText('Created:')).toBeVisible();
-    await expect(page.getByText('Modified:')).toBeVisible();
-    await expect(page.getByText('Owner:')).toBeVisible();
+    // Each of the three has a value after its label, not the dash shown for a missing one.
+    for (const label of ['Owner:', 'Created:', 'Modified:']) {
+      await expect(page.getByText(label, { exact: true }).locator('..')).toHaveText(new RegExp(`^${label}\\s*[^\\s\u2014]`));
+    }
 
     // The doc's own star is the one on the "Labels:" line.
     const labels = page.getByText('Labels:', { exact: true }).locator('..');

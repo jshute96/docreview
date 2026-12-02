@@ -13,23 +13,14 @@ import {
   test, expect, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread,
   dbThread, uniqueWord, type TestUser,
 } from './fixtures';
-import { addComment, tidyScratchDoc } from './scratch';
+import { addComment, tidyScratchDoc, restoreScratchShare } from './scratch';
 
 async function accessState(docId: string): Promise<AccessState | undefined> {
   return (await getTestDb().doc.findUnique({ where: { docId }, select: { accessState: true } }))?.accessState;
 }
 
-/**
- * Give the reviewer their usual access to the scratch doc, and wait until
- * Google applies it. Every other test needs that access, so the tests here set
- * it on both sides: before, in case an earlier run of this spec or of
- * thread-actions.spec.ts was killed with the share removed or changed.
- */
-async function restoreShare({ owner, reviewer }: { owner: TestUser; reviewer: TestUser }): Promise<void> {
-  const fixture = getFixtureDoc('scratch');
-  await setShareRole(owner.google, fixture.docId, reviewer.email, fixture.reviewerRole);
-  await waitForCommentAccess(reviewer.google, fixture.docId, true);
-}
+/** Every other test needs the reviewer's usual access, so the tests here set it before and after. */
+const restoreShare = ({ owner, reviewer }: { owner: TestUser; reviewer: TestUser }) => restoreScratchShare(owner, reviewer);
 
 test.describe('Access changes', () => {
   test.beforeEach(restoreShare);

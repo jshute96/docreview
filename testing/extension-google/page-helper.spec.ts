@@ -89,7 +89,7 @@ test.describe('Extension page helper', () => {
     expect(found.nullLookup).toBeNull();
   });
 
-  test('loading all comments lists resolved ones, leaves the pane as it was, and is quick the second time', async ({ docsPage }) => {
+  test('loading all comments lists resolved ones, and a later call is quick and leaves the pane as it was', async ({ docsPage }) => {
     const resolved = getFixtureDoc('threads').threads.commentResolved;
     const result = await inDocs(docsPage, async (w, id) => {
       const paneOpen = () => !!document.querySelector('.docs-docos-activity-sidebar #docos-stream-view');
@@ -104,8 +104,8 @@ test.describe('Extension page helper', () => {
 
     // Resolved comments are only in the page once the comments pane has listed them.
     expect(result.found).toBe(true);
-    // Docs remembers whether the pane was open, so either state can come first.
-    // The helper leaves it as it found it.
+    // The comments were already loaded when the doc was opened, so these calls
+    // only answer from what was found. They don't open or close the pane.
     expect(result.paneAfter).toBe(result.paneBefore);
     expect(result.secondCallMs).toBeLessThan(1000);
   });

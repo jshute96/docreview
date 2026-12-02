@@ -10,7 +10,8 @@
 import type { Page } from '@playwright/test';
 import type { ExtensionSession, SessionUser } from './fixtures';
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { setShareRole, unshareDoc } from '../shared/google-docs-api';
+import { unshareDoc } from '../shared/google-docs-api';
+import { restoreScratchShare } from '../app-multiuser/scratch';
 import { ensureTracked } from '../shared/docreview-app';
 import { TEST_BASE_URL } from '../shared/test-env';
 import { test, expect } from './fixtures';
@@ -50,10 +51,9 @@ test.describe('Extension in Google Drive', () => {
 });
 
 test.describe('Extension on a "You need access" page', () => {
-  const restoreShare = async ({ owner, reviewerBrowser }: { owner: SessionUser; reviewerBrowser: ExtensionSession }) => {
-    const fixture = getFixtureDoc('scratch');
-    await setShareRole(owner.google, fixture.docId, reviewerBrowser.user.email, fixture.reviewerRole);
-  };
+  const restoreShare = ({ owner, reviewerBrowser }: { owner: SessionUser; reviewerBrowser: ExtensionSession }) => (
+    restoreScratchShare(owner, reviewerBrowser.user)
+  );
   test.beforeEach(restoreShare);
   test.afterEach(restoreShare);
 
@@ -87,8 +87,8 @@ test.describe('Extension on a "You need access" page', () => {
     // It sits before the "Request access" button.
     const order = await docsPage.evaluate(() => {
       const bar = document.getElementById('dr-access-denied')!;
-      const button = document.querySelector('button.DGBc1e')!;
-      return !!(bar.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const button = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Request access');
+      return button ? !!(bar.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) : 'no "Request access" button';
     });
     expect(order).toBe(true);
   });

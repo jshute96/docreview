@@ -12,10 +12,17 @@ import { getDoc, batchUpdate, insertCommentReq, createdCommentIds, getDriveComme
 import { deleteUnrecordedComments } from './fixture-comments';
 import {
   test, expect, trackFresh, ensureTracked, gotoComments, openComments, refreshCommentsUntil, showAllThreads,
-  threadRow, expandThread, dbThread, uniqueWord,
+  threadRow, expandThread, dbThread, uniqueWord, syncDocRecord,
 } from './fixtures';
 
+const WRITTEN = /^Owner comment tab/;
+
 test.describe('Fixture doc with two tabs', () => {
+  // The fixture doc keeps only its four recorded threads. A run that was
+  // killed during the write test left its comment behind: delete it first, or
+  // the thread counts below are wrong.
+  test.beforeEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, 'tabs', WRITTEN); });
+
   test('threads in both tabs are synced, and suggestions carry their tab name', async ({ reviewer }) => {
     const fixture = getFixtureDoc('tabs');
     const threads = Object.entries(fixture.threads);
@@ -68,8 +75,11 @@ test.describe('Fixture doc with two tabs', () => {
   });
 
   test.describe('writing', () => {
-    // The fixture doc keeps only its four recorded threads.
-    test.afterEach(async ({ owner }) => { await deleteUnrecordedComments(owner.google, 'tabs', /^Owner comment tab/); });
+    test.afterEach(async ({ owner, reviewer }) => {
+      await deleteUnrecordedComments(owner.google, 'tabs', WRITTEN);
+      // The reviewer's docreview record still has the deleted thread. Sync it away.
+      await syncDocRecord(reviewer, getFixtureDoc('tabs').docId);
+    });
 
     test('a reply and a resolve from docreview reach a comment in the second tab', async ({ owner, reviewer }) => {
       const { docId: googleDocId } = getFixtureDoc('tabs');
