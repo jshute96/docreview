@@ -1149,6 +1149,59 @@ describe("syncComments read tracking", () => {
     expect(updatedReadCount()).toBe(3);
   });
 
+  it("marks the thread fully read when my reply arrives a sync after its timestamp did", async () => {
+    // Drive served the new modifiedTime first and the reply itself a moment
+    // later, so the stored time already equals the one this sync reads.
+    mockComment.findMany.mockResolvedValue([dbComment({
+      replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1, driveModifiedAt: new Date("2024-06-20"),
+    })]);
+    mockFetchCommentData.mockResolvedValue({
+      comments: [driveComment({
+        replyCount: 1,
+        isRead: true,
+        isReplyAuthor: true,
+        replyAuthorMeFlags: [true],
+        driveModifiedAt: new Date("2024-06-20"),
+      })],
+    });
+
+    await syncComments(makeDoc({ role: "AUTHOR" }), driveAuth);
+
+    expect(updatedReadCount()).toBe(2);
+  });
+
+  it("leaves someone else's reply unread when it arrives a sync after its timestamp did", async () => {
+    mockComment.findMany.mockResolvedValue([dbComment({
+      replyCount: 0, replySlotCount: 0, readSlotCount: 1, readMessageCount: 1, driveModifiedAt: new Date("2024-06-20"),
+    })]);
+    mockFetchCommentData.mockResolvedValue({
+      comments: [driveComment({ replyCount: 1, replyAuthorMeFlags: [false], driveModifiedAt: new Date("2024-06-20") })],
+    });
+
+    await syncComments(makeDoc({ role: "AUTHOR" }), driveAuth);
+
+    expect(updatedReadCount()).toBe(1);
+  });
+
+  it("doesn't mark the thread read for a deleted reply that arrives a sync after its timestamp did", async () => {
+    // I wrote the comment and haven't read the one live reply. A reply that was
+    // posted and deleted since arrives as a tombstone slot.
+    mockComment.findMany.mockResolvedValue([dbComment({
+      isThreadAuthor: true, replyCount: 1, replySlotCount: 1, readSlotCount: 1, readMessageCount: 1,
+      driveModifiedAt: new Date("2024-06-20"),
+    })]);
+    mockFetchCommentData.mockResolvedValue({
+      comments: [driveComment({
+        isThreadAuthor: true, isRead: true, replyCount: 1, replySlotCount: 2, replyDeleted: [false, true],
+        replyAuthorMeFlags: [false, false], driveModifiedAt: new Date("2024-06-20"),
+      })],
+    });
+
+    await syncComments(makeDoc({ role: "AUTHOR" }), driveAuth);
+
+    expect(updatedReadCount()).toBe(1);
+  });
+
   it("marks the last message unread when a thread changes without new replies", async () => {
     // Someone edited a message: activity we can't localize, so the thread
     // resurfaces as unread.
@@ -1457,7 +1510,7 @@ describe("syncSingleComment permission denied", () => {
 
     expect(result.permissionDenied).toBeUndefined();
     expect(result.deleted).toBe(true);
-    expect(mockComment.delete).toHaveBeenCalled();
+    expect(mockComment.deleteMany).toHaveBeenCalled();
   });
 });
 

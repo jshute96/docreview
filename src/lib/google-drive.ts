@@ -723,7 +723,8 @@ export async function fetchDocData(
   // Collect all structural elements from all tabs (including nested child tabs).
   // With includeTabsContent: true, document.body is empty — content is in tabs[].
   // Each element remembers its tab's title so suggestions can be labelled with
-  // the tab they're in (shown in the thread panel).
+  // the tab they're in. The label is carried in the thread data; no component
+  // shows it yet.
   const allContent: { el: docs_v1.Schema$StructuralElement; tabTitle?: string }[] = [];
   let tabCount = 0;
   function collectTabContent(tabs: docs_v1.Schema$Tab[] | undefined): void {

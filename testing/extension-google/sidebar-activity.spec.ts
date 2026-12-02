@@ -90,17 +90,11 @@ test.describe('Docs sidebar actions reach docreview', () => {
     expect(await thread()).toMatchObject({ isReplyAuthor: true, readMessageCount: 2 });
   });
 
-  // Known failure, found while writing these tests: fails about one run in three.
-  // The other tests here leave one open thread on the doc. In that state the
-  // extension can't name the comment that changed (the known failure in
-  // scratch-doc.spec.ts), so docreview syncs the whole doc, and that works.
-  // With a second open thread the extension names the comment, and docreview
-  // syncs that comment alone, a second or so after the click. In the failing
-  // run the log shows that sync reading the right comment and storing an
-  // update, but Drive had not returned the new reply yet, so the reply count
-  // stayed 0, and nothing syncs again until the next refresh. Remove `fixme`
-  // when the single-comment sync reads again until the change shows up.
-  test.fixme('a reply posted with the Reply button, with another thread open on the doc', async ({ appPage, docsPage, owner }) => {
+  // With a second open thread on the doc, the extension names the comment and
+  // docreview syncs that comment alone, a second or so after the click. Drive
+  // doesn't always return the new reply that soon. The extension's follow-up
+  // sync a few seconds later picks it up.
+  test('a reply posted with the Reply button, with another thread open on the doc', async ({ appPage, docsPage, owner }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('two');
     const commentId = await addComment(owner, `Comment ${word}`);
@@ -229,11 +223,9 @@ test.describe('Docs sidebar actions reach docreview', () => {
     await expect(threadRow(appPage, word)).toHaveCount(0);
   });
 
-  // Known failure, the same one as the accept test in scratch-doc.spec.ts: the
-  // sync that follows the action leaves the suggestion's row unresolved, and
-  // nothing syncs again until the next refresh. Seen on the one run made here.
-  // Remove `fixme` when that is fixed.
-  test.fixme('a rejected suggestion', async ({ appPage, docsPage, owner }) => {
+  // As for an accept (see scratch-doc.spec.ts), the extension's follow-up sync
+  // is what records the suggestion as closed when the first read is too early.
+  test('a rejected suggestion', async ({ appPage, docsPage, owner }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('drop');
     const suggestionId = await suggestWord(owner, word);

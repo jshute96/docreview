@@ -76,20 +76,9 @@ spec or `../app-multiuser/access.spec.ts` again to restore the share.
 
 ## Known failures
 
-Two tests in `scratch-doc.spec.ts`, two in `sidebar-activity.spec.ts` and one
-in `tabs.spec.ts` are marked `test.fixme`. Each describes behavior that should work and doesn't, with
-the details in a comment above it:
+One test in `tabs.spec.ts` is marked `test.fixme`. It describes behavior that
+should work and doesn't, with the details in a comment above it:
 
-- While a doc has exactly one open comment or suggestion with its text, the
-  extension finds no IDs for any of the doc's comments, so docreview gets no
-  thread state from it.
-- After a suggestion is accepted in the Docs sidebar, the sync the extension
-  triggers usually (about three runs in four) leaves the suggestion unresolved
-  in docreview until the next refresh. A rejected suggestion fails the same
-  way.
-- With more than one open thread on the doc, a reply posted in the Docs sidebar
-  is sometimes not picked up (about one run in three): docreview syncs that
-  one comment before Drive returns the new reply, and nothing syncs again.
 - On a doc with two tabs, going from a second-tab comment back to a first-tab
   comment selects it in the doc, but docreview doesn't always highlight its
   row. It failed whenever other tests had run first in the same browser.

@@ -313,6 +313,7 @@ test.describe('Comments page in detail', () => {
 
     await created.click();
     await expect(created).toContainText(/[↑↓]/);
+    const arrow = (await created.innerText()).match(/[↑↓]/)![0];
 
     // After a change to one thread the rows stay where they are, and the
     // header shows no sort. (Whether rows would have moved can't be seen here:
@@ -322,8 +323,11 @@ test.describe('Comments page in detail', () => {
     await expect(row.getByTitle('Unhide this comment', { exact: true })).toHaveCount(1);
     await expect(created).toContainText('↕');
 
-    // A click on the header sorts again.
+    // A click on the header sorts again, in the direction it had before.
     await created.click();
-    await expect(created).toContainText(/[↑↓]/);
+    await expect(created).toContainText(arrow);
+    // The next click reverses it.
+    await created.click();
+    await expect(created).toContainText(arrow === '↑' ? '↓' : '↑');
   });
 });

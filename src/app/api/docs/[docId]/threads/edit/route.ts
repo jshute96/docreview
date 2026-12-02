@@ -22,8 +22,12 @@ import {
   deleteComment,
   deleteReply,
   withViewedTimePinned,
+  fetchThreadDetail,
   isInvalidGrantError,
+  isDriveErrorCode,
+  isRateLimitError,
 } from "@/lib/google-drive";
+import { OfflineModeError } from "@/lib/offline";
 import { PostWriteError, writeErrorResponse } from "@/lib/write-errors";
 import { syncSingleComment, syncSingleSuggestion, bumpLastCommentActivity, unarchiveDocIfNeeded } from "@/lib/sync-comments";
 import { deleteSuggestionReply, editSuggestionReply, findSuggestionReplyIndex, postContentTooLong } from "@/lib/docs-suggestion-threads";
@@ -124,6 +128,45 @@ function errorResponseForEditOrDelete(
     ...(isSuggestion ? { badRequest: { status: 403, message: "You can only edit or delete your own replies." } } : {}),
     failed: `Failed to ${action} ${entity}`,
   }, { label: `${action} of ${isSuggestion ? "suggestion " : ""}${entity} ${commentId}`, docId, writeLanded });
+}
+
+/** An error that the shared handling reports as "no longer exists" (404). */
+function goneError(): Error {
+  return Object.assign(new Error("comment no longer exists"), { code: 404 });
+}
+
+/**
+ * Whether a failed edit is explained by the comment being gone. Drive answers
+ * an edit of a deleted comment with an unnamed error ("Unknown Error."), not a
+ * 404, so the comment is read once more to find out. When it is gone, the
+ * stored row is dropped, as a sync would do. The read changes nothing else.
+ * Errors that already have a clear cause are left alone.
+ */
+async function failedBecauseCommentIsGone(
+  err: unknown,
+  doc: Doc,
+  commentId: string,
+  driveAuth: Awaited<ReturnType<typeof getDriveClient>>,
+  userEmail: string | undefined,
+): Promise<boolean> {
+  if (err instanceof OfflineModeError || err instanceof PostWriteError || isInvalidGrantError(err)) return false;
+  if (isRateLimitError(err) || [403, 404, 429].some((code) => isDriveErrorCode(err, code))) return false;
+  try {
+    // Null means Drive returned the comment as deleted or empty.
+    if (await fetchThreadDetail(driveAuth, doc.googleDocId, commentId, userEmail)) return false;
+  } catch (readErr) {
+    if (!isDriveErrorCode(readErr, 404)) {
+      // The original error is the one to report.
+      logWarning(`[API] couldn't re-read comment ${commentId} on ${doc.googleDocId} after a failed edit: ${(readErr as { message?: string }).message ?? readErr}`);
+      return false;
+    }
+  }
+  logWarning(`[API] edit of comment ${commentId} on ${doc.googleDocId} failed because the comment is gone (Drive answered: ${(err as { message?: string }).message ?? err})`);
+  await prisma.$transaction(async (tx) => {
+    const removed = await tx.comment.deleteMany({ where: { docId: doc.docId, googleCommentId: commentId, type: CommentType.COMMENT } });
+    if (removed.count > 0) await bumpLastCommentActivity(doc.docId, [new Date()], tx);
+  });
+  return true;
 }
 
 /** Re-reads a thread after a successful write, tagging any failure so it isn't
@@ -243,13 +286,17 @@ export async function PATCH(
     }
 
     let writeLanded = false;
+    let driveAuth: Awaited<ReturnType<typeof getDriveClient>> | undefined;
+    let haveAuth = false;
     try {
-      const driveAuth = await getDriveClient(userId);
+      const auth = await getDriveClient(userId);
+      driveAuth = auth;
+      haveAuth = true;
       const label = replyId ? `edit reply=${replyId}` : `edit comment=${commentId}`;
       await withViewedTimePinned(driveAuth, doc.googleDocId, label, async () => {
         await (replyId
-          ? editReply(driveAuth, doc.googleDocId, commentId, replyId, content)
-          : editComment(driveAuth, doc.googleDocId, commentId, content));
+          ? editReply(auth, doc.googleDocId, commentId, replyId, content)
+          : editComment(auth, doc.googleDocId, commentId, content));
         writeLanded = true;
       });
 
@@ -257,20 +304,25 @@ export async function PATCH(
       // text it optimistically typed (Drive may normalize it).
       // selfEdited: this bumps Drive's modifiedTime, but the user's own edit is
       // not activity that should move the comment back to their Inbox.
-      const result = await resyncAfterWrite(doc, commentId, driveAuth, {
+      const result = await resyncAfterWrite(doc, commentId, auth, {
         userEmail,
         expectRecentComment: true,
         selfEdited: true,
       });
       if (!result.comment) {
-        // The entry was edited but the thread vanished between the two calls.
-        throw new PostWriteError(new Error("comment missing from Drive after edit"));
+        // The entry was edited but the thread vanished between the two calls:
+        // it was deleted meanwhile, here or in the doc. The re-read has dropped
+        // the stored row. Report that the comment is gone.
+        return errorResponseForEditOrDelete(goneError(), "edit", "comment", docId, commentId);
       }
       return NextResponse.json({
         comment: result.comment,
         threads: result.thread ? { [result.thread.id]: result.thread } : {},
       });
     } catch (err) {
+      if (!writeLanded && haveAuth && await failedBecauseCommentIsGone(err, doc, commentId, driveAuth!, userEmail)) {
+        return errorResponseForEditOrDelete(goneError(), "edit", "comment", docId, commentId);
+      }
       return errorResponseForEditOrDelete(err, "edit", replyId ? "reply" : "comment", docId, commentId, { writeLanded });
     }
   });
@@ -333,7 +385,9 @@ export async function DELETE(
       }
 
       await prisma.$transaction(async (tx) => {
-        await tx.comment.delete({ where: { commentId: record.commentId } });
+        // deleteMany: the row can be gone already, when an edit of this comment
+        // that was still saving re-read the thread after the delete landed.
+        await tx.comment.deleteMany({ where: { commentId: record.commentId } });
         await bumpLastCommentActivity(doc.docId, [new Date()], tx);
       });
       logInfo(`[Comments] ${doc.googleDocId}: deleted comment thread ${commentId}`);

@@ -707,7 +707,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 - [x] After loading all comments, the page helper lists every comment of the doc (resolved ones too) and its open suggestions, with no missing IDs
 - [x] `getComment(discoId)` / `getSuggestion(discoId)` each find their own kind only, and return null for an unknown ID
-- [ ] Thread info is available while a doc has exactly one open thread with its text (test written, marked `fixme`: the scrape finds no IDs)
+- [x] Thread info is available while a doc has exactly one open thread with its text
 - [x] With the doc open in a tab, the comments page detects the extension and gets a complete thread-info result from it on load
 - [ ] `getComment(discoId)` finds a comment or a suggestion in anchored view without opening pane
 - [ ] `getComment(discoId)` opens pane and retries when the item is not in anchored view (resolved/unanchored)
@@ -753,10 +753,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Resolving a comment in the Docs sidebar updates the open comments page and the database without a manual refresh
 - [x] A commenter resolving the owner's comment in the Docs sidebar updates the commenter's comments page without a refresh, and the owner's on its next refresh
 - [x] With a doc open as a commenter, the comments page gets a complete thread-info result from the extension
-- [ ] Accepting a suggestion in the Docs sidebar does the same (test written, marked `fixme`: the sync right after the accept usually leaves the row unresolved)
+- [x] Accepting a suggestion in the Docs sidebar does the same
 - [x] Detects: reply (Reply button and Ctrl+Enter), resolve
 - [ ] Detects: new comment
-- [ ] Detects: reject suggestion (test written, marked `fixme`: same failure as the accept test)
+- [x] Detects: reject suggestion
 - [x] Detects: edit comment (via "..." > Edit > Save)
 - [x] Detects: edit reply
 - [x] Detects: delete comment thread (via "..." > Delete > confirm), delete reply
@@ -768,7 +768,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Debounces rapid actions (1s cooldown, leading + trailing)
 - [ ] Updates all open Docreview tabs via cross-tab broadcast
 - [ ] Server uses hints for optimized sync (single-comment fetch when possible)
-- [ ] A reply in the Docs sidebar is picked up when the extension names the comment and docreview syncs that comment alone (test written, marked `fixme`: about one run in three, the sync reads the comment before Drive returns the reply)
+- [x] A reply in the Docs sidebar is picked up when the extension names the comment and docreview syncs that comment alone
 
 ### Comment Navigation (Docreview → Google Docs)
 

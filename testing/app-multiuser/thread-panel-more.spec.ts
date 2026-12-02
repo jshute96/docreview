@@ -136,9 +136,8 @@ test.describe('Thread panel on the scratch doc', () => {
     // The error is shown beside the editor's buttons.
     const error = editing.getByTitle('Save this edit').locator('..').locator('span.text-red-600');
     // Google answers an edit of a deleted comment with an unnamed error, not
-    // "not found", so docreview shows its general failure message here and not
-    // "This comment no longer exists in the document." Either one is a failure.
-    await expect(error).toHaveText(/Failed to edit comment|no longer exists/, { timeout: 30_000 });
+    // "not found". Docreview reads the comment again to learn that it is gone.
+    await expect(error).toHaveText('This comment no longer exists in the document.', { timeout: 30_000 });
     await expect(editor).toBeVisible();
     await expect(editor).toHaveValue(`Edited comment ${word}`);
     await expect(editing.getByTitle('Save this edit')).toBeEnabled();

@@ -776,7 +776,8 @@ To prevent this, single-comment updates freeze the table order: rows stay where 
 the sort column icon switches to the unselected state (↕) to signal the displayed order may be
 stale. The frozen order is a snapshot of the positions from the last active sort, stored in a
 ref. Clicking any column header or the global **Refresh** button reactivates sorting and
-restores the sort icon. Comments that get filtered out (e.g., resolved while viewing "Open")
+restores the sort icon. A click on the frozen sort's own column sorts in the direction it had
+before; it doesn't also reverse it. Comments that get filtered out (e.g., resolved while viewing "Open")
 still disappear; only the relative order of remaining rows is preserved.
 
 ---

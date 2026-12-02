@@ -103,18 +103,11 @@ test.describe('Extension on the scratch doc', () => {
     await expect(threadRow(appPage, word).getByText('Deleted', { exact: true })).toBeVisible();
   });
 
-  // Known failure, found while writing these tests. While exactly one open
-  // comment or suggestion with its text is in the doc, the extension's page
-  // helper finds every comment item but no ID for any of them: docreview logs
-  // "getThreadInfo: 0 items (N dropped: no disco ID)" and gives up after its
-  // retries, so no thread gets its Deleted state or tab name. With no such
-  // thread, or only one whose text was deleted, the same scrape returns every
-  // item, and so it does on the `threads` fixture doc, which has several.
-  // Likely cause: `discoverIdPath` in background-injected.js compares only the
-  // first two items it finds, and with a single thread in the sidebar those are
-  // the same thread, once in the sidebar and once in the comments pane.
-  // Remove `fixme` when the extension handles this.
-  test.fixme('thread state is available while the doc has an open comment', async ({ appPage, docsPage, owner }) => {
+  // With exactly one open thread that has its text, the comment list shows the
+  // same thread more than once and no other. The extension must still find
+  // the threads' IDs: it once compared only the first two items, found no
+  // difference, and gave docreview no thread state at all.
+  test('thread state is available while the doc has an open comment', async ({ appPage, docsPage, owner }) => {
     const googleDocId = scratchDocId();
     await addComment(owner, `Comment ${uniqueWord('open')}`);
     await openGoogleDoc(docsPage, googleDocId);
@@ -150,15 +143,10 @@ test.describe('Extension on the scratch doc', () => {
     await expect(threadRow(appPage, word).getByTitle('This comment has been resolved').first()).toBeVisible({ timeout: 15_000 });
   });
 
-  // Known failure, found while writing these tests: fails about three runs in
-  // four. The extension notices the accept and docreview syncs the suggestion
-  // within a second or two, but that sync records the accept post (reply count
-  // goes to 1) while leaving the row unresolved, and nothing syncs again until
-  // the next refresh. The Docs API read just after an accept seems to return
-  // the new post with the thread's status still OPEN, and `resolved` is taken
-  // from the status alone (docs-suggestion-threads.ts). Remove `fixme` when the
-  // sync treats a thread with an accept or reject post as closed, or reads again.
-  test.fixme('accepting a suggestion in the Docs sidebar reaches docreview without a refresh', async ({ appPage, docsPage, owner }) => {
+  // The Docs API read just after an accept can return the accept post with the
+  // thread's status still open. The extension's follow-up sync a few seconds
+  // later is what records the suggestion as closed.
+  test('accepting a suggestion in the Docs sidebar reaches docreview without a refresh', async ({ appPage, docsPage, owner }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('take');
     const suggestionId = await suggestWord(owner, word);

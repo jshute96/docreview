@@ -233,7 +233,8 @@ Leading+trailing within each key:
 1. First event fires `POST /api/docs/sync-comments/{googleDocId}` immediately with hints in the request body, starts 1s cooldown.
 2. Events during cooldown: suppressed, but flagged as pending.
 3. After cooldown: fires one more sync with the same hints (per-comment key) or without hints (per-doc key).
-4. Single action = 1 optimized sync. Rapid overlapping actions on the same comment = 2 syncs (leading + trailing).
+4. Each sync is followed by a settle sync with the same hints 4 seconds later (`scheduleSettleSync`). Google doesn't always serve an action back at once: a sync made a second after a reply can read the comment without the reply, and one made right after an accept or reject can read the suggestion as still open. Another sync for the same key within the 4 seconds restarts the wait. The settle sync sends `settle: true`, so the server reads the comment once and doesn't wait for a recent modified time.
+5. Single action = 2 optimized syncs (leading + settle). Rapid overlapping actions on the same comment = 3 syncs (leading + trailing + settle).
 
 **Step 4 — Server sync** (`sync-comments/[googleDocId]/route.ts`)
 

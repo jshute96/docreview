@@ -609,6 +609,9 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
 
   function handleSort(col: SortCol) {
     setSortActive(true);
+    // While the order is frozen, the headers show no direction. A click on the
+    // frozen sort's own column sorts again as before; it doesn't also reverse.
+    if (!sortActive && sortCol === col) return;
     if (sortCol === col) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {

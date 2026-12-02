@@ -259,6 +259,12 @@ Drive 404 (already deleted) as a 404. As in the reply route, once the write has
 landed, a later failure (restoring `viewedByMeTime`, the re-read) is a 502 saying
 the change was saved.
 
+Drive answers an edit of a comment that was deleted elsewhere with an unnamed
+error, not a 404. So after an edit fails with no clear cause, the route reads the
+comment once more, and answers 404 when it is gone. An edit whose re-read finds
+the comment gone (it was deleted while the edit was saving) is a 404 too. Deleting
+a thread whose `Comment` record is already gone still succeeds.
+
 Editing and deleting a reply re-sync the thread and return `{ comment, threads }`.
 Deleting the whole thread deletes the `Comment` record and returns
 `{ deleted: true }`.
