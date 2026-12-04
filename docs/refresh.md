@@ -339,7 +339,7 @@ both its `suggest.xxx` ID and its disco ID, and synced like a comment thread: re
 timestamps, authorship, mentions, reply counts and read state, with status and unarchive
 rules parallel to comments'. New rows are bulk-inserted with `createMany`; existing
 rows are written only when something changed. Rows whose suggestion is no longer in the list
-(withdrawn by its author) are marked resolved; rows with only a disco ID only on a full sync.
+(withdrawn, or its typing erased or undone) are deleted; rows with only a disco ID only on a full sync.
 When the Docs API refuses the read (403 — no comment access, which also hides suggestions),
 the suggestion phase is skipped and the doc text is still read; nothing is resolved from a
 read that failed or was refused. Gmail suggestion notifications are merged after the sync,

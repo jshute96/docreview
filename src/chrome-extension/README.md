@@ -9,7 +9,7 @@ Docreview works without it, but the extension adds links to open Docreview easil
 ### Google Docs
 A Docreview icon appears in the document titlebar (next to the sharing badges). Click it to open the document in Docreview.
 
-When comment activity is detected (new comment, reply, resolve, accept/reject suggestion), the extension automatically syncs the change back to Docreview's database and live-updates all open Docreview tabs. This is controlled by the "Notify on comment activity" setting, which requires "Enable on Google Docs" to be on.
+When comment activity is detected (new comment, reply, resolve, accept/reject suggestion), the extension automatically syncs the change back to Docreview's database and live-updates all open Docreview tabs. Suggestions also sync as they are typed, erased or undone in Suggesting mode, including other people's suggestions that appear while the doc is open. This is controlled by the "Notify on comment activity" setting, which requires "Enable on Google Docs" to be on.
 
 On "Access Denied" pages (documents you don't have permission to view), an "Add in Docreview" link appears above the "Request access" button. Clicking it opens the Add Document page with the doc URL prefilled and a note recording the request date.
 

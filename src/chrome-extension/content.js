@@ -392,6 +392,7 @@
     injectAccessDenied();
     if (commentSyncEnabled) {
       setupCommentActivityDetection(function() { return commentSyncEnabled; });
+      setupSuggestionEditDetection(function() { return commentSyncEnabled; });
       // Inject disco ID helpers at page load so listComments() and getActiveCommentId()
       // are available in the page console for debugging without needing a prior action.
       try {

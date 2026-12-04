@@ -47,6 +47,8 @@ interface SyncResult {
   suggestionsCreated: number;
   suggestionsUpdated: number;
   suggestionsResolved: number;
+  /** Suggestion rows deleted because their suggestion is gone from the doc. */
+  suggestionsDeleted?: number;
   shouldUnarchive: boolean;
   isDeleted?: boolean;
   /** Drive refused this doc's *comments* — nothing synced. Callers count it as
@@ -274,7 +276,8 @@ export interface SingleSuggestionResult {
  * document once and runs the ordinary thread sync over every suggestion in it
  * — the same cost as reading one, and it keeps the other rows current too. It
  * runs as a partial sync (like a hint-driven one): rows with only a disco ID
- * aren't closed and the doc's sync time isn't stamped.
+ * aren't deleted and the doc's sync time isn't stamped. `comment` is null when
+ * the sync deleted the requested row because its suggestion is gone.
  *
  * The Docs API has shown no read-after-write lag for these writes (a re-read
  * straight after a reply/accept/reject included it), so unlike
@@ -413,14 +416,14 @@ export async function syncComments(
   const { suggestionThreads } = suggestionRead;
   // Hint-driven syncs run moments after the user acted in the doc, where a
   // lagging read could omit a just-created suggestion, so only a full sync
-  // closes rows known by disco ID alone.
+  // deletes rows known by disco ID alone.
   const suggestionResult = await syncSuggestionThreads(doc, suggestionThreads, { fullSync: !hints });
 
   // Only stamp commentsLastSyncedAt for full syncs (no hints) — hint-based
   // syncs are partial and the periodic full sync should still reconcile.
   if (!hints) await stampSyncTime(doc.docId, syncStartedAt);
 
-  logInfo(`[Comments] ${doc.googleDocId}: ${comments.length} comments from Drive (${commentResult.commentsCreated} new, ${commentResult.commentsUpdated} updated, ${commentResult.commentsDeleted} deleted); ${suggestionThreads.length} suggestion threads (${suggestionResult.suggestionsCreated} new, ${suggestionResult.suggestionsUpdated} updated, ${suggestionResult.suggestionsResolved} resolved)${commentResult.shouldUnarchive || suggestionResult.shouldUnarchive ? " → unarchive" : ""}${hints ? ` (hint: ${hints.commentType})` : ""}`);
+  logInfo(`[Comments] ${doc.googleDocId}: ${comments.length} comments from Drive (${commentResult.commentsCreated} new, ${commentResult.commentsUpdated} updated, ${commentResult.commentsDeleted} deleted); ${suggestionThreads.length} suggestion threads (${suggestionResult.suggestionsCreated} new, ${suggestionResult.suggestionsUpdated} updated, ${suggestionResult.suggestionsResolved} resolved, ${suggestionResult.suggestionsDeleted} deleted)${commentResult.shouldUnarchive || suggestionResult.shouldUnarchive ? " → unarchive" : ""}${hints ? ` (hint: ${hints.commentType})` : ""}`);
 
   return {
     commentsCreated: commentResult.commentsCreated,
@@ -867,6 +870,8 @@ interface SuggestionSyncResult {
   suggestionsCreated: number;
   suggestionsUpdated: number;
   suggestionsResolved: number;
+  /** Rows deleted because their suggestion is gone from the doc. */
+  suggestionsDeleted: number;
   shouldUnarchive: boolean;
 }
 
@@ -882,11 +887,12 @@ interface SuggestionSyncResult {
  * Status, read tracking and doc unarchive use the shared suggestion rules
  * (suggestion-status.ts).
  *
- * `threads` must come from a successful read: rows absent from it are closed.
- * With full-thread data, absence means the suggestion no longer exists at all
- * (its author withdrew it). Rows carrying only a disco ID are closed only on a
- * full sync — hint-driven syncs run right after the user acted in the doc,
- * where a lagging read could omit a just-created suggestion.
+ * `threads` must come from a successful read: rows absent from it are deleted.
+ * The list holds every open, accepted and rejected suggestion, so absence means
+ * the suggestion no longer exists at all (its author withdrew it, or erased or
+ * undid the typing that made it). Rows carrying only a disco ID are deleted
+ * only on a full sync — hint-driven syncs run right after the user acted in
+ * the doc, where a lagging read could omit a just-created suggestion.
  */
 async function syncSuggestionThreads(
   doc: Doc,
@@ -942,18 +948,25 @@ async function syncSuggestionThreads(
     });
   }
 
-  const toResolve = rows.filter((r) => {
-    if (matched.has(r.commentId) || r.resolved) return false;
+  // Delete rows whose suggestion is gone, as for comments Drive no longer
+  // returns: Google keeps nothing of it to show.
+  const goneIds = rows.filter((r) => {
+    if (matched.has(r.commentId)) return false;
     if (r.googleSuggestionId) return !seenSids.has(r.googleSuggestionId);
     if (!options.fullSync) return false;
     return !seenDiscos.has(r.googleCommentId ?? "");
-  });
-  await resolveSuggestionRows(doc, toResolve);
+  }).map((r) => r.commentId);
+  let deleted = 0;
+  if (goneIds.length > 0) {
+    // deleteMany: a sync running at the same time can have removed the row.
+    deleted = (await prisma.comment.deleteMany({ where: { commentId: { in: goneIds } } })).count;
+  }
 
   return {
     suggestionsCreated: toCreate.length,
     suggestionsUpdated: updatedIds.size,
-    suggestionsResolved: resolvedCount + toResolve.length,
+    suggestionsResolved: resolvedCount,
+    suggestionsDeleted: deleted,
     shouldUnarchive,
   };
 }
@@ -1143,31 +1156,6 @@ async function updateExistingSuggestion(
     await bumpLastCommentActivity(doc.docId, [driveCreatedAt, driveModifiedAt], tx);
   });
   return { updated: true, resolvedNow, unarchive };
-}
-
-/**
- * Marks suggestion rows resolved because the suggestion is gone from the doc.
- * Inbox rows move to Archived; any other status (e.g. Muted) is kept.
- */
-async function resolveSuggestionRows(doc: Doc, toResolve: Comment[]): Promise<void> {
-  if (toResolve.length === 0) return;
-  const resolveInbox = toResolve.filter((s) => s.status === CommentStatus.INBOX).map((s) => s.commentId);
-  const resolveOther = toResolve.filter((s) => s.status !== CommentStatus.INBOX).map((s) => s.commentId);
-  await prisma.$transaction(async (tx) => {
-    if (resolveInbox.length > 0) {
-      await tx.comment.updateMany({
-        where: { commentId: { in: resolveInbox } },
-        data: { resolved: true, status: CommentStatus.ARCHIVED },
-      });
-    }
-    if (resolveOther.length > 0) {
-      await tx.comment.updateMany({
-        where: { commentId: { in: resolveOther } },
-        data: { resolved: true },
-      });
-    }
-    await bumpLastCommentActivity(doc.docId, [new Date()], tx);
-  });
 }
 
 /**

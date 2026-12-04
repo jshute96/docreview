@@ -206,10 +206,11 @@ testing/
     scratch-doc.spec.ts            — Deleted badge, auto-sync from the Docs sidebar
     selection.spec.ts              — selection sync both ways, navigation to a resolved comment
     tabs.spec.ts                   — tab names, navigation and selection on docs with more than one tab
-    two-users.spec.ts              — both test users signed in, each in their own browser
+    two-users.spec.ts              — both test users signed in, each in their own browser; one user's activity in the other's open doc
     page-helper.spec.ts            — the helper that reads comments out of the Docs page
     tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one
     sidebar-activity.spec.ts       — replies, edits and deletes in the Docs sidebar reach docreview
+    suggestion-typing.spec.ts      — suggestions typed, erased, undone and rejected in the Docs editor reach docreview
     sheets-slides.spec.ts          — thread info, Open navigation and a reply on a Sheet and a Slides file
     google-pages.spec.ts           — icons in Google Drive, link on the "You need access" page
     markdown.spec.ts               — a comment, reply and resolve in the Docs editor on a Markdown file reach docreview

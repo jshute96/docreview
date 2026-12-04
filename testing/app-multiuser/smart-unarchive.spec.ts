@@ -52,13 +52,12 @@ test.describe('Archived doc returning to the Inbox', () => {
     expect(await row(first)).toMatchObject({ resolved: true });
     expect(await docStatus(docId)).toBe(DocStatus.INBOX);
 
-    // A suggestion I withdraw myself closes without bringing the doc back.
+    // A suggestion I withdraw myself is deleted without bringing the doc back.
     const second = await suggestWord(reviewer, uniqueWord('second'));
     await refreshCommentsUntil(page, async () => !!(await row(second)));
     await setDocStatus(reviewer, docId, DocStatus.ARCHIVED);
     await batchUpdate(reviewer.google, googleDocId, [deleteSuggestionReq(second)]);
-    await refreshCommentsUntil(page, async () => (await row(second))?.resolved === true);
-    expect(await row(second)).toMatchObject({ resolved: true });
+    await refreshCommentsUntil(page, async () => !(await row(second)));
     expect(await docStatus(docId)).toBe(DocStatus.ARCHIVED);
   });
 

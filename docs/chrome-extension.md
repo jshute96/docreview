@@ -6,7 +6,7 @@ See `src/chrome-extension/README.md` for user-facing documentation.
 
 The extension has three main scripts that run in different contexts:
 
-- **`content.js` + `content-comments.js`** — Content scripts injected into Google Docs, Drive, and Gmail pages. Run in Chrome's isolated content script world (shares the DOM but has a separate `window`). `content.js` injects Docreview icons into pages; `content-comments.js` detects comment activity, relays selection changes, and sends doc-ready notifications on Google Docs.
+- **`content.js` + `content-comments.js`** — Content scripts injected into Google Docs, Drive, and Gmail pages. Run in Chrome's isolated content script world (shares the DOM but has a separate `window`). `content.js` injects Docreview icons into pages; `content-comments.js` detects comment activity and suggestions typed in Suggesting mode, relays selection changes, and sends doc-ready notifications on Google Docs.
 
 - **`background.js` + helpers** — Service worker (Manifest V3), split across four files loaded via `importScripts`. Runs in the extension's background context, independent of any page. `background.js` handles the message router, toolbar clicks, context menus, and comment navigation. `background-injected.js` contains functions injected into page context (disco ID helpers, comment selection/navigation). `background-tabs.js` manages doc tab tracking. `background-comments.js` handles comment sync state and debounce. Communicates with content scripts via `chrome.runtime.onMessage` / `chrome.tabs.sendMessage`.
 
@@ -33,12 +33,13 @@ Google Docs page                    Docreview page
 - **Gmail**: Injects icons into attachment chips and "Open in Docreview" links into Docs notification emails. The link resolves its target URL at click time rather than injection time (to handle Gmail's SPA navigation correctly).
 - **Access-denied pages**: Injects an "Add in Docreview" link on Docs and Drive access-denied pages.
 
-**`content-comments.js`** — Comment-specific content script logic for Google Docs pages. Detects comment activity (reply, resolve, edit, delete, accept/reject suggestion, new comment) via mouseup and keyboard listeners, and notifies the background worker to trigger a server-side comment sync. Relays comment selection changes from the MAIN world to the background worker. Also detects when the doc's `#docos-stream-view` appears and sends a `docReady` notification so the comments page of a Sheet or Slides file can auto-fetch the thread flags (orphaned state, tab name).
+**`content-comments.js`** — Comment-specific content script logic for Google Docs pages. Detects comment activity (reply, resolve, edit, delete, accept/reject suggestion, new comment) via mouseup and keyboard listeners, and notifies the background worker to trigger a server-side comment sync. Watches the sidebar for suggestions created, changed or removed by typing in Suggesting mode (see "Suggestion edits" below). Relays comment selection changes from the MAIN world to the background worker. Also detects when the doc's `#docos-stream-view` appears and sends a `docReady` notification so the comments page of a Sheet or Slides file can auto-fetch the thread flags (orphaned state, tab name).
 
 **`background.js`** — Service worker main file. Handles toolbar clicks, context menu actions, and messages from content scripts. Loads helper files via `importScripts`: `background-injected.js`, `background-comments.js`, `background-tabs.js`. Dynamically registers the `bridge-to-docreview.js` content script for the configured `baseUrl`.
 
 Message handlers:
 - `commentPre` — Injects `extractCommentIdFromPage` into the Google Docs tab to extract the disco ID from the listitem the user just acted on (while the element is still in the DOM). Stores the result keyed by tab ID for the subsequent `commentActivity` message.
+- `suggestionEdit` — Syncs the doc's suggestions when the open suggestions in the Docs sidebar change (typing in Suggesting mode, or another user's suggestion arriving), with one sync in flight per doc (`queueSuggestionSync`; see "Suggestion edits" below).
 - `commentActivity` — Debounces and triggers server-side comment sync via `POST /api/docs/sync-comments/[googleDocId]`, then notifies the first open Docreview tab via `chrome.tabs.sendMessage`. Picks up the pre-extracted `googleCommentId` from `commentPre` and passes `commentType` (`'comment'`/`'suggestion'`) so the server can skip irrelevant API calls and fetch only the affected comment.
 - `ping` — Returns extension status and version.
 - `resolveUrl` — Opens a background tab to follow redirects for shortened URLs.
@@ -248,6 +249,15 @@ Looks up doc by Google doc ID, calls `syncComments()` with optional hints. With 
 - If the targeted fetch hits a Drive 403 (comment access revoked), the fast path falls through to
   the full sync, which stamps sync time and reports `permissionDenied` instead of erroring.
 - Without hints: full sync of all comments and suggestions (original behavior).
+
+### Suggestion edits
+
+Typing, erasing or undoing text in Suggesting mode creates, changes or withdraws a suggestion with no button press, so the detection above never sees it. Google shows each change in the comment sidebar at once: the suggestion's card appears when typing starts, its summary ("Add: “text”") is rewritten on each keystroke, and the card is removed when the typing is erased or undone, which deletes the suggestion. Google also saves the change within about half a second, so the Docs API serves it right away.
+
+- **Detection** (`setupSuggestionEditDetection` in `content-comments.js`): a `MutationObserver` on `#docos-stream-view` schedules a check at most every 300ms. The check counts the open suggestion cards (`[role="listitem"]` whose `aria-label` starts with "Suggestions", not `docos-docoview-resolved`) by summary text, and sends `suggestionEdit` when the texts or their counts change. Texts and counts ignore sidebar re-renders that change no suggestion. The comments pane adds a second copy of each card, so the margin cards (`docos-anchoreddocoview`) and the pane's cards (`docos-streamdocoview`) are counted separately and the larger count is used. Identical suggestions, such as the same formatting applied in multiple places, are each counted. Removing one and adding an identical one between two checks goes unnoticed. Changes in the first 5 seconds after the sidebar appears only set the baseline, since Docs fills the sidebar in as the page loads.
+- **Other people's suggestions:** their suggestions show in the sidebar live too, so they are reported the same way. Any suggestion sync reads all of the doc's suggestions anyway. Other people's comment activity is different: the comment detection above sees only this user's clicks and keys, so it reaches docreview on its next refresh.
+- **Rate limiting** (`queueSuggestionSync` in `background-comments.js`): each doc has at most one suggestion sync in flight. Edits that arrive meanwhile mark it pending, and one more sync starts 500ms after the running one finishes. A settle sync follows 4 seconds after the last one, to read keystrokes Google hadn't saved yet. Each sync sends `commentType: "suggestion"`, so the server reads only the suggestion threads.
+- **Result:** the thread sync creates a row for a new suggestion, and deletes the row of one that no longer exists (see step 4 of the thread sync in `docs/suggestions.md`). Docreview tabs then re-read the rows and the suggestion content, as for any suggestion event.
 
 **Step 5 — Notify docreview tabs** (`background.js` → `bridge-to-docreview.js` → `bridge-to-extension.ts`)
 

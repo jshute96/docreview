@@ -1795,20 +1795,23 @@ describe("syncComments suggestion threads", () => {
     expect(result.shouldUnarchive).toBe(false);
   });
 
-  it("closes rows whose suggestion is gone; disco-only rows only on a full sync", async () => {
+  it("deletes rows whose suggestion is gone; disco-only rows only on a full sync", async () => {
     const rows = [
       suggestionRow({ commentId: "goneSid", googleSuggestionId: "suggest.gone", googleCommentId: "AAABgoneSid" }),
+      suggestionRow({ commentId: "goneClosed", googleSuggestionId: "suggest.closed", googleCommentId: "AAABclosed", resolved: true }),
       suggestionRow({ commentId: "goneDisco", googleSuggestionId: null, googleCommentId: "AAABgone" }),
     ];
+    mockComment.deleteMany.mockResolvedValue({ count: 0 });
 
     setup([], rows);
     await syncComments(makeDoc(), driveAuth, undefined, undefined, { commentType: ExtCommentType.Suggestion });
-    expect(mockComment.updateMany.mock.calls.flatMap((c) => c[0].where.commentId.in)).toEqual(["goneSid"]);
+    expect(mockComment.deleteMany.mock.calls.flatMap((c) => c[0].where.commentId.in).sort()).toEqual(["goneClosed", "goneSid"]);
+    expect(mockComment.updateMany).not.toHaveBeenCalled();
 
-    mockComment.updateMany.mockClear();
+    mockComment.deleteMany.mockClear();
     setup([], rows);
     await syncComments(makeDoc(), driveAuth);
-    expect(mockComment.updateMany.mock.calls.flatMap((c) => c[0].where.commentId.in).sort()).toEqual(["goneDisco", "goneSid"]);
+    expect(mockComment.deleteMany.mock.calls.flatMap((c) => c[0].where.commentId.in).sort()).toEqual(["goneClosed", "goneDisco", "goneSid"]);
   });
 });
 

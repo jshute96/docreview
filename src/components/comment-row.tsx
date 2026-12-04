@@ -277,9 +277,14 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       }
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
+      broadcastChange({ type: "comments", docId, googleCommentId: threadId, commentType: comment.type }, contextId);
+      // The sync deleted the row: the suggestion is gone from the doc.
+      if (!data.comment) {
+        onDelete?.(comment.commentId);
+        return;
+      }
       applyThreadUpdate(data);
       setThreadLoadError(Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.suggestionDeleted : null);
-      broadcastChange({ type: "comments", docId, googleCommentId: threadId, commentType: comment.type }, contextId);
     } catch (err) {
       if (isAuthError(err)) {
         setThreadLoadError(THREAD_LOAD_MESSAGES.authExpired);
@@ -323,11 +328,17 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       }
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
-      applyThreadUpdate(data);
-      // A suggestion missing from the doc's thread list was withdrawn; say so
-      // rather than leaving a "click Refresh to load it" footer that can't clear.
-      setThreadLoadError(isSuggestion && Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.suggestionDeleted : null);
       broadcastChange({ type: "comments", docId, googleCommentId: threadId, commentType: comment.type }, contextId);
+      // The sync deleted the row: the suggestion is gone from the doc.
+      if (isSuggestion && !data.comment) {
+        onDelete?.(comment.commentId);
+        return false;
+      }
+      applyThreadUpdate(data);
+      // A suggestion row the sync kept but found no thread for (one known only
+      // by its disco ID) is gone too; say so rather than leaving a "click
+      // Refresh to load it" footer that can't clear.
+      setThreadLoadError(isSuggestion && Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.suggestionDeleted : null);
       // After Drive thread refresh, check the extension for fields it provides
       // on a Sheet or Slides file (originalContentDeleted, tabName — Drive API doesn't have these)
       if (threadStateFromExtension && comment.googleCommentId) {

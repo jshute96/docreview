@@ -86,14 +86,14 @@ test.describe('Comments page menu', () => {
 test.describe('Withdrawn suggestion', () => {
   test.afterEach(async ({ owner }) => { await tidyScratchDoc(owner); });
 
-  test('opening a suggestion that its author withdrew shows that it no longer exists', async ({ owner, reviewer }) => {
+  test('refreshing a suggestion that its author withdrew removes its row', async ({ owner, reviewer }) => {
     const googleDocId = scratchDocId();
     const word = uniqueWord('unsay');
     const page = owner.page;
     const suggestionId = await suggestWord(reviewer, word);
     await gotoComments(page, await ensureTracked(owner, googleDocId));
     await refreshCommentsUntil(page, async () => !!(await dbSuggestion(owner, googleDocId, suggestionId)));
-    // The All view, where the row stays listed once it is closed.
+    // The All view, where a closed row would stay listed.
     await showAllThreads(page);
     const row = threadRow(page, word);
     await expect(row).toHaveCount(1);
@@ -106,7 +106,7 @@ test.describe('Withdrawn suggestion', () => {
     // The owner's page still lists the row, and now opens it and reads the thread again.
     await expandThread(row);
     await row.getByTitle('Refresh this thread').click();
-    await expect(row.getByText('This suggestion no longer exists in the document (it was withdrawn).')).toBeVisible({ timeout: 30_000 });
-    await expect(row.getByText(/Click Refresh to load it/)).toHaveCount(0);
+    await expect(row).toHaveCount(0, { timeout: 30_000 });
+    expect(await dbSuggestion(owner, googleDocId, suggestionId)).toBeNull();
   });
 });

@@ -5,6 +5,10 @@
 // notifies the background worker so it can sync the change back to
 // Docreview's database.
 //
+// setupSuggestionEditDetection: Detects suggestions being created, changed
+// or withdrawn by typing in Suggesting mode, and notifies the background
+// worker so it can sync the doc's suggestions.
+//
 // setupCommentSelectionRelay: Relays comment selection changes from the
 // MAIN world (injected disco ID helpers) to the background worker so it
 // can notify Docreview tabs for cross-tab highlighting.
@@ -270,6 +274,104 @@ function setupCommentActivityDetection(getCommentSyncEnabled) {
       }
     }
   }, true);
+}
+
+// Detect suggestions being created, changed or withdrawn as text is typed,
+// erased or undone in Suggesting mode, and notify the background worker so it
+// can sync the doc's suggestions. No button is pressed for these, so the
+// commentActivity detection above never sees them.
+//
+// The signal is the comment sidebar: Google adds a suggestion's card as soon
+// as typing starts, rewrites the card's summary ("Add: “text”") on each
+// keystroke, and removes the card when the suggestion is undone. Mutations in
+// #docos-stream-view schedule a check, at most every CHECK_INTERVAL ms, that
+// compares the open suggestions' summary texts, with how many suggestions
+// show each one, with the last ones seen. Texts and counts, rather than the
+// cards themselves, ignore the many sidebar re-renders that change no
+// suggestion. Counting each text keeps identical suggestions apart, such as
+// the same formatting applied in multiple places. (Removing one and adding an
+// identical one between two checks goes unnoticed; that's rare enough to
+// accept.)
+//
+// The first QUIET_START ms after the sidebar appears only record a baseline:
+// Docs fills in the sidebar as the page loads, and that's not an edit.
+//
+// Changes from other people are reported too: their suggestions show in the
+// sidebar live, and any suggestion sync reads all of the doc's suggestions
+// anyway. (Other people's comment activity reaches docreview on its next
+// refresh: the detection above only sees this user's clicks and keys.)
+//
+// Rate limiting happens in the background worker (see queueSuggestionSync),
+// which keeps one sync in flight per doc.
+function setupSuggestionEditDetection(getCommentSyncEnabled) {
+  var m = location.pathname.match(/\/document\/d\/([a-zA-Z0-9_-]+)/);
+  if (!m) return;
+  var googleDocId = m[1];
+  var CHECK_INTERVAL = 300;
+  var QUIET_START = 5000;
+  var startedAt = 0;
+  var lastSignature = null;
+  var checkTimer = null;
+
+  // The open suggestions' summaries, each with its count, sorted and joined.
+  // A card's aria-label starts with "Suggestions" (the page helper classifies
+  // items the same way); resolved cards are closed suggestions shown in the
+  // comments pane. A suggestion can have two cards: one in the margin
+  // (docos-anchoreddocoview) and one in the comments pane
+  // (docos-streamdocoview) once that has loaded. So each text is counted
+  // within each kind of card, and the larger count is the number of
+  // suggestions with that text.
+  function signature(stream) {
+    var counts = { anchored: {}, pane: {} };
+    var items = stream.querySelectorAll('[role="listitem"]');
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if ((item.getAttribute('aria-label') || '').indexOf('Suggestions') !== 0) continue;
+      if (item.classList.contains('docos-docoview-resolved')) continue;
+      var body = item.querySelector('.docos-replyview-body');
+      var text = body ? body.textContent.trim() : '';
+      var kind = item.classList.contains('docos-anchoreddocoview') ? counts.anchored : counts.pane;
+      kind[text] = (kind[text] || 0) + 1;
+    }
+    var texts = Object.keys(Object.assign({}, counts.anchored, counts.pane)).sort();
+    return texts.map(function(text) {
+      return Math.max(counts.anchored[text] || 0, counts.pane[text] || 0) + ' ' + text;
+    }).join('\n');
+  }
+
+  function check(stream) {
+    checkTimer = null;
+    var sig = signature(stream);
+    if (sig === lastSignature) return;
+    var first = lastSignature === null;
+    lastSignature = sig;
+    if (first || Date.now() - startedAt < QUIET_START) return;
+    if (!getCommentSyncEnabled()) return;
+    console.log('[docreview] suggestion edit detected:', googleDocId);
+    try {
+      chrome.runtime.sendMessage({ type: 'suggestionEdit', docId: googleDocId });
+    } catch(e) {
+      console.log('[docreview] extension context invalidated, skipping suggestionEdit notification');
+    }
+  }
+
+  function watch(stream) {
+    startedAt = Date.now();
+    check(stream);
+    new MutationObserver(function() {
+      if (!checkTimer) checkTimer = setTimeout(function() { check(stream); }, CHECK_INTERVAL);
+    }).observe(stream, { childList: true, subtree: true, characterData: true });
+  }
+
+  var stream = document.querySelector('#docos-stream-view');
+  if (stream) { watch(stream); return; }
+  var bodyObserver = new MutationObserver(function() {
+    var found = document.querySelector('#docos-stream-view');
+    if (!found) return;
+    bodyObserver.disconnect();
+    watch(found);
+  });
+  bodyObserver.observe(document.body, { childList: true, subtree: true });
 }
 
 // Notify the background worker when a Google Docs page is ready for

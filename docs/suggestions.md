@@ -121,12 +121,16 @@ For each thread:
      differences are old news: the first link fills in the metadata and keeps the row's
      status and read boundary (an Inbox row that has closed moves to Archived), without
      unarchiving the doc. With activity since then, it is diffed like any other row.
-4. **Resolve** rows whose suggestion is missing from the list. With every open and closed
-   suggestion in the list, absence means the suggestion no longer exists (its author withdrew
-   it). The row is kept and marked resolved, and an Inbox row moves to Archived
-   (`resolveSuggestionRows`). Rows with a `suggest.xxx` ID are resolved on any sync. Rows with
-   only a disco ID are resolved only on a full sync, because hint-driven syncs run right after
-   the user acted in the doc, where a lagging read could omit a suggestion created moments ago.
+4. **Delete** rows whose suggestion is missing from the list. With every open and closed
+   suggestion in the list, absence means the suggestion no longer exists: its author withdrew
+   it, or erased or undid the text typed in Suggesting mode. Google keeps nothing of it, so
+   the row is deleted, as for a comment Drive no longer returns. (Erasing the text that a
+   suggestion is *on*, in Editing mode, is different: Google rejects the suggestion, and it
+   stays in the list.) Rows with a `suggest.xxx` ID are deleted on any sync. Rows with only a
+   disco ID are deleted only on a full sync, because hint-driven syncs run right after the
+   user acted in the doc, where a lagging read could omit a suggestion created moments ago.
+   A refresh of one suggestion whose row this deletes answers with no row, and the comments
+   page drops it.
 
 The suggestion type comes from the summary label (Add → INSERT, Delete → DELETE, Replace →
 EDIT, anything else → OTHER).
@@ -138,8 +142,8 @@ and runs the thread sync over all of it, then returns the requested row, its dis
 and content.
 
 **Caveat: it syncs every suggestion in the doc, not just the one asked for.** Any other
-suggestion's row can be created, updated or resolved, and the doc can be unarchived because of
-it. It is still a partial sync: rows with only a disco ID aren't resolved, and the doc's sync
+suggestion's row can be created, updated or deleted, and the doc can be unarchived because of
+it. It is still a partial sync: rows with only a disco ID aren't deleted, and the doc's sync
 time isn't stamped. It doesn't touch comments, since it never reads Drive's comment API.
 
 `syncSingleSuggestion` backs the
@@ -162,7 +166,7 @@ and says why it has no thread list with `suggestionsUnavailable`:
 - **`"error"`** — any other failure (transient).
 
 `syncComments` returns before the suggestion phase either way — `suggestionsDenied` for
-`"denied"`, `transientError` for `"error"` — so nothing is resolved from a list we were never
+`"denied"`, `transientError` for `"error"` — so nothing is deleted from a list we were never
 allowed to see. `DocDataResult` carries the thread list exactly when `suggestionsUnavailable`
 is unset, so a successful read always has one. This mirrors `permissionDenied` /
 `commentsAreHidden()` on the comments side.
@@ -273,7 +277,9 @@ same with or without the extension. The extension never writes suggestion rows.
 
 - **Sync hints.** When the user acts in the doc, the extension posts a hint to
   `POST /api/docs/sync-comments/[googleDocId]`; for a suggestion that runs the thread sync
-  (`commentType: "suggestion"`).
+  (`commentType: "suggestion"`). That includes typing in Suggesting mode, which creates,
+  changes or withdraws a suggestion with each keystroke (see "Suggestion edits" in
+  `docs/chrome-extension.md`).
 - **Navigation and selection** (`?disco=`, in-page scrolling, highlighting the selected
   row) work the same for both kinds.
 

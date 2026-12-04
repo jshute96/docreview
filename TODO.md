@@ -31,6 +31,7 @@ Easy:
   * cosmetic: icon placement in title is glitchy while the page is loading and things move around
   * cosmetic: in drive, omit docreview links for files of unsupported types
   * testing: automate the remaining `[manual]` cases in `testing/chrome-extension.md`.
+  * maybe: sync other users' comment activity live, the way other users' suggestions already sync. Their new comments, replies and resolves show in an open doc's sidebar, so the extension could notice them there. For now they reach docreview on the next refresh.
 
 * testing
   * UI testing working in offline mode - get more cases working, with live google apps, chrome extension

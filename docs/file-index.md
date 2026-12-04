@@ -38,9 +38,9 @@ One-line descriptions of every source file, grouped by layer.
 | `background.js` | Service worker main — toolbar click, context menus, message handler, comment navigation, URL resolution, bridge registration |
 | `background-injected.js` | Functions injected into page context — disco ID helpers, comment selection/navigation, Gmail doc URL extraction, comment/suggestion data extraction with header info (tab name; the web app uses only the orphaned flag and tab name) |
 | `background-tabs.js` | Doc tab tracking — maps docId → tabId for in-page comment navigation; `createTabNextTo()` / `createTabInWindowOf()` place new tabs relative to a known tab instead of the last-focused window |
-| `background-comments.js` | Comment sync state — pre-extracted comment IDs, debounce logic, server sync |
+| `background-comments.js` | Comment sync state — pre-extracted comment IDs, debounce logic, server sync, rate-limited suggestion syncs while typing |
 | `content.js` | Content script — injects Docreview icons into Docs titlebar, Drive file lists, Gmail notification emails |
-| `content-comments.js` | Comment activity detection (Docs only) — detects comment/suggestion actions, relays selection changes, sends docReady when stream view is populated |
+| `content-comments.js` | Comment activity detection (Docs only) — detects comment/suggestion actions and suggestions typed in Suggesting mode, relays selection changes, sends docReady when stream view is populated |
 | `defaults.js` | Shared default config (base URL) loaded by all other scripts |
 | `options.html` | Settings page HTML — URL input, per-service toggles, opens as full tab |
 | `options.js` | Settings page logic — reads/writes `chrome.storage.sync`, URL normalization, auto-size |
@@ -336,9 +336,10 @@ Shadcn/ui components:
 | `extension-google/doc-tab.spec.ts` | Extension with a Google Doc open: titlebar badge, detection by docreview, thread info, comment navigation |
 | `extension-google/scratch-doc.spec.ts` | Extension on the scratch doc: the Deleted badge for a comment whose text was removed, and activity in the Docs sidebar reaching docreview |
 | `extension-google/tabs.spec.ts` | The extension on the two-tab fixture doc and on the doc with a table and a child tab: thread info with tab names, navigation into another tab, selection sync |
-| `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, and a resolve in the Docs sidebar reaching each user's docreview |
+| `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, a resolve in the Docs sidebar reaching each user's docreview, and another user's suggestion reaching the owner's docreview live but their comment and reply only on refresh |
 | `extension-google/page-helper.spec.ts` | The extension's page helper in a Docs tab: listing threads, lookups by ID, loading all comments, and a view-only doc |
 | `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, and a new one after it is closed |
+| `extension-google/suggestion-typing.spec.ts` | Suggestions typed, extended, erased, undone and rejected in the Docs editor reaching docreview with no refresh |
 | `extension-google/sidebar-activity.spec.ts` | Replies, edits, deletes and a rejected suggestion made in the Docs sidebar reaching docreview with no refresh |
 | `extension-google/google-pages.spec.ts` | The extension's icons in a Google Drive file list and its link on Google's "You need access" page |
 | `extension-google/sheets-slides.spec.ts` | The extension with a Sheet and a Slides file open: thread info, navigation from Open, and a reply in the comment list reaching docreview |

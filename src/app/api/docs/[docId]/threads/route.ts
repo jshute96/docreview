@@ -227,9 +227,13 @@ export async function POST(
         );
       }
       await unarchiveDocIfNeeded(doc.docId, doc.status, result.shouldUnarchive);
+      if (!result.comment) {
+        // The sync deleted the row: the suggestion is gone from the doc.
+        return NextResponse.json({ comment: null, threads: {} });
+      }
       const key = result.thread?.id;
       return NextResponse.json({
-        comment: result.comment ?? commentRecord,
+        comment: result.comment,
         threads: result.thread && key ? { [key]: result.thread } : {},
         ...(result.suggestionContent && key ? { suggestionContent: { [key]: result.suggestionContent } } : {}),
       });

@@ -450,3 +450,14 @@ export async function waitForDocScrape(docsPage: Page): Promise<void> {
     timeout: 45_000,
   }).toBe('ready');
 }
+
+/**
+ * Let a background tab take keyboard and mouse input as if it were in front,
+ * without raising the browser window: Chrome's focus emulation makes the page
+ * report that it has focus. Use it in place of `bringToFront()`, which raises
+ * the window of a browser that someone is also using.
+ */
+export async function emulateFocus(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+}

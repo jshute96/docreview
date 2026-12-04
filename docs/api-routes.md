@@ -153,7 +153,7 @@ No Google API (Prisma only).
 | Method | Purpose | Google API? |
 |--------|---------|-------------|
 | GET | Fetch threads from Drive (or one suggestion thread from Docs; Markdown files' comments from Docs) | Yes (Drive or Docs) |
-| POST | Refresh single thread with DB sync (`?commentId=X`) | Yes (Drive or Docs) |
+| POST | Refresh single thread with DB sync (`?commentId=X`). For a suggestion that's gone from the doc, the sync deletes its row and the response has `comment: null` | Yes (Drive or Docs) |
 
 GET modes:
 - No params: fetches all comment threads + `viewedByMeTime` (page load, cross-tab).

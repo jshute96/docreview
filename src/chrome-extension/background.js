@@ -153,6 +153,7 @@ chrome.action.onClicked.addListener(handleToolbarClick);
 // - injectDiscoHelpers: inject disco ID helpers at page load
 // - commentPre: pre-extract comment ID before Google mutates the DOM
 // - commentActivity: trigger server-side comment sync (debounced)
+// - suggestionEdit: sync the doc's suggestions after typing in Suggesting mode (one sync in flight per doc)
 // - trackDocTab: track a tab for comment navigation reuse
 // - commentSelection: relay comment selected/deselected in the doc
 //
@@ -253,6 +254,13 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         });
       }
     });
+    return;
+  }
+
+  // From Docs content script: a suggestion was created, changed or withdrawn
+  // by typing in Suggesting mode. Sync the doc's suggestions, rate limited.
+  if (msg.type === 'suggestionEdit' && msg.docId) {
+    queueSuggestionSync(msg.docId);
     return;
   }
 

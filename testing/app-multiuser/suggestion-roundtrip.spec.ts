@@ -125,7 +125,7 @@ test.describe('Suggestion round trips', () => {
     });
   });
 
-  test('a suggestion withdrawn by its author is resolved on the next refresh', async ({ owner, reviewer }) => {
+  test('a suggestion withdrawn by its author is deleted on the next refresh', async ({ owner, reviewer }) => {
     const { docId: googleDocId } = getFixtureDoc('scratch');
     const word = uniqueWord('withdraw');
     const ownerDocId = await ensureTracked(owner, googleDocId);
@@ -139,8 +139,8 @@ test.describe('Suggestion round trips', () => {
 
     await refreshComments(owner.page);
     await showAllThreads(owner.page);
-    expect(await dbSuggestion(owner, googleDocId, suggestionId)).toMatchObject({ resolved: true });
-    await expect(threadRow(owner.page, word).getByTitle('This suggestion has been resolved')).toHaveCount(1);
+    expect(await dbSuggestion(owner, googleDocId, suggestionId)).toBeNull();
+    await expect(threadRow(owner.page, word)).toHaveCount(0);
   });
 
   test('a commenter can reject only their own suggestion, and the owner accepts with a reply', async ({ owner, reviewer }) => {

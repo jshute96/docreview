@@ -97,37 +97,78 @@ function notifyDocreviewTabs(baseUrl, docId, commentType, googleCommentId, threa
 
 // `settle` marks the follow-up sync (see scheduleSettleSync). The server then
 // reads the comment once, without waiting for a recent modified time.
+// Returns a Promise that resolves once the sync has finished, failed or not.
 function fireCommentSync(docId, commentType, googleCommentId, settle) {
-  chrome.storage.sync.get({ baseUrl: DEFAULTS.baseUrl }, function(config) {
-    var url = config.baseUrl + '/api/docs/sync-comments/' + docId;
-    var body = {};
-    if (commentType) body.commentType = commentType;
-    if (googleCommentId) body.googleCommentId = googleCommentId;
-    if (settle) body.settle = true;
-    var fetchOpts = { method: 'POST', credentials: 'include' };
-    if (commentType || googleCommentId) {
-      fetchOpts.headers = { 'Content-Type': 'application/json' };
-      fetchOpts.body = JSON.stringify(body);
-    }
-    var label = syncLabel(commentType, googleCommentId);
-    var t0 = Date.now();
-    fetch(url, fetchOpts).then(function(res) {
-      var elapsed = Date.now() - t0;
-      if (res.ok) {
-        console.log('[background] comment sync succeeded for', docId + label, '(' + elapsed + 'ms)');
-        // Parse response for inline thread data (single-comment sync).
-        // On parse failure, still notify tabs without thread data.
-        return res.json().then(function(data) {
-          notifyDocreviewTabs(config.baseUrl, docId, commentType, googleCommentId, data.threads);
-        }).catch(function() {
-          notifyDocreviewTabs(config.baseUrl, docId, commentType, googleCommentId);
-        });
-      } else {
-        console.warn('[background] comment sync failed for', docId + label, 'status:', res.status, '(' + elapsed + 'ms)');
+  return new Promise(function(done) {
+    chrome.storage.sync.get({ baseUrl: DEFAULTS.baseUrl }, function(config) {
+      var url = config.baseUrl + '/api/docs/sync-comments/' + docId;
+      var body = {};
+      if (commentType) body.commentType = commentType;
+      if (googleCommentId) body.googleCommentId = googleCommentId;
+      if (settle) body.settle = true;
+      var fetchOpts = { method: 'POST', credentials: 'include' };
+      if (commentType || googleCommentId) {
+        fetchOpts.headers = { 'Content-Type': 'application/json' };
+        fetchOpts.body = JSON.stringify(body);
       }
-    }).catch(function(err) {
-      var elapsed = Date.now() - t0;
-      console.warn('[background] comment sync error for', docId + label, '(' + elapsed + 'ms)', err);
+      var label = syncLabel(commentType, googleCommentId);
+      var t0 = Date.now();
+      fetch(url, fetchOpts).then(function(res) {
+        var elapsed = Date.now() - t0;
+        if (res.ok) {
+          console.log('[background] comment sync succeeded for', docId + label, '(' + elapsed + 'ms)');
+          // Parse response for inline thread data (single-comment sync).
+          // On parse failure, still notify tabs without thread data.
+          return res.json().then(function(data) {
+            notifyDocreviewTabs(config.baseUrl, docId, commentType, googleCommentId, data.threads);
+          }).catch(function() {
+            notifyDocreviewTabs(config.baseUrl, docId, commentType, googleCommentId);
+          });
+        } else {
+          console.warn('[background] comment sync failed for', docId + label, 'status:', res.status, '(' + elapsed + 'ms)');
+        }
+      }).catch(function(err) {
+        var elapsed = Date.now() - t0;
+        console.warn('[background] comment sync error for', docId + label, '(' + elapsed + 'ms)', err);
+      }).then(done);
     });
+  });
+}
+
+// --- Suggestion edits ---
+// Typing, erasing or undoing text in Suggesting mode creates, changes or
+// withdraws a suggestion with every keystroke (see setupSuggestionEditDetection
+// in content-comments.js). Each burst of edits needs a sync of the doc's
+// suggestions, but a sync per keystroke would flood the server and the Docs
+// API. So each doc has at most one suggestion sync in flight. Edits that
+// arrive meanwhile mark it pending, and one more sync starts
+// SUGGESTION_SYNC_GAP ms after the running one finishes. A settle sync follows
+// the last one, to catch keystrokes Google hadn't saved yet when it ran.
+var suggestionSyncs = new Map(); // docId -> { pending }
+var SUGGESTION_SYNC_GAP = 500;
+// A sync whose request never returns would hold the doc's slot for good, so
+// the queue stops waiting for it after this long.
+var SUGGESTION_SYNC_TIMEOUT = 30000;
+
+function queueSuggestionSync(docId) {
+  var state = suggestionSyncs.get(docId);
+  if (state) {
+    state.pending = true;
+    return;
+  }
+  state = { pending: false };
+  suggestionSyncs.set(docId, state);
+  console.log('[background] suggestionEdit for', docId, '(firing)');
+  var timeout = new Promise(function(done) { setTimeout(done, SUGGESTION_SYNC_TIMEOUT); });
+  Promise.race([fireCommentSync(docId, 'suggestion'), timeout]).then(function() {
+    if (!state.pending) {
+      suggestionSyncs.delete(docId);
+      scheduleSettleSync(docId + ':suggestionEdit', docId, 'suggestion');
+      return;
+    }
+    setTimeout(function() {
+      suggestionSyncs.delete(docId);
+      queueSuggestionSync(docId);
+    }, SUGGESTION_SYNC_GAP);
   });
 }

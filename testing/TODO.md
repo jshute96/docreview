@@ -194,17 +194,17 @@ The `app-multiuser/` suite runs sync against real fixture docs with two Google a
 tests can make and close suggestions through the Docs API, so the items that only need real
 suggestion threads can be covered there.
 
-- [*] Refresh closes a disco-only suggestion row whose disco ID isn't in the doc's thread list (and leaves one that is)
-- [*] Refresh on a doc whose suggestions can't be read (view-only access) resolves nothing
-- [*] An extension-triggered sync (not a full refresh) never closes disco-only rows, even when the Docs read comes back empty
+- [*] Refresh deletes a disco-only suggestion row whose disco ID isn't in the doc's thread list (and leaves one that is)
+- [*] Refresh on a doc whose suggestions can't be read (view-only access) deletes nothing
+- [*] An extension-triggered sync (not a full refresh) never deletes disco-only rows, even when the Docs read comes back empty
 - [*] Refresh files a suggestion that closed before the last sync as archived and read
 - [*] A Gmail-only suggestion row whose thread was accepted/replied to before the doc's last refresh is linked quietly: its status stays and the doc isn't unarchived
 - [*] A Gmail notification for a suggestion that was withdrawn before the refresh doesn't add an Inbox row or unarchive the doc
 - [x] Suggestions in a child tab show the tab name when the doc has only one top-level tab, and the child tab's text is part of the doc text
-- [x] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
+- [x] Refreshing a withdrawn suggestion removes its row
 - [x] Refresh in one tab updates an expanded suggestion thread in another tab (e.g. an accept made in the doc shows there, and Accept/Reject disappear)
-- [x] A suggestion withdrawn by its author is resolved on the next refresh
-- [*] Docs API threads refused (403, no comment access): refresh skips suggestions, resolves nothing, and still shows the doc text
+- [x] A suggestion withdrawn by its author is deleted on the next refresh
+- [*] Docs API threads refused (403, no comment access): refresh skips suggestions, deletes nothing, and still shows the doc text
 - [ ] Suggestion threads (with reply text and authors) appear in the panel without the Chrome extension, and the Open button jumps to the suggestion
 - [ ] Deleting a reply on a suggestion: the reply count drops, and a later new reply still shows as unread
 
@@ -757,7 +757,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Comment Activity Auto-Sync
 
-**Files:** `extension-google/scratch-doc.spec.ts`, `extension-google/two-users.spec.ts`, `extension-google/sidebar-activity.spec.ts`, `extension-google/markdown.spec.ts`
+**Files:** `extension-google/scratch-doc.spec.ts`, `extension-google/two-users.spec.ts`, `extension-google/sidebar-activity.spec.ts`, `extension-google/markdown.spec.ts`, `extension-google/suggestion-typing.spec.ts`
 
 - [x] Resolving a comment in the Docs sidebar updates the open comments page and the database without a manual refresh
 - [x] A commenter resolving the owner's comment in the Docs sidebar updates the commenter's comments page without a refresh, and the owner's on its next refresh
@@ -766,6 +766,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Detects: reply (Reply button and Ctrl+Enter), resolve
 - [ ] Detects: new comment
 - [x] Detects: reject suggestion
+- [x] Detects: a suggestion typed in Suggesting mode appears, follows more typing and erasing, and its row is deleted when its typing is erased or undone
+- [x] Detects: erasing the text a deletion suggestion is on, in Editing mode, shows the suggestion rejected
+- [x] Detects: a second suggestion with the same summary as an open one
+- [x] Another user's new suggestion reaches the owner's docreview live from the owner's open doc; their new comment and reply reach it only on refresh
 - [x] Detects: edit comment (via "..." > Edit > Save)
 - [x] Detects: edit reply
 - [x] Detects: delete comment thread (via "..." > Delete > confirm), delete reply

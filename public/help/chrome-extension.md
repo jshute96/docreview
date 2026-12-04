@@ -24,7 +24,7 @@ Click the Docreview extension icon in Chrome's toolbar to open the current page'
 
 A small Docreview icon appears in the document's title bar. Click it to open the document in Docreview -- if it's already tracked, you go to the comment detail page; if not, the Add Document page.
 
-When you add, reply to, resolve, or accept/reject comments in Google Docs, the extension automatically syncs those changes back to Docreview and updates all open Docreview tabs -- no manual refresh needed. This is controlled by the "Notify on comment activity" setting.
+When you add, edit, reply to, resolve, or accept/reject comments and suggestions in Google Docs, the extension automatically syncs those changes back to Docreview and updates all open Docreview tabs -- no manual refresh needed. This is controlled by the "Notify on comment activity" setting.
 
 On access-denied pages, an "Add in Docreview" link appears so you can track the document even before you have access.
 
