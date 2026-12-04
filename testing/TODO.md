@@ -213,8 +213,8 @@ suggestion threads can be covered there.
 **Files:** `app-multiuser/suggestion-kinds.spec.ts`, `app-multiuser/fixture-threads.spec.ts`, `app-multiuser/thread-panel-more.spec.ts`, `app-multiuser/comment-anchors.spec.ts`, `app-multiuser/tabs.spec.ts`, `app-multiuser/rich-doc.spec.ts`, `extension-google/scratch-doc.spec.ts`
 
 - [x] Suggestions appear in same table as comments
-- [ ] Orphaned suggestions (original content deleted) show "Original content deleted" warning (using state from the extension)
-- [x] Orphaned comments (original content deleted) show "Original content deleted" warning (using state from the extension)
+- [x] Orphaned suggestions on Docs (open, with their ID gone from every tab) show the "Deleted" badge, filter and warning without the extension (from `/content` and `/refresh`)
+- [x] Orphaned comments (original content deleted) show "Original content deleted" warning
 - [x] Orphaned comments on Docs show the "Deleted" badge, filter and warning without the extension (Docs API `commentAnchors`, from `/content` and `/refresh`)
 - [x] Comments in a multi-tab doc carry their tab name without the extension, child tabs included
 - [x] Orphaned threads show a "Deleted" badge in the collapsed summary row, with the same warning text as tooltip
@@ -224,7 +224,7 @@ suggestion threads can be covered there.
 - [x] "Deleted" filter appears when a thread is orphaned; include/exclude filters on that state
 - [ ] "Deleted" filter is absent when no thread is orphaned, and sits between Resolved and Unread
 - [x] A comment on a Doc whose text was edited shows the text it is on now, with no warning about a changed quote
-- [ ] When only the extension confirms a thread is NOT orphaned (suggestions; comments when the Docs API can't read them) but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
+- [ ] When only the extension confirms a thread is NOT orphaned (comments on Sheets and Slides) but anchor text doesn't match document, show softer "original text has changed" message instead of "text no longer exists" warning
 - [x] Show proposed insertion, deletion, or edit text
 - [x] Suggestions show Google's summary text: a deletion as the deleted text, a replacement as old → new text, a formatting suggestion as the summary itself ("Format: bold")
 - [ ] Long suggestion text is truncated with "…"
@@ -710,12 +710,14 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Extension Thread Info Fetching
 
-**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/scratch-doc.spec.ts`, `extension-google/page-helper.spec.ts`
+**Files:** `extension-google/doc-tab.spec.ts`, `extension-google/scratch-doc.spec.ts`, `extension-google/page-helper.spec.ts`, `extension-google/sheets-slides.spec.ts`, `extension-google/two-users.spec.ts`
 
 - [x] After loading all comments, the page helper lists every comment of the doc (resolved ones too) and its open suggestions, with no missing IDs
 - [x] `getComment(discoId)` / `getSuggestion(discoId)` each find their own kind only, and return null for an unknown ID
 - [x] Thread info is available while a doc has exactly one open thread with its text
-- [x] With the doc open in a tab, the comments page detects the extension and gets a complete thread-info result from it on load
+- [x] With a Sheet or Slides file open in a tab, the comments page gets a complete thread-info result from the extension on load, and a thread's own Refresh asks it for that thread
+- [x] On a Doc, the comments page detects the extension but never asks it for thread info, on load, on Refresh or when loading a thread
+- [x] The extension lists a commenter's threads from their own doc tab
 - [ ] `getComment(discoId)` finds a comment or a suggestion in anchored view without opening pane
 - [ ] `getComment(discoId)` opens pane and retries when the item is not in anchored view (resolved/unanchored)
 - [x] `getCommentsAndSuggestions()` returns only `{ id, originalContentDeleted, tabName }` for comments and suggestions

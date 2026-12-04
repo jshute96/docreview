@@ -648,6 +648,26 @@ describe("fetchDocData suggestion threads", () => {
 
     expect(result.suggestionThreads![0].thread.tabName).toBe("Child");
   });
+
+  it("flags an open suggestion whose ID is nowhere in the doc, looking in headers too", async () => {
+    const doc = docWithThreads();
+    const head = (postId: string) => ({ postId, createTime: "2026-03-01T10:00:00Z" });
+    doc.data.suggestions.push(
+      { suggestionId: "suggest.header", status: "OPEN", summaryText: "Add: “h”", headPost: head("AAABhead3") } as never,
+      { suggestionId: "suggest.gone", status: "OPEN", summaryText: "Add: “g”", headPost: head("AAABhead4") } as never,
+    );
+    (doc.data.tabs[0].documentTab as Record<string, unknown>).headers = {
+      "kix.h": { content: [{ paragraph: { elements: [{ textRun: { content: "h", suggestedInsertionIds: ["suggest.header"] } }] } }] },
+    };
+    documentsGet.mockReset().mockResolvedValue(doc);
+
+    const result = await fetchDocData(auth, "doc1");
+
+    // The request names headers, so the read can find suggestions there.
+    expect(documentsGet.mock.calls[0][0].fields).toContain("headers");
+    const deleted = Object.fromEntries(result.suggestionThreads!.map((t) => [t.sync.suggestionId, t.thread.originalContentDeleted]));
+    expect(deleted).toEqual({ "suggest.open": false, "suggest.closed": false, "suggest.header": false, "suggest.gone": true });
+  });
 });
 
 describe("commentAnchorInfo", () => {

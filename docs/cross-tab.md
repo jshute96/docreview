@@ -112,7 +112,6 @@ broadcastChange({ type: "docs", docId: doc.docId }, contextId);
 | `comment-row.tsx` toggleRead | Mark comment read / unread |
 | `comment-row.tsx` toggleStar | Star / unstar a comment |
 | `bridge-to-extension.ts` commentSynced listener | Chrome extension detected comment activity on a Google Docs page and server sync completed (includes inline `threads` data) |
-| `doc-detail.tsx` handleSuggestionRefresh | Per-suggestion refresh from extension DOM scrape (commentType=SUGGESTION, no threads — receiver skips thread fetch) |
 
 ## Receivers
 

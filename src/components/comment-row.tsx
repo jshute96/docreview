@@ -53,6 +53,9 @@ interface CommentRowProps {
   /** Set when no thread on this doc can be changed from docreview (Markdown
    *  files): the panel has no reply box or write actions and shows this text. */
   readOnlyReason?: string;
+  /** Whether to ask the browser extension for the thread's deleted state and
+   *  tab after loading it (Sheets and Slides; see threadStateFromExtension). */
+  threadStateFromExtension?: boolean;
 }
 
 function splitContent(raw: string): { author: string | null; text: string } {
@@ -61,7 +64,7 @@ function splitContent(raw: string): { author: string | null; text: string } {
   return { author: raw.slice(0, sep), text: raw.slice(sep + 2) };
 }
 
-export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionContentUpdate, userName, emptyMessage, canEdit, readOnlyReason }: CommentRowProps) {
+export function CommentRow({ comment, docId, driveUrl, content, suggestionContent, initialThread, onUpdate, onDelete, onThreadUpdate, isExiting, searchFilter, documentText, expandSignal, expandUnreadSignal, collapseSignal, isSelected, onSelectInDoc, onSuggestionContentUpdate, userName, emptyMessage, canEdit, readOnlyReason, threadStateFromExtension }: CommentRowProps) {
   const isSuggestion = comment.type === CommentType.SUGGESTION;
   // A suggestion the Docs API has linked (it has its suggest.xxx ID): replies,
   // edits, accept and reject go through Docreview's routes like a comment's. A
@@ -196,7 +199,8 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
 
   // Preserve the anchor fields (originalContentDeleted, tabName, currentQuotedText) from the previous
   // thread state when replacing it with Drive API data, which doesn't carry them.
-  // They come from the Docs API (laid over initialThread by DocDetail) or the extension.
+  // They come from the Docs API (laid over initialThread by DocDetail), or from
+  // the extension on Sheets and Slides.
   function preserveAnchorFields(prev: CommentThread[], next: CommentThread[]): CommentThread[] {
     if (next.length === 0 || !prev[0]) return next;
     const p = prev[0];
@@ -243,8 +247,8 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       }
       if (data.suggestionContent) onSuggestionContentUpdate?.(data.suggestionContent);
       fetchedModifiedMs.current = currentModifiedMs;
-      // Check the extension for fields Drive API doesn't provide
-      if (comment.googleCommentId) {
+      // On a Sheet or Slides file, check the extension for fields Drive API doesn't provide
+      if (threadStateFromExtension && comment.googleCommentId) {
         mergeCommentInfo(await getCommentFromDoc(googleDocId, comment.googleCommentId));
       }
     } catch (err) {
@@ -325,8 +329,8 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
       setThreadLoadError(isSuggestion && Object.keys(data.threads).length === 0 ? THREAD_LOAD_MESSAGES.suggestionDeleted : null);
       broadcastChange({ type: "comments", docId, googleCommentId: threadId, commentType: comment.type }, contextId);
       // After Drive thread refresh, check the extension for fields it provides
-      // (originalContentDeleted, tabName — Drive API doesn't have these)
-      if (comment.googleCommentId) {
+      // on a Sheet or Slides file (originalContentDeleted, tabName — Drive API doesn't have these)
+      if (threadStateFromExtension && comment.googleCommentId) {
         mergeCommentInfo(await getCommentFromDoc(googleDocId, comment.googleCommentId));
       }
       return true;

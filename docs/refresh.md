@@ -401,10 +401,12 @@ and their tab names), `viewedByMeTime`, and `forbidden` (whether Drive is withho
 `docs/api-routes.md`), which lets a refresh both raise and clear the "Comments not visible"
 empty state. `DocDetail` destructures all of this from the response and updates state
 directly — no follow-up `/comments` or `/content` fetches needed. After applying the server
-response, the client also runs `fetchExtensionThreadInfo()` to read the DOM-only thread flags
-(`originalContentDeleted`, `tabName`) for comments and suggestions from the Chrome extension
-(if available), and merges them into the thread map for orphan detection, as it does with
-`commentAnchors`. The extension is the only source of this state for suggestions. The owner and modified date in the header
+response, on a Sheet or Slides file only, the client also runs `fetchExtensionThreadInfo()` to
+read the DOM-only thread flags (`originalContentDeleted`, `tabName`) from the Chrome extension
+(if available), and merges them into the thread map for orphan detection. Google's APIs have
+no anchor state for those file types. Docs and Markdown files get the same state from the
+Docs API: `commentAnchors` for comments, and fields on each suggestion thread for
+suggestions (see `docs/suggestions.md`). The owner and modified date in the header
 reflect the latest Drive data without a page reload. Titles are fetched separately via the
 browser's title cache.
 

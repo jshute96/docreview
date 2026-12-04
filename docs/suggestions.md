@@ -71,9 +71,18 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
   suggestion threads have no tombstones — see
   [Read tracking can't see deleted replies](#read-tracking-cant-see-deleted-replies).
 
-- Suggestions in headers, footers and footnotes are in the list too (checked manually). In a
-  multi-tab doc they get no tab name: the tab of a suggestion comes from walking each tab's
-  body, which doesn't include its headers, footers and footnotes.
+- Suggestions in headers, footers and footnotes are in the list too (checked manually).
+- **A suggestion has no anchor.** Unlike a comment thread, a suggestion thread has no
+  `anchorId`. The suggestion lives in the tab's content itself, as elements tagged with its
+  ID (`suggestedInsertionIds`, `suggestedDeletionIds`, `suggestedTextStyleChanges` and
+  similar). See [Location and deleted content](#location-and-deleted-content).
+- **What happens to a suggestion whose text is deleted** (checked on the scratch fixture doc,
+  December 2026):
+  - Deleted directly by an editor: Google closes the suggestion as **rejected** and adds a
+    closing post, and its ID leaves the content.
+  - Covered by another user's suggested deletion: both stay open, and the ID stays.
+  - Covered by a suggested deletion that is then accepted: the suggestion stays **open**, but
+    its ID is gone from every tab. The Docs editor shows it as "Original content deleted".
 
 **Not yet verified:** how a commenter (vs editor) or viewer is treated. A 403 on the threaded request means the user
 can't see comments (and so can't see suggestions either) — see
@@ -222,8 +231,7 @@ Suggestions are stored with two separate ID fields:
 - **`googleSuggestionId`** — the Docs API ID (`suggest.xxx`). Used for every Docs API read
   and write and as the key for suggestion content and thread maps.
 - **`googleCommentId`** — the disco ID (`AAAB0xxx` or `doco.xxx`): the thread's
-  `headPost.postId`. Used for `?disco=` deep links, to join with Gmail notifications, and to
-  key the extension's per-thread flags.
+  `headPost.postId`. Used for `?disco=` deep links and to join with Gmail notifications.
 
 The thread sync sets both on every suggestion it sees. A row can have just the disco ID: one a
 Gmail notification created for a suggestion the sync can't see, until a sync links it.
@@ -258,37 +266,49 @@ notification merge (`mergeSuggestionsFromGmail`), which mirrors the comment merg
 
 ## Chrome Extension
 
-Suggestions use the extension exactly the way comments do: for the DOM-only state Google's
-APIs don't expose, nothing else. Threads, content, status and read state all come from the
-Docs API; the extension never writes suggestion rows.
+The comments page doesn't read any suggestion data from the extension. Threads, content,
+status, read state, tab names and the deleted state all come from the Docs API (see
+[Location and deleted content](#location-and-deleted-content)), so a doc's page looks the
+same with or without the extension. The extension never writes suggestion rows.
 
-- **Thread flags.** `getThreadInfoFromDoc()` (the extension's `getCommentsAndSuggestions`
-  message) returns `{ id, originalContentDeleted, tabName }` for every comment and suggestion
-  in the open doc tab. The comments page merges them into its thread map by disco ID — for
-  a suggestion, laid over the Docs API thread (keyed by `suggest.xxx`) — on page load, when
-  the doc tab becomes ready (`docReady`), and after a page Refresh. A per-thread Refresh asks
-  for one item with `getCommentFromDoc()`, which finds suggestions as well as comments.
-  For comments, the Docs API's comment anchors supply the same two flags without the
-  extension (see "Comment anchors" in `comment-tracking.md`). The extension remains the only
-  source for suggestions.
 - **Sync hints.** When the user acts in the doc, the extension posts a hint to
   `POST /api/docs/sync-comments/[googleDocId]`; for a suggestion that runs the thread sync
   (`commentType: "suggestion"`).
 - **Navigation and selection** (`?disco=`, in-page scrolling, highlighting the selected
   row) work the same for both kinds.
 
-**Partial scrapes:** Disco ID extraction can fail on list items whose Closure click handlers
-aren't wired up yet. Those items are **dropped, never given a placeholder ID** — see
-"Missing disco IDs are transient, never placeholders" in docs/comment-tracking.md. The
-extension retries in-page and reports any remaining drops as `missingIdCount`; the page
-merges what it got and schedules a re-fetch (3 retries, 2s apart).
+The extension's page helper can still list suggestions with their deleted state
+(`getCommentsAndSuggestions`), from the item's aria-label ("The original content is
+deleted."). The comments page uses that call only for Sheets and Slides.
 
-**Orphaned suggestions:** When the text a suggestion was anchored to is deleted from the
-document, Google Docs shows "Original content deleted" above it. The extension detects this
-via the item's aria-label (which includes "The original content is deleted."); the
-`docos-docoview-tesla-conflict` CSS class and the orphaned header div appear on all
-stream-view items when the Comments panel is open, so they are unreliable. The flag shows as
-the "Deleted" badge and the "Original content deleted" warning, as for comments.
+---
+
+## Location and deleted content
+
+`fetchDocData` reads where each suggestion is from the same `documents.get` call that reads
+the threads. `collectSuggestionIds()` (`docs-suggestion-threads.ts`) walks each tab's
+`documentTab` and records every suggestion ID it finds in a field named `suggested…`: lists
+of IDs, single IDs and maps keyed by ID. The field mask asks for those fields everywhere a
+suggestion can be:
+
+- In the body, on text runs and on every other paragraph element (images, chips, links,
+  breaks), on paragraphs (style, bullet and positioned-object changes), and on tables, rows,
+  cells, tables of contents and section breaks. Tables nested deeper than the two levels the
+  document text reads are read whole, so a suggestion in one is still found.
+- In the rest of each tab, read whole: headers, footers, footnotes, inline and positioned
+  objects, lists, dropdown definitions, and document and named-style changes.
+
+`parseSuggestionThread` then sets two fields on each display thread:
+
+- **`originalContentDeleted`** is `true` for an open suggestion whose ID is in no tab. That is
+  the state the Docs editor shows as "Original content deleted" (see [Suggestion Threads (Docs API)](#suggestion-threads-docs-api)). An
+  open suggestion that is found gets `false`. A closed suggestion also gets `false`: it is out
+  of the document by design, and the UI shows no deleted warning for it anyway.
+- **`tabName`** is the title of the first tab holding the ID, set only in docs with more
+  than one tab, like a comment's.
+
+The fields travel with the thread in `/content`, `/refresh` and the per-suggestion routes, and
+drive the same "Deleted" badge, filter and warning as for comments.
 
 ---
 

@@ -115,11 +115,15 @@ export function parseSuggestionSummary(summary: string | null | undefined): { ty
  * Drive comments, a deleted reply is dropped rather than kept as a tombstone,
  * so later replies move down (see `countsAfterReplyRemoved` in read-state.ts)
  * and every slot is a live reply.
+ *
+ * `location` says where the suggestion is in the document, from
+ * `collectSuggestionIds`: whether any tab's content carries its ID, and the
+ * tab's title (pass it only in docs with more than one tab).
  */
 export function parseSuggestionThread(
   t: docs_v1.Schema$SuggestionThread,
   emailLower: string | undefined,
-  tabName?: string,
+  location?: { inDocument: boolean; tabName?: string },
 ): SuggestionThreadData | null {
   const head = t.headPost;
   if (!t.suggestionId || !head?.postId) return null;
@@ -194,10 +198,42 @@ export function parseSuggestionThread(
         ...(action ? { action } : {}),
       };
     }),
-    ...(tabName ? { tabName } : {}),
+    ...(location?.tabName ? { tabName: location.tabName } : {}),
+    // An open suggestion whose ID is nowhere in the document lost its text: the
+    // text was deleted by another suggestion that was then accepted. Google
+    // Docs shows it as "Original content deleted". A closed suggestion is out
+    // of the document by design, so it gets false rather than a warning.
+    ...(location ? { originalContentDeleted: !resolved && !location.inDocument } : {}),
   };
 
   return { sync, thread, summaryContent };
+}
+
+/**
+ * Calls `add` with every suggestion ID in a Docs API object, such as a tab's
+ * `documentTab`. The API puts them in fields named `suggested…`: lists of IDs
+ * (`suggestedInsertionIds`), single IDs (`suggestedInsertionId`) and maps keyed
+ * by ID (`suggestedTextStyleChanges`, `suggestedPositionedObjectIds`). Reading
+ * them by name rather than by element type finds a suggestion on any kind of
+ * element: text, images, chips, tables, list and paragraph styles.
+ */
+export function collectSuggestionIds(node: unknown, add: (id: string) => void): void {
+  if (Array.isArray(node)) {
+    for (const v of node) collectSuggestionIds(v, add);
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  for (const [key, value] of Object.entries(node)) {
+    if (!key.startsWith("suggested")) {
+      collectSuggestionIds(value, add);
+    } else if (typeof value === "string") {
+      add(value);
+    } else if (Array.isArray(value)) {
+      for (const v of value) if (typeof v === "string") add(v);
+    } else if (value && typeof value === "object") {
+      for (const id of Object.keys(value)) add(id);
+    }
+  }
 }
 
 // --- Writes (documents.batchUpdate) ---

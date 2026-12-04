@@ -3,10 +3,10 @@
  * whose text was deleted, and activity in the Docs editor reaching docreview by
  * itself.
  *
- * For comments, docreview also gets the deleted-text state from the Docs API,
- * whose value wins over the extension's, so the Deleted badge test shows the
- * two sources together. `app-multiuser/comment-anchors.spec.ts` covers the API
- * alone. The extension is the only source for suggestions.
+ * On a Doc, docreview gets the deleted-text state from the Docs API only, so
+ * the Deleted badge test checks that the page still shows it with the
+ * extension installed and the doc open. `app-multiuser/comment-anchors.spec.ts`
+ * covers the same state without the extension, for comments and suggestions.
  *
  * Comments are set up through the Docs API. Only the action under test is done
  * in the Docs editor.
@@ -51,13 +51,9 @@ test.describe('Extension on the scratch doc', () => {
     const intactId = await addComment(owner, `Comment ${intact}`);
     await batchUpdate(owner.google, googleDocId, [replyReq({ commentId: intactId }, undefined, 'RESOLVE')]);
 
-    // Docreview learns that the comment lost its text from the Docs API, and
-    // from the extension with the doc open in a tab.
+    // Docreview learns that the comment lost its text from the Docs API.
     await openGoogleDoc(docsPage, googleDocId);
     await gotoComments(appPage, await ensureTracked(owner, googleDocId));
-    // Make sure the doc tab can list its comments before docreview asks for
-    // them again on the refresh.
-    await waitForDocScrape(docsPage);
     await refreshCommentsUntil(appPage, async () => (
       !!(await dbThread(owner, googleDocId, commentId)) && !!(await dbThread(owner, googleDocId, intactId))
     ));
@@ -96,8 +92,7 @@ test.describe('Extension on the scratch doc', () => {
     const warning = row.locator('p.text-amber-600');
     await expect(warning).toHaveText(/^Original content deleted/, { timeout: 30_000 });
     // Refreshing the one thread reads it from Drive, which doesn't have this
-    // state. The warning survives the refresh. (This doesn't show whether the
-    // refresh asked the extension again: the page also keeps what it had.)
+    // state. The warning survives the refresh.
     const [reread] = await Promise.all([
       appPage.waitForResponse((r) => r.request().method() === 'POST' && /\/threads/.test(new URL(r.url()).pathname)),
       row.getByTitle('Refresh this thread').click(),

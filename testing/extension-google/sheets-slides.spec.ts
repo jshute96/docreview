@@ -1,6 +1,8 @@
 /**
  * The extension with a Google Sheet and a Slides file open, on the `sheet` and
- * `slides` fixture files: thread info for the comments page, navigation from a
+ * `slides` fixture files: thread info for the comments page (which docreview
+ * asks the extension for only on these file types; Docs get it from the Docs
+ * API, see `doc-tab.spec.ts`), navigation from a
  * thread's Open button, and a reply made in the file's comment list reaching
  * docreview.
  *
@@ -12,7 +14,7 @@ import { getFixtureDoc } from '../shared/fixtures-file';
 import { addDriveComment } from '../shared/google-docs-api';
 import { deleteUnrecordedComments, TEST_COMMENT } from '../shared/fixture-comments';
 import {
-  ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, uniqueWord, syncDocRecord,
+  ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread, dbThread, uniqueWord, syncDocRecord,
 } from '../shared/docreview-app';
 import { test, expect, openGoogleFile, activeCommentId, recordConsole, waitForDocScrape, THREAD_INFO, expectNotReloaded, markDocument } from './fixtures';
 
@@ -42,6 +44,17 @@ for (const { name, kind, label } of [
         await expect.poll(mostItems, {
           message: 'docreview logs a complete thread-info result with each fixture thread', timeout: 45_000,
         }).toBeGreaterThanOrEqual(Object.keys(fixture.threads).length);
+
+        // A thread's own Refresh asks the extension for that one thread too.
+        await showAllThreads(appPage);
+        const row = threadRow(appPage, fixture.threads.commentOwnerOpen.text);
+        await expandThread(row);
+        await row.getByTitle('Refresh this thread').click();
+        await expect.poll(() => appConsole.lines.some((l) => l.startsWith(`[extension] getComment: ${fixture.threads.commentOwnerOpen.discoId}`)), {
+          message: 'docreview asks the extension for the refreshed thread', timeout: 30_000,
+        }).toBe(true);
+        // Reload, which collapses the thread, for the tests that follow on this page.
+        await gotoComments(appPage, docId);
       } finally {
         appConsole.stop();
       }

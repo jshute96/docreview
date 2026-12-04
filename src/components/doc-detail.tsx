@@ -9,7 +9,7 @@ import { AccessState, CommentStatus, CommentType, DocRole, DocStatus, type Comme
 import type { DocWithComments, DocWithLabels } from "@/types";
 import type { CommentAnchorInfo, CommentThread, ThreadMap, SuggestionContent } from "@/lib/google-drive";
 import { applyCommentAnchor, withAnchorFields } from "@/lib/comment-anchors";
-import { GoogleMimeType, commentsFromDocsApi, DOCS_API_COMMENTS_READ_ONLY } from "@/lib/mime-types";
+import { GoogleMimeType, commentsFromDocsApi, threadStateFromExtension, DOCS_API_COMMENTS_READ_ONLY } from "@/lib/mime-types";
 import { DocTypeIcon } from "@/components/doc-type-icon";
 import { LabelBadge } from "@/components/label-badge";
 import { EditDocDialog } from "@/components/edit-doc-dialog";
@@ -77,8 +77,9 @@ function keepSuggestionThreads(prev: ThreadMap, next: ThreadMap): ThreadMap {
   return { ...kept, ...next };
 }
 
-/** Merge new thread data into an existing map, keeping the extension's anchor
- *  fields (originalContentDeleted, tabName), which Drive thread data doesn't carry. */
+/** Merge new thread data into an existing map, keeping the anchor fields
+ *  (originalContentDeleted, tabName) an entry already has, which Drive thread
+ *  data doesn't carry. */
 function mergeThreads(prev: ThreadMap, incoming: ThreadMap): ThreadMap {
   return { ...prev, ...withAnchorFields(prev, incoming) };
 }
@@ -177,7 +178,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   }, [threadMap]);
 
   // Goes through mergeThreads so a row's Drive-sourced update doesn't strip the
-  // extension flags — the Deleted filter reads originalContentDeleted from here.
+  // anchor fields — the Deleted filter reads originalContentDeleted from here.
   const handleThreadUpdate = useCallback((id: string, thread: CommentThread) => {
     setThreadMap((prev) => mergeThreads(prev, { [id]: thread }));
   }, []);
@@ -230,8 +231,8 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   useEffect(() => { void fetchContent(generateContextId()); }, [doc.docId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ping extension on mount so supportsCommentNavigation() has cached status
-  // before the user clicks "Open" on a comment. After ping completes, also
-  // try to fetch suggestion data from an open doc tab.
+  // before the user clicks "Open" on a comment. After ping completes, a Sheet
+  // or Slides file also asks the extension for its thread state.
   const extensionInfoLoaded = useRef(false);
   useEffect(() => {
     void pingExtension().then(() => {
@@ -269,14 +270,16 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   }
 
   // Fetch the DOM-only thread state — originalContentDeleted and tabName — for
-  // every comment and suggestion in the open Google Docs tab, and merge it into
-  // the thread map (keyed by disco ID). Everything else about a thread, for
-  // suggestions as for comments, comes from Google's APIs.
+  // every comment in an open tab of a Sheet or Slides file, and merge it into
+  // the thread map (keyed by disco ID). Docs and Markdown files get this state
+  // from the Docs API instead (see threadStateFromExtension), so they never ask
+  // the extension and look the same with or without it.
   //
   // A partial scrape (items the extension couldn't assign a disco ID, even
   // after retrying in-page) is transient: merge what we got, and schedule a
   // re-fetch rather than marking the load complete.
   async function fetchExtensionThreadInfo() {
+    if (!threadStateFromExtension(doc.mimeType)) return;
     const data = await getThreadInfoFromDoc(googleDocId);
     // null covers both "no extension / no doc tab open" (not transient — arming
     // a retry would just burn the budget every 2s for a doc the user never
@@ -344,7 +347,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
     setDocReadyHandler((docId) => {
       console.log("[doc-detail] docReady received for", docId, "| this doc:", googleDocId, "| already loaded:", extensionInfoLoaded.current); // eslint-disable-line no-console
       if (docId !== googleDocId) return;
-      if (extensionInfoLoaded.current) return;
+      if (extensionInfoLoaded.current || !threadStateFromExtension(doc.mimeType)) return;
       console.log("[doc-detail] docReady: auto-fetching thread info"); // eslint-disable-line no-console
       void fetchExtensionThreadInfo();
     });
@@ -408,9 +411,8 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
         if (labelsRes.ok) setLabelsRaw(await labelsRes.json());
       } else if (event.type === "comments" && (event.docId === initialDoc.docId || event.docId === initialDoc.googleDocId)) {
         const isSuggestionEvent = event.commentType === CommentType.SUGGESTION;
-        // googleCommentId serves different roles depending on event type:
-        // for comments it targets a single Drive thread fetch; for suggestions
-        // it targets a single extension scrape.
+        // For comments, googleCommentId targets a single Drive thread fetch.
+        // Suggestion events re-read the doc's suggestion threads instead.
         const googleCommentId = event.googleCommentId;
         // When the sync response included thread data, use it directly instead
         // of making a redundant Drive API call. Suggestion events and events
@@ -488,27 +490,9 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   const hasAnyReplied = comments.some((c) => c.isReplyAuthor);
   const hasAnyAssigned = comments.some((c) => c.assignedToMe);
   const hasAnyMentioned = comments.some((c) => c.mentionedMe);
-  /** Docs API suggestion threads with the extension's DOM-only fields
-   *  (originalContentDeleted, tabName) laid over them. The extension keys its
-   *  entries by disco ID, the Docs API by suggest.xxx, so the two never merge
-   *  in threadMap itself. Memoized so a row's initialThread keeps its identity
-   *  between renders. */
-  const suggestionOverlay = useMemo(() => {
-    const result: ThreadMap = {};
-    for (const c of comments) {
-      if (c.type !== CommentType.SUGGESTION || !c.googleSuggestionId || !c.googleCommentId) continue;
-      const docsThread = threadMap[c.googleSuggestionId];
-      const ext = threadMap[c.googleCommentId];
-      if (!docsThread || !ext) continue;
-      const restore: Partial<CommentThread> = {};
-      if (docsThread.originalContentDeleted === undefined && ext.originalContentDeleted !== undefined) restore.originalContentDeleted = ext.originalContentDeleted;
-      if (!docsThread.tabName && ext.tabName) restore.tabName = ext.tabName;
-      if (Object.keys(restore).length > 0) result[c.googleSuggestionId] = { ...docsThread, ...restore };
-    }
-    return result;
-  }, [comments, threadMap]);
   /** Comment threads with the Docs API's anchor state laid over them (see
-   *  applyCommentAnchor). Memoized like suggestionOverlay. */
+   *  applyCommentAnchor). Memoized so a row's initialThread keeps its identity
+   *  between renders. */
   const anchorOverlay = useMemo(() => {
     const result: ThreadMap = {};
     for (const [id, anchor] of Object.entries(commentAnchors)) {
@@ -521,11 +505,12 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
   }, [commentAnchors, threadMap]);
   /** Thread entry for a comment, with the same fallback the row uses for its initial thread. */
   const threadFor = (c: Comment) =>
-    suggestionOverlay[commentKey(c)] ?? anchorOverlay[commentKey(c)] ?? threadMap[commentKey(c)] ??
+    anchorOverlay[commentKey(c)] ?? threadMap[commentKey(c)] ??
     (c.googleCommentId ? threadMap[c.googleCommentId] : undefined);
-  /** True when the Docs API or the extension reported this thread's anchored
-   *  text was deleted from the doc (same rule as the row's "Deleted" badge).
-   *  Only known once one of them has supplied state, so the filter is hidden
+  /** True when the Docs API (Docs, Markdown) or the extension (Sheets, Slides)
+   *  reported this thread's anchored text was deleted from the doc (same rule
+   *  as the row's "Deleted" badge). Only known once one of them has supplied
+   *  state, so the filter is hidden
    *  until at least one comment is in this state. The API's state counts even
    *  before the thread itself has loaded. */
   const isDeleted = (c: Comment) =>
@@ -617,7 +602,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       // Use thread/content data returned by the refresh endpoint instead of
       // making separate /comments + /content fetches.
       // Merge into the existing maps rather than replacing them, so the
-      // extension's anchor fields (originalContentDeleted, tabName) survive.
+      // anchor fields (originalContentDeleted, tabName) survive.
       if (threads !== undefined) setThreadMap(prev => mergeThreads(prev, threads));
       // Present only when the refresh learned something about comment access —
       // set either way, so regaining access clears the message too.
@@ -628,7 +613,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
       if (documentText !== undefined) setDocumentText(documentText);
       if (commentAnchors) setCommentAnchors(commentAnchors);
       broadcastChange({ type: "comments", docId: doc.docId }, contextId);
-      // Re-read the DOM-only thread flags from the extension, if it's there.
+      // Re-read the DOM-only thread flags of a Sheet or Slides file from the extension, if it's there.
       await fetchExtensionThreadInfo();
       toast.success("Comments synced");
     } catch (err) {
@@ -1324,6 +1309,7 @@ export function DocDetail({ doc: initialDoc, allLabels: initialLabels, userId, u
                   emptyMessage={threadsForbidden ? THREAD_LOAD_MESSAGES.forbidden : threadsLoadError ?? undefined}
                   canEdit={canEdit}
                   readOnlyReason={commentsFromDocsApi(doc.mimeType) ? DOCS_API_COMMENTS_READ_ONLY : undefined}
+                  threadStateFromExtension={threadStateFromExtension(doc.mimeType)}
                 />
               ))}
           </table>

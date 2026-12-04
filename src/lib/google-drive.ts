@@ -8,7 +8,7 @@ import { OFFLINE_MODE, OfflineModeError } from "@/lib/offline";
 import { logError, logWarning, logInfo } from "@/lib/log";
 import { withProgressLogging } from "./promise-utils";
 import { GoogleMimeType, SUPPORTED_MIME_TYPES, normalizeMimeType } from "@/lib/mime-types";
-import { parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
+import { collectSuggestionIds, parseSuggestionThread, SUGGESTION_THREAD_FIELDS, type SuggestionThreadData } from "@/lib/docs-suggestion-threads";
 import { computeMentionedMeUnreplied } from "@/lib/mentions";
 import { listDocsApiComments, docsCommentsToRaw, COMMENT_THREAD_FIELDS } from "@/lib/docs-api-comments";
 
@@ -699,17 +699,40 @@ export async function fetchDocData(
   const textRunFieldsNoSuggestions = "textRun(content)";
   // startIndex places each run in its tab's text, so that the current text of a
   // comment anchor can be cut out of the body (see textInRanges).
-  const paraFields = (tr: string) => `paragraph(elements(startIndex,${tr}))`;
+  //
+  // With `suggestions`, the mask also names every other place a suggestion ID
+  // can be, so that each open suggestion is found in the document unless its
+  // text was deleted (see parseSuggestionThread). Paragraph elements other than
+  // text runs are small, so they are read whole.
+  const otherElements = "autoText,columnBreak,dateElement,dropdown,equation,footnoteReference,horizontalRule,inlineObjectElement,pageBreak,person,richLink";
+  const suggestedIds = "suggestedInsertionIds,suggestedDeletionIds";
+  const paraFields = (tr: string, suggestions: boolean) => suggestions
+    ? `paragraph(elements(startIndex,${tr},${otherElements}),suggestedBulletChanges,suggestedParagraphStyleChanges,suggestedPositionedObjectIds)`
+    : `paragraph(elements(startIndex,${tr}))`;
   // Build nested content fields: paragraph + table(tableRows/tableCells/content(...)) + tableOfContents(content(...))
   // Each level of nesting includes paragraph, table, and tableOfContents.
-  function contentFields(tr: string, depth: number): string {
-    const parts = [paraFields(tr)];
+  function contentFields(tr: string, depth: number, suggestions: boolean): string {
+    const parts = [paraFields(tr, suggestions)];
+    if (suggestions) parts.push(`sectionBreak(${suggestedIds})`);
     if (depth > 0) {
-      parts.push(`table(tableRows(tableCells(content(${contentFields(tr, depth - 1)}))))`);
-      parts.push(`tableOfContents(content(${contentFields(tr, depth - 1)}))`);
+      const inner = contentFields(tr, depth - 1, suggestions);
+      parts.push(suggestions
+        ? `table(${suggestedIds},tableRows(${suggestedIds},suggestedTableRowStyleChanges,tableCells(${suggestedIds},suggestedTableCellStyleChanges,content(${inner}))))`
+        : `table(tableRows(tableCells(content(${inner}))))`);
+      parts.push(suggestions
+        ? `tableOfContents(${suggestedIds},content(${inner}))`
+        : `tableOfContents(content(${inner}))`);
+    } else if (suggestions) {
+      // Past the depth the text walk reads, take tables whole: a suggestion
+      // in a deeper table would otherwise go unseen and be flagged as deleted.
+      parts.push("table", "tableOfContents");
     }
     return parts.join(",");
   }
+  // The rest of a tab that can hold suggestions, read whole: headers, footers,
+  // footnotes, images and lists are small next to the body.
+  const tabSuggestionFields =
+    "headers,footers,footnotes,inlineObjects,positionedObjects,lists,dropdownDefinitions,suggestedDocumentStyleChanges,suggestedNamedStylesChanges";
   // A field mask only returns what it names, so child tabs must be listed
   // explicitly. Docs allows three levels of tabs, so two levels of childTabs
   // cover every tab. Without them, text and comment anchors in child tabs
@@ -720,9 +743,9 @@ export async function fetchDocData(
   // tabProperties(title) names the tab each suggestion and comment lives in.
   // commentAnchors lists the anchors still in the tab's text (see commentAnchorInfo).
   const tabsFields =
-    `tabs(${tabFields(`tabProperties(title),documentTab(body(content(${contentFields(textRunFields, 2)})),commentAnchors)`, 2)})`;
+    `tabs(${tabFields(`tabProperties(title),documentTab(body(content(${contentFields(textRunFields, 2, true)})),commentAnchors,${tabSuggestionFields})`, 2)})`;
   const tabsFieldsNoSuggestions =
-    `tabs(${tabFields(`documentTab(body(content(${contentFields(textRunFieldsNoSuggestions, 2)})))`, 2)})`;
+    `tabs(${tabFields(`documentTab(body(content(${contentFields(textRunFieldsNoSuggestions, 2, false)})))`, 2)})`;
 
   let res;
   let suggestionsUnavailable: SuggestionsUnavailable | undefined;
@@ -796,10 +819,11 @@ export async function fetchDocData(
 
   // Collect all structural elements from all tabs (including nested child tabs).
   // With includeTabsContent: true, document.body is empty — content is in tabs[].
-  // Each element remembers its tab's title so suggestions can be labelled with
-  // the tab they're in. The label is carried in the thread data; no component
-  // shows it yet.
-  const allContent: { el: docs_v1.Schema$StructuralElement; tabTitle?: string }[] = [];
+  const allContent: docs_v1.Schema$StructuralElement[] = [];
+  // The title ("" when it has none) of the first tab holding each suggestion
+  // ID, from anywhere in the tab: body, headers, footers, footnotes, images.
+  // A suggestion missing here has lost its text (see parseSuggestionThread).
+  const suggestionTabs = new Map<string, string>();
   // The tab title for each comment anchor still in the text ("" when the tab
   // has no title), so comments can be checked for deleted anchors.
   const anchorTabs = new Map<string, string>();
@@ -810,9 +834,10 @@ export async function fetchDocData(
     for (const tab of tabs ?? []) {
       tabCount++;
       const tabTitle = tab.tabProperties?.title ?? undefined;
-      for (const el of tab.documentTab?.body?.content ?? []) {
-        allContent.push({ el, tabTitle });
-      }
+      for (const el of tab.documentTab?.body?.content ?? []) allContent.push(el);
+      collectSuggestionIds(tab.documentTab, (id) => {
+        if (!suggestionTabs.has(id)) suggestionTabs.set(id, tabTitle ?? "");
+      });
       const anchors = Object.entries(tab.documentTab?.commentAnchors ?? {});
       const runs = anchors.length > 0 ? tabTextRuns(tab.documentTab?.body?.content ?? []) : [];
       for (const [anchorId, anchor] of anchors) {
@@ -830,42 +855,34 @@ export async function fetchDocData(
   // Only worth labelling when there's more than one tab, counting child tabs
   // (one top-level tab with children is still a multi-tab doc).
   const multiTab = tabCount > 1;
-  const suggestionTab: Record<string, string> = {};
 
   const textParts: string[] = [];
 
-  // The body is read for the document text (comment anchor matching) and to
-  // learn which tab each suggestion is in. Suggestion text and type come from
-  // the threads' `summaryText`, not from assembling the inline runs: Google's
-  // summary handles overlapping and multi-fragment suggestions, person chips
-  // and formatting changes, which run assembly got wrong or missed.
+  // The body is read for the document text (comment anchor matching).
+  // Suggestion text and type come from the threads' `summaryText`, not from
+  // assembling the inline runs: Google's summary handles overlapping and
+  // multi-fragment suggestions, person chips and formatting changes, which run
+  // assembly got wrong or missed.
   // Recursively traverse structural elements — paragraphs contain text runs,
   // tables and tableOfContents contain nested structural elements.
-  function traverseElements(elements: docs_v1.Schema$StructuralElement[], tabTitle: string | undefined): void {
+  function traverseElements(elements: docs_v1.Schema$StructuralElement[]): void {
     for (const el of elements) {
       if (el.paragraph) {
         for (const pe of el.paragraph.elements ?? []) {
-          const run = pe.textRun;
-          if (!run?.content) continue;
-          textParts.push(run.content);
-          if (multiTab && tabTitle) {
-            for (const id of [...(run.suggestedInsertionIds ?? []), ...(run.suggestedDeletionIds ?? []), ...Object.keys(run.suggestedTextStyleChanges ?? {})]) {
-              suggestionTab[id] ??= tabTitle;
-            }
-          }
+          if (pe.textRun?.content) textParts.push(pe.textRun.content);
         }
       } else if (el.table) {
         for (const row of el.table.tableRows ?? []) {
           for (const cell of row.tableCells ?? []) {
-            traverseElements(cell.content ?? [], tabTitle);
+            traverseElements(cell.content ?? []);
           }
         }
       } else if (el.tableOfContents) {
-        traverseElements(el.tableOfContents.content ?? [], tabTitle);
+        traverseElements(el.tableOfContents.content ?? []);
       }
     }
   }
-  for (const { el, tabTitle } of allContent) traverseElements([el], tabTitle);
+  traverseElements(allContent);
 
   const documentText = textParts.join("");
 
@@ -877,7 +894,12 @@ export async function fetchDocData(
     const emailLower = userEmail?.toLowerCase();
     suggestionThreads = [];
     for (const raw of res.data.suggestions ?? []) {
-      const parsed = parseSuggestionThread(raw, emailLower, raw.suggestionId ? suggestionTab[raw.suggestionId] : undefined);
+      const tabTitle = raw.suggestionId ? suggestionTabs.get(raw.suggestionId) : undefined;
+      const parsed = parseSuggestionThread(raw, emailLower, {
+        inDocument: tabTitle !== undefined,
+        // Only worth labelling in a doc with more than one tab.
+        ...(multiTab && tabTitle ? { tabName: tabTitle } : {}),
+      });
       if (!parsed) continue;
       suggestionThreads.push(parsed);
       suggestionContent[parsed.sync.suggestionId] = parsed.summaryContent;

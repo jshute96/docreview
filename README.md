@@ -15,7 +15,7 @@ Docs or comments can be Archived to hide them from Inbox views.
 By default, docs re-enter your Inbox when there's new activity on your comment threads.
 
 There's an optional Chrome extension that pairs with Docreview, improving the interaction with the Google apps, with live updates and smoother navigation between Docreview and Docs windows.
-The extension also provides more complete status for comments and suggestions than the Docs or Drive APIs expose.
+On Sheets and Slides, the extension also reports which comments lost the text they were on, which Google's APIs don't expose for those files.
 
 ## Status
 

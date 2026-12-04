@@ -1,8 +1,8 @@
 import type { CommentThread } from "@/lib/google-drive";
 
 /**
- * Message shown when the Docs API (comments) or the browser extension
- * (comments and suggestions) reports that the text a thread was anchored to
+ * Message shown when the Docs API (Docs and Markdown files) or the browser
+ * extension (Sheets and Slides) reports that the text a thread was anchored to
  * has been deleted from the document, so Google Docs no longer shows the
  * thread in the margin. Returns undefined when the thread
  * is not known to be orphaned.

@@ -7,9 +7,9 @@
  */
 
 import { getFixtureDoc } from '../shared/fixtures-file';
-import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
+import { ensureTracked, gotoComments, refreshComments, showAllThreads, threadRow, expandThread } from '../shared/docreview-app';
 import {
-  test, expect, openGoogleDoc, ensureGoogleDocOpen, ensureCommentsOpen, activeCommentId, recordConsole, THREAD_INFO, expectNotReloaded, markDocument,
+  test, expect, openGoogleDoc, ensureGoogleDocOpen, ensureCommentsOpen, activeCommentId, recordConsole, expectNotReloaded, markDocument,
 } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -25,27 +25,36 @@ test.describe('Extension with a Google Doc open', () => {
     await expect.poll(() => link.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   });
 
-  test('docreview detects the extension and reads thread state from the doc tab', async ({ appPage, docsPage, owner }) => {
+  test('docreview detects the extension but never asks it for a Doc\'s thread state', async ({ appPage, docsPage, owner }) => {
     const fixture = getFixtureDoc('threads');
     await ensureGoogleDocOpen(docsPage, fixture.docId);
     const docId = await ensureTracked(owner, fixture.docId);
 
     const appConsole = recordConsole(appPage);
-    await gotoComments(appPage, docId);
-    await expect.poll(() => appConsole.lines.some((l) => l.startsWith('[extension] Detected')), {
-      message: 'docreview logs that it detected the extension',
-    }).toBe(true);
-    // The extension scrapes the open doc tab for each thread's state. A first
-    // result can be partial (items dropped), which docreview retries by itself.
-    await expect.poll(() => appConsole.lines.some((l) => THREAD_INFO.test(l)), {
-      message: 'docreview logs a complete thread-info result from the extension',
-      timeout: 30_000,
-    }).toBe(true);
-    appConsole.stop();
-
-    const items = Number(appConsole.lines.find((l) => THREAD_INFO.test(l))!.match(THREAD_INFO)![1]);
-    const openThreads = Object.values(fixture.threads).filter((t) => t.status === 'open').length;
-    expect(items).toBeGreaterThanOrEqual(openThreads);
+    try {
+      await gotoComments(appPage, docId);
+      await expect.poll(() => appConsole.lines.some((l) => l.startsWith('[extension] Detected')), {
+        message: 'docreview logs that it detected the extension',
+      }).toBe(true);
+      // A Doc's deleted state and tab names come from the Docs API, so the page
+      // looks the same without the extension. Neither a page Refresh nor a
+      // thread's own Refresh asks it. Each one waits for any extension call it
+      // makes before it finishes.
+      await refreshComments(appPage);
+      await showAllThreads(appPage);
+      const row = threadRow(appPage, fixture.threads.commentOwnerOpen.text);
+      await expandThread(row);
+      await Promise.all([
+        appPage.waitForResponse((r) => r.request().method() === 'POST' && /\/threads/.test(new URL(r.url()).pathname)),
+        row.getByTitle('Refresh this thread').click(),
+      ]);
+      await expect(row.getByTitle('Refresh this thread')).toBeEnabled();
+      expect(appConsole.lines.filter((l) => /^\[extension\] (getThreadInfo|getComment):/.test(l))).toEqual([]);
+      // Reload, which collapses the thread, for the tests that follow on this page.
+      await gotoComments(appPage, docId);
+    } finally {
+      appConsole.stop();
+    }
   });
 
   test('Open on a thread selects it in the doc tab that is already open', async ({ appPage, docsPage, owner, session }) => {

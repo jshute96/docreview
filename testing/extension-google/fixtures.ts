@@ -409,6 +409,27 @@ export async function docTabIsShown(session: ExtensionSession, googleDocId: stri
 }
 
 /**
+ * Send a message to the extension from a docreview page, through the same
+ * bridge content script the app uses (`sendExtensionMessage` in
+ * `bridge-to-extension.ts`), and give the extension's response.
+ */
+export async function askExtension<T>(appPage: Page, message: Record<string, unknown>, timeoutMs = 15_000): Promise<T> {
+  return appPage.evaluate(({ message, timeoutMs }) => new Promise<T>((resolve, reject) => {
+    const id = 1_000_000 + Math.floor(Math.random() * 1_000_000);
+    const timer = setTimeout(() => { window.removeEventListener('message', handler); reject(new Error('Extension message timeout')); }, timeoutMs);
+    function handler(event: MessageEvent) {
+      if (event.data?.source !== 'docreview-extension' || event.data.id !== id) return;
+      window.removeEventListener('message', handler);
+      clearTimeout(timer);
+      if (event.data.error) reject(new Error(event.data.error));
+      else resolve(event.data.response as T);
+    }
+    window.addEventListener('message', handler);
+    window.postMessage({ source: 'docreview-page', id, ...message }, '*');
+  }), { message, timeoutMs });
+}
+
+/**
  * Wait until the extension's page helper in the Docs tab can list the doc's
  * comments and suggestions with their IDs. For a doc that has at least one.
  */

@@ -218,7 +218,9 @@ export interface ExtensionCommentInfo {
 
 /**
  * Ask the extension for the DOM-only state of every comment and suggestion in an
- * open Google Docs tab: `originalContentDeleted` and `tabName`, keyed by disco ID.
+ * open tab of the file: `originalContentDeleted` and `tabName`, keyed by disco ID.
+ * The comments page uses it for Sheets and Slides only (see
+ * threadStateFromExtension in mime-types.ts).
  * Returns null if the extension isn't available or no doc tab is open.
  *
  * `missingIdCount` counts items the extension had to drop because their disco ID

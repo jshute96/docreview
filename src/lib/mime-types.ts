@@ -63,3 +63,13 @@ export function commentsFromDocsApi(mimeType: string | null | undefined): boolea
  *  thread panel and returned by the write routes. */
 export const DOCS_API_COMMENTS_READ_ONLY =
   "Google doesn't allow apps to change comments on Markdown files. Reply, resolve or edit them in Google Docs.";
+
+/**
+ * Whether the comments page asks the browser extension, from an open tab of
+ * the file, whether each thread's text was deleted and which tab it's in. True
+ * for Sheets and Slides, the types Google's APIs give no anchor state for.
+ * Docs and Markdown files get it from the Docs API (see `fetchDocData`).
+ */
+export function threadStateFromExtension(mimeType: string | null | undefined): boolean {
+  return mimeType === GoogleMimeType.Sheet || mimeType === GoogleMimeType.Slides;
+}

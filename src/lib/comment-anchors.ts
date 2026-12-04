@@ -3,13 +3,12 @@ import type { CommentAnchorInfo, CommentThread, ThreadMap } from "@/lib/google-d
 /**
  * A comment thread with the Docs API's anchor state laid over it.
  *
- * Two sources report whether a thread's anchored text was deleted and which tab
- * it's in: the Docs API (`commentAnchors` from /content and /refresh, comments
- * on Docs only) and the browser extension (comments and suggestions in an open
- * doc tab, merged into the thread map). For comments the API wins, so the result
- * doesn't depend on which answer arrived last. The API names a tab only in
- * multi-tab docs, so without one the thread keeps its own (the extension's).
- * The API also gives the text the anchor covers now (`currentQuotedText`).
+ * The Docs API reports whether a comment's anchored text was deleted and which
+ * tab it's in (`commentAnchors` from /content and /refresh, comments on Docs
+ * and Markdown files), and the text the anchor covers now (`currentQuotedText`). It names a
+ * tab only in multi-tab docs, so without one the thread keeps its own.
+ * (Suggestion threads carry these fields themselves. On Sheets and Slides they
+ * come from the browser extension, merged into the thread map.)
  *
  * Returns `thread` itself when nothing changes, so memoized rows keep identity.
  */
@@ -29,7 +28,8 @@ export function applyCommentAnchor(thread: CommentThread, anchor: CommentAnchorI
  * The `incoming` thread entries, with the anchor fields (`originalContentDeleted`,
  * `tabName`) copied over from `prev` where an incoming entry lacks them. Drive
  * thread data never carries these fields: in the thread map they come from the
- * extension, so a reload of the Drive threads must not wipe them.
+ * extension (Sheets, Slides) or a row passing back the Docs API's anchor state,
+ * so a reload of the Drive threads must not wipe them.
  */
 export function withAnchorFields(prev: ThreadMap, incoming: ThreadMap): ThreadMap {
   const result: ThreadMap = { ...incoming };

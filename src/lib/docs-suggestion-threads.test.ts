@@ -5,7 +5,7 @@ vi.mock("@googleapis/docs", () => ({
   docs: vi.fn(() => ({ documents: { get: documentsGet } })),
 }));
 
-import { findSuggestionReplyIndex, parseSuggestionSummary } from "./docs-suggestion-threads";
+import { collectSuggestionIds, findSuggestionReplyIndex, parseSuggestionSummary, parseSuggestionThread } from "./docs-suggestion-threads";
 
 const auth = {} as Parameters<typeof findSuggestionReplyIndex>[0];
 
@@ -57,5 +57,54 @@ describe("parseSuggestionSummary", () => {
   it("treats a non-text summary as OTHER with the summary as its description", () => {
     expect(parseSuggestionSummary("Format: bold, font"))
       .toEqual({ type: "OTHER", content: { insertedText: "", deletedText: "", description: "Format: bold, font" } });
+  });
+});
+
+describe("collectSuggestionIds", () => {
+  it("finds IDs in lists, single fields and maps keyed by ID, on any element", () => {
+    const tab = {
+      body: { content: [
+        { paragraph: {
+          elements: [
+            { textRun: { content: "a", suggestedInsertionIds: ["suggest.ins"], suggestedTextStyleChanges: { "suggest.bold": { textStyle: {} } } } },
+            { inlineObjectElement: { inlineObjectId: "kix.img", suggestedDeletionIds: ["suggest.img"] } },
+          ],
+          suggestedParagraphStyleChanges: { "suggest.heading": {} },
+        } },
+        { table: { tableRows: [{ tableCells: [{ content: [{ paragraph: { elements: [{ person: { suggestedInsertionIds: ["suggest.chip"] } }] } }] }] }] } },
+      ] },
+      headers: { "kix.h": { content: [{ paragraph: { elements: [{ textRun: { content: "h", suggestedInsertionIds: ["suggest.header"] } }] } }] } },
+      lists: { "kix.list": { suggestedInsertionId: "suggest.list" } },
+      // Comment anchors aren't suggestions.
+      commentAnchors: { "kix.anchor": { ranges: [] } },
+    };
+    const ids: string[] = [];
+    collectSuggestionIds(tab, (id) => ids.push(id));
+    expect(ids.sort()).toEqual([
+      "suggest.bold", "suggest.chip", "suggest.header", "suggest.heading", "suggest.img", "suggest.ins", "suggest.list",
+    ]);
+  });
+});
+
+describe("parseSuggestionThread location", () => {
+  const thread = (status: string) => ({
+    suggestionId: "suggest.a", status, summaryText: "Add: “x”",
+    headPost: { postId: "AAABdisco", createTime: "2026-01-01T00:00:00Z" },
+  });
+
+  it("marks an open suggestion missing from the document as having lost its text", () => {
+    expect(parseSuggestionThread(thread("OPEN"), undefined, { inDocument: false })?.thread.originalContentDeleted).toBe(true);
+    expect(parseSuggestionThread(thread("OPEN"), undefined, { inDocument: true })?.thread.originalContentDeleted).toBe(false);
+  });
+
+  it("doesn't mark a closed suggestion, which is out of the document by design", () => {
+    expect(parseSuggestionThread(thread("ACCEPTED"), undefined, { inDocument: false })?.thread.originalContentDeleted).toBe(false);
+  });
+
+  it("names the tab when given one, and says nothing without a location", () => {
+    expect(parseSuggestionThread(thread("OPEN"), undefined, { inDocument: true, tabName: "Notes" })?.thread.tabName).toBe("Notes");
+    const bare = parseSuggestionThread(thread("OPEN"), undefined)?.thread;
+    expect(bare?.originalContentDeleted).toBeUndefined();
+    expect(bare?.tabName).toBeUndefined();
   });
 });

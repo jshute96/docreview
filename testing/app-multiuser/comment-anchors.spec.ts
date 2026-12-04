@@ -1,8 +1,9 @@
 /**
- * Comment anchor state from the Docs API, with no browser extension: which
- * comments lost the text they were anchored to. Docreview reads this from the
- * Docs API's `commentAnchors` in the same `documents.get` call that reads the
- * doc's text and suggestions, and returns it from `/content` and `/refresh`.
+ * Anchor state from the Docs API, with no browser extension: which comments
+ * and suggestions lost the text they were on. Docreview reads this from the
+ * Docs API's `commentAnchors` and the suggestion IDs in each tab's content, in
+ * the same `documents.get` call that reads the doc's text and suggestions, and
+ * returns it from `/content` and `/refresh`.
  *
  * The same data gives the text a comment is on now, which the thread shows in
  * place of the quoted text from when the comment was created.
@@ -12,13 +13,14 @@
  * state.
  */
 
-import { scratchDocId, addComment, tidyScratchDoc } from '../shared/scratch';
+import { scratchDocId, addComment, suggestWord, tidyScratchDoc } from '../shared/scratch';
 import {
-  getDoc, docText, batchUpdate, insertTextReq, insertCommentReq, deleteRangeReq, replyReq, createdCommentIds, GOOGLE_POLL,
+  getDoc, docText, rangeOf, batchUpdate, insertTextReq, insertCommentReq, deleteRangeReq, replyReq, acceptSuggestionReq,
+  createdCommentIds, createdSuggestionIds, GOOGLE_POLL,
 } from '../shared/google-docs-api';
 import { TEST_BASE_URL } from '../shared/test-env';
 import {
-  test, expect, ensureTracked, gotoComments, refreshComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread, dbThread, uniqueWord,
+  test, expect, ensureTracked, gotoComments, refreshComments, refreshCommentsUntil, showAllThreads, threadRow, expandThread, dbThread, dbSuggestion, uniqueWord,
 } from './fixtures';
 
 type Anchors = Record<string, { originalContentDeleted: boolean; tabName?: string; currentText?: string }>;
@@ -141,5 +143,52 @@ test.describe('Comment anchors without the extension', () => {
       // The cleanup after the test doesn't remove text.
       await batchUpdate(owner.google, googleDocId, [deleteRangeReq({ startIndex: end, endIndex: start + added })]);
     }
+  });
+
+  test('a suggestion whose text was deleted by an accepted deletion gets the Deleted badge', async ({ owner, reviewer }) => {
+    const googleDocId = scratchDocId();
+    const word = uniqueWord('orphan');
+    const suggestionId = await suggestWord(reviewer, word);
+
+    const docId = await ensureTracked(owner, googleDocId);
+    const page = owner.page;
+    await gotoComments(page, docId);
+    await refreshCommentsUntil(page, async () => !!(await dbSuggestion(owner, googleDocId, suggestionId)));
+    await showAllThreads(page);
+    // The owner's deletion below gets its own row, "Suggested delete: <word>".
+    const suggestionRow = threadRow(page, `Suggested add: ${word}`);
+    const deletedBadge = suggestionRow.getByText('Deleted', { exact: true });
+    await expect(suggestionRow).toHaveCount(1);
+    await expect(deletedBadge).toHaveCount(0);
+
+    // The owner suggests deleting the suggested word, then accepts that deletion.
+    // The word's suggestion stays open, but its text is gone from the doc, which
+    // Google Docs shows as "Original content deleted". (Deleting the text
+    // directly would close the suggestion as rejected instead.)
+    const { text, base } = docText(await getDoc(owner.google, googleDocId));
+    const wordRange = rangeOf(text, word, base);
+    const [deletionId] = createdSuggestionIds(await batchUpdate(owner.google, googleDocId, [
+      deleteRangeReq({ startIndex: wordRange.startIndex - 1, endIndex: wordRange.endIndex }),
+    ], { suggest: true }));
+    await batchUpdate(owner.google, googleDocId, [acceptSuggestionReq(deletionId)]);
+
+    // /content reports the state on the suggestion's thread. A read just after
+    // the accept can still find the word, so poll.
+    await expect.poll(async () => {
+      const content = await owner.api.get(`${TEST_BASE_URL}/api/docs/${docId}/content`);
+      if (!content.ok()) return `HTTP ${content.status()}`;
+      const { suggestionThreads } = await content.json() as { suggestionThreads?: Record<string, { originalContentDeleted?: boolean; resolved: boolean }> };
+      return suggestionThreads?.[suggestionId];
+    }, { ...GOOGLE_POLL, message: '/content reports the suggestion as open with its text deleted' })
+      .toMatchObject({ originalContentDeleted: true, resolved: false });
+
+    // After a Refresh the page shows the badge, the Deleted filter and the warning.
+    await refreshComments(page);
+    await showAllThreads(page);
+    await expect(deletedBadge).toBeVisible();
+    await expect(deletedBadge).toHaveAttribute('title', /^Original content deleted\. This suggestion/);
+    await expect(page.locator('button[title^="Comments on deleted text"]')).toHaveCount(1);
+    await expandThread(suggestionRow);
+    await expect(suggestionRow.locator('p.text-amber-600')).toHaveText(/^Original content deleted/);
   });
 });

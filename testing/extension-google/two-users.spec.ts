@@ -3,7 +3,7 @@
  * own: the owner's (as in the other specs) and the reviewer's, started with
  * `testing/open-browser-with-extension.sh --user 2`.
  *
- * The first test reads the `threads` fixture doc. The second one writes to the
+ * The first test reads the `threads` fixture doc through the extension. The second one writes to the
  * `scratch` doc: the reviewer acts in the Docs editor, and the test checks how
  * each user's docreview page learns of it.
  */
@@ -13,29 +13,29 @@ import { scratchDocId, addComment, tidyScratchDoc, returnToInbox } from '../shar
 import {
   ensureTracked, gotoComments, refreshCommentsUntil, showAllThreads, threadRow, dbThread, uniqueWord,
 } from '../shared/docreview-app';
-import { test, expect, openGoogleDoc, ensureGoogleDocOpen, recordConsole, THREAD_INFO, sidebarThread } from './fixtures';
+import { test, expect, openGoogleDoc, ensureGoogleDocOpen, askExtension, sidebarThread } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Extension with two signed-in users', () => {
-  test('a commenter\'s docreview reads thread state from their own doc tab', async ({ reviewerBrowser }) => {
+  // The comments page asks for this only on Sheets and Slides; on a Doc, it
+  // gets the same state from the Docs API. The extension still answers for a
+  // Doc, here asked directly through the page bridge.
+  test('the extension lists a commenter\'s threads from their own doc tab', async ({ reviewerBrowser }) => {
     const { appPage, docsPage, user: reviewer } = reviewerBrowser;
     const fixture = getFixtureDoc('threads');
     expect(fixture.reviewerRole).toBe('commenter');
     await ensureGoogleDocOpen(docsPage, fixture.docId);
-    const docId = await ensureTracked(reviewer, fixture.docId);
+    await gotoComments(appPage, await ensureTracked(reviewer, fixture.docId));
 
-    const appConsole = recordConsole(appPage);
-    await gotoComments(appPage, docId);
-    await expect.poll(() => appConsole.lines.some((l) => THREAD_INFO.test(l)), {
-      message: 'docreview logs a complete thread-info result from the extension',
-      timeout: 30_000,
-    }).toBe(true);
-    appConsole.stop();
-
-    const items = Number(appConsole.lines.find((l) => THREAD_INFO.test(l))!.match(THREAD_INFO)![1]);
+    type Scrape = { success: boolean; comments?: unknown[]; suggestions?: unknown[]; missingIdCount?: number; error?: string };
     const openThreads = Object.values(fixture.threads).filter((t) => t.status === 'open').length;
-    expect(items).toBeGreaterThanOrEqual(openThreads);
+    await expect.poll(async () => {
+      const r = await askExtension<Scrape>(appPage, { type: 'getCommentsAndSuggestions', docId: fixture.docId });
+      if (!r.success) return `not available: ${r.error}`;
+      if (r.missingIdCount) return `${r.missingIdCount} items without an ID`;
+      return (r.comments?.length ?? 0) + (r.suggestions?.length ?? 0) >= openThreads ? 'complete' : 'too few items';
+    }, { message: 'the extension lists the doc\'s threads', intervals: [2000], timeout: 45_000 }).toBe('complete');
   });
 
   test.describe('on the scratch doc', () => {
