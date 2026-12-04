@@ -236,4 +236,47 @@ test.describe('Docs sidebar actions reach docreview', () => {
 
     await expect.poll(async () => (await suggestion())?.resolved, { message: 'docreview records the suggestion as closed', ...SYNCED }).toBe(true);
   });
+
+  // A reply on a suggestion is reported as suggestion activity, and docreview
+  // reads the doc's suggestion threads from the Docs API.
+  for (const how of ['Reply button', 'Ctrl+Enter'] as const) {
+    test(`a reply on a suggestion, posted with ${how === 'Reply button' ? 'the Reply button' : 'Ctrl+Enter'}`, async ({ appPage, docsPage, owner }) => {
+      const googleDocId = scratchDocId();
+      const word = uniqueWord(how === 'Reply button' ? 'answer' : 'keyed');
+      const suggestionId = await suggestWord(owner, word);
+      const suggestion = () => dbSuggestion(owner, googleDocId, suggestionId);
+      const item = await openThread({ appPage, docsPage, owner }, word, async () => !!(await suggestion()));
+
+      await typeReply(docsPage, item, `Suggestion reply ${word}`);
+      if (how === 'Reply button') await item.locator('[aria-label="Reply to comment"]').click();
+      else await docsPage.keyboard.press('Control+Enter');
+
+      await expect.poll(async () => (await suggestion())?.replyCount, { message: 'docreview records the reply', ...SYNCED }).toBe(1);
+      expect(await suggestion()).toMatchObject({ resolved: false });
+    });
+  }
+
+  // Each comment has its own cooldown in the extension. The test can't time the
+  // second reply to land inside the first one's cooldown, so it checks only
+  // that neither reply is lost.
+  test('replies on two comments in quick succession are both recorded', async ({ appPage, docsPage, owner }) => {
+    const googleDocId = scratchDocId();
+    const first = uniqueWord('quick');
+    const second = uniqueWord('quicker');
+    const firstId = await addComment(owner, `Comment ${first}`);
+    const secondId = await addComment(owner, `Comment ${second}`);
+    const thread = (id: string) => () => dbThread(owner, googleDocId, id);
+    const firstItem = await openThread({ appPage, docsPage, owner }, first,
+      async () => !!(await thread(firstId)()) && !!(await thread(secondId)()));
+
+    await typeReply(docsPage, firstItem, `Reply ${first}`);
+    await docsPage.keyboard.press('Control+Enter');
+    const secondItem = sidebarThread(docsPage, second);
+    await secondItem.click();
+    await typeReply(docsPage, secondItem, `Reply ${second}`);
+    await docsPage.keyboard.press('Control+Enter');
+
+    await expect.poll(async () => (await thread(firstId)())?.replyCount, { message: 'docreview records the first reply', ...SYNCED }).toBe(1);
+    await expect.poll(async () => (await thread(secondId)())?.replyCount, { message: 'docreview records the second reply', ...SYNCED }).toBe(1);
+  });
 });

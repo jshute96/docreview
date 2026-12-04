@@ -74,6 +74,13 @@ Close it and start it again with the launch script. The Google login stays.
 it back, before and after its test. If a run is killed in between, run that
 spec or `../app-multiuser/access.spec.ts` again to restore the share.
 
+`gmail.spec.ts` needs Google Docs notification emails in the owner's Gmail:
+about the scratch doc, and one about the `rich` fixture doc. Google sends these
+when another user comments on the owner's doc, so earlier runs of the two-user
+and multiuser tests leave plenty about the scratch doc. On a fresh test
+account, run `two-users.spec.ts` first and wait for the emails to arrive; for
+the `rich` doc, have the reviewer comment on it once.
+
 ## What the fixtures do
 
 `fixtures.ts` sets the browser up once per run:

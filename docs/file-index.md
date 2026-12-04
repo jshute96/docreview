@@ -291,7 +291,6 @@ Shadcn/ui components:
 |------|-------------|
 | `README.md` | Overview of all Playwright test suites |
 | `TODO.md` | User-facing behaviors that need e2e test coverage |
-| `chrome-extension.md` | Chrome extension test cases — content script injection, idempotency, toolbar button, link context menu |
 | `extension_link_tests.html` | Manual test page for "Open in Docreview" link context menu (not automatable) |
 | `setup-test-db.sh` | Create/migrate the `docreview_test` database for UI tests |
 | `dev-test.sh` | Start dev server on port 3009 against test DB for interactive use |
@@ -338,10 +337,12 @@ Shadcn/ui components:
 | `extension-google/tabs.spec.ts` | The extension on the two-tab fixture doc and on the doc with a table and a child tab: thread info with tab names, navigation into another tab, selection sync |
 | `extension-google/two-users.spec.ts` | Extension with both test users signed in, each in a browser of their own: thread info as a commenter, a resolve in the Docs sidebar reaching each user's docreview, and another user's suggestion reaching the owner's docreview live but their comment and reply only on refresh |
 | `extension-google/page-helper.spec.ts` | The extension's page helper in a Docs tab: listing threads, lookups by ID, loading all comments, and a view-only doc |
-| `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, and a new one after it is closed |
+| `extension-google/tab-reuse.spec.ts` | Which browser tab a thread's Open button uses: a new one, the same one again, a new one after it is closed, and not one showing version history |
+| `extension-google/toolbar.spec.ts` | The toolbar button on a Google Doc, Sheet and Slides file (opens the comments page) and on a Drive file list (not a document) |
+| `extension-google/gmail.spec.ts` | The extension in Gmail: the Open in Docreview bar on notification emails, also after a direct load, and the toolbar button on an email and on the inbox |
 | `extension-google/suggestion-typing.spec.ts` | Suggestions typed, extended, erased, undone and rejected in the Docs editor reaching docreview with no refresh |
-| `extension-google/sidebar-activity.spec.ts` | Replies, edits, deletes and a rejected suggestion made in the Docs sidebar reaching docreview with no refresh |
-| `extension-google/google-pages.spec.ts` | The extension's icons in a Google Drive file list and its link on Google's "You need access" page |
+| `extension-google/sidebar-activity.spec.ts` | Replies (on comments and suggestions), edits, deletes and a rejected suggestion made in the Docs sidebar reaching docreview with no refresh |
+| `extension-google/google-pages.spec.ts` | The extension's icons in a Google Drive file list, also after moving to another Drive view, its link on Google's "You need access" page, and nothing on non-Google pages |
 | `extension-google/sheets-slides.spec.ts` | The extension with a Sheet and a Slides file open: thread info, navigation from Open, and a reply in the comment list reaching docreview |
 | `extension-google/selection.spec.ts` | Comment selection kept in step between the doc tab and docreview, and navigation to a resolved comment |
 | `app-multiuser/README.md` | How the two-user live tests work, their prerequisites and their Google API use |

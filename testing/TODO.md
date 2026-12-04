@@ -656,20 +656,23 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Toolbar Icon
 
-**Files:** `extension-live/toolbar.spec.ts`
+**Files:** `extension-live/toolbar.spec.ts`, `extension-google/toolbar.spec.ts`, `extension-google/gmail.spec.ts`
 
 - [x] Extension loads and service worker starts
 - [x] On blank page, opens docreview
-- [x] On non-doc page, shows error alert
-- [ ] On a google doc, go to /open for that doc
-- [ ] On gmail, go to /open for that doc if it's a notification email
+- [x] On non-doc page (a docreview page), shows error alert
+- [x] On a Google Doc, Sheet or Slides file, opens that file's comments page via /open
+- [x] On a Drive file list, shows that the page is not a document
+- [x] On a Gmail notification email, opens that email's doc via /open
+- [x] On Gmail with no email open, shows that the page is not a document
+- [ ] On a Gmail email that isn't a Docs notification, shows that the page is not a document (no test: the tests produce no such email to rely on)
 - [x] On a Drive file preview page (drive.google.com/file/d/..., e.g. Markdown), go to /open for that file; the tab is not tracked as a doc tab
 - [ ] On gmail, a Markdown notification (links only to drive.google.com/file/d/) opens that file; a Docs notification that also links to Drive attachments still opens the Doc without a "multiple documents" alert (needs a notification email open in Gmail)
 - [ ] New tabs open in the clicked tab's own window (toolbar, context menu, comment navigation), not in whatever window Chrome last recorded as focused — needs two windows where Chrome's last-focused window is not the one the gesture came from
 
 ### Content Script Injection
 
-**Files:** `extension-snapshot/content-script.spec.ts`
+**Files:** `extension-snapshot/content-script.spec.ts`, `extension-google/google-pages.spec.ts`
 
 - [x] Google Docs: injects #dr-badge with .dr-link (titlebar badge)
 - [x] Google Docs: idempotent — running twice produces one badge
@@ -681,6 +684,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] Gmail inbox: idempotent — no duplicates on re-run
 - [x] Gmail message view: injects .dr-gmail-bar above message iframe
 - [x] Gmail message view: idempotent — one bar per message on re-run
+- [x] Google Drive grid view: injects .dr-link into qualifying file gridcells, skipping folders; idempotent
+- [x] Pages outside Google (a docreview page) get no badge or icons
 
 ### Titlebar Badge (Google Docs/Sheets/Slides)
 
@@ -697,16 +702,23 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 
 ### Google Drive Icons
 
-**Files:** `extension-google/google-pages.spec.ts`
+**Files:** `extension-google/google-pages.spec.ts`, `extension-snapshot/content-script.spec.ts`
 
 - [x] In a Drive file list, a file's icon opens that file in Docreview
-- [ ] Folders excluded
+- [x] Folders excluded
+- [x] Files listed after moving to another Drive view, with no page load, get icons
 
 ### Gmail Integration
-- [ ] Attachment chips in inbox get Docreview icons
-- [ ] Comment/suggestion notification emails get "Open in Docreview" link
-- [ ] Sharing invitation emails get "Open in Docreview" link
-- [ ] Links resolve doc URL at click time (Gmail changes content without reloading, so injection-time URLs go stale)
+
+**Files:** `extension-google/gmail.spec.ts`, `extension-snapshot/content-script.spec.ts`
+
+- [x] Attachment chips in inbox get Docreview icons (DOM snapshot only: the test accounts' inboxes have no emails with attachment chips)
+- [ ] Clicking a chip's icon opens /open for the chip's doc, and chips rendered after moving around Gmail get icons too (no test: no emails with attachment chips to use)
+- [x] Comment/suggestion notification emails get an "Open in Docreview" bar above each message, also after moving to the email inside Gmail
+- [x] A notification email loaded directly (page reload) gets the bar too
+- [ ] Sharing invitation emails get "Open in Docreview" link (no test: needs a sharing invitation in the test user's inbox, which the tests don't produce)
+- [x] The bar's link opens the email's doc in Docreview, reading the doc URL from the email when clicked
+- [x] After moving from one notification email to another about a different doc, with no page load, the link opens the second doc (Gmail changes content without reloading, so injection-time URLs go stale)
 
 ### Extension Thread Info Fetching
 
@@ -764,6 +776,8 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [x] With a doc open as a commenter, the comments page gets a complete thread-info result from the extension
 - [x] Accepting a suggestion in the Docs sidebar does the same
 - [x] Detects: reply (Reply button and Ctrl+Enter), resolve
+- [x] Detects: reply on a suggestion (Reply button and Ctrl+Enter)
+- [x] Replies on two comments in quick succession are both recorded
 - [ ] Detects: new comment
 - [x] Detects: reject suggestion
 - [x] Detects: a suggestion typed in Suggesting mode appears, follows more typing and erasing, and its row is deleted when its typing is erased or undone
@@ -793,7 +807,7 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Closes resolved comments pane if not needed
 - [x] First click opens new tab; subsequent clicks reuse same tab
 - [ ] Falls back to page reload if navigation script fails
-- [ ] Doesn't trample diff/version-history views in Google Docs (from recent changes button or view activity menu) — opens another tab instead
+- [x] Doesn't trample diff/version-history views in Google Docs (from recent changes button or view activity menu) — opens another tab instead, again after that tab is closed, and uses the doc tab once its back arrow has closed the history view
 - [ ] When the tracked tab is in diff view but another tab already has the doc open in non-diff view (e.g., user duplicated the diff tab via Chrome's Duplicate Tab), reuses that sibling tab instead of opening a third one
 - [x] When the tracked tab navigates away to a different doc, the next Open creates a fresh tab instead of taking over the navigated-away tab
 - [ ] The same when the tracked tab navigates to a non-Docs page
@@ -823,10 +837,10 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 - [ ] Handles tabs opened outside web app's browsing context
 
 ### Link Context Menu
-- [*] "Open in Docreview" appears on right-clicked Google Docs/Sheets/Slides/Drive links (manual only — context menus are native browser UI, not testable via Playwright; use `testing/extension_link_tests.html`)
+- [*] "Open in Docreview" appears on right-clicked Google Docs/Sheets/Slides links and Drive file links (`drive.google.com/file/d/...`, `drive.google.com/open?id=...`), over `http://` as well as `https://` (manual only — context menus are native browser UI, not testable via Playwright; use `testing/extension_link_tests.html`)
 - [*] "Open in Docreview" appears on right-clicked shortener links (bit.ly, tinyurl.com, t.co)
 - [*] "Open in Docreview" does NOT appear on non-matching links (plain URLs, Drive folders, Google Forms)
-- [*] Clicking "Open in Docreview" opens the doc in Docreview via /open
+- [*] Clicking "Open in Docreview" opens the doc in Docreview via /open, in a new tab next to the link's tab
 
 **Note:** Browser UI like context menus can't be tested automatically. Test manually with `testing/extension_link_tests.html`.
 

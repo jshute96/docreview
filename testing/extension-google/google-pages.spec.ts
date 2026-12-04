@@ -11,9 +11,9 @@ import type { ExtensionSession, SessionUser } from './fixtures';
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { unshareDoc } from '../shared/google-docs-api';
 import { restoreScratchShare } from '../shared/scratch';
-import { ensureTracked } from '../shared/docreview-app';
+import { ensureTracked, gotoComments } from '../shared/docreview-app';
 import { TEST_BASE_URL } from '../shared/test-env';
-import { test, expect, closeAfterTest } from './fixtures';
+import { test, expect, closeAfterTest, askExtension } from './fixtures';
 
 
 test.describe('Extension in Google Drive', () => {
@@ -41,6 +41,24 @@ test.describe('Extension in Google Drive', () => {
     ]);
     closeAfterTest(opened);
     await opened.waitForURL(`${TEST_BASE_URL}/comments/${docId}`, { timeout: 30_000 });
+  });
+
+  test('files listed after moving to another Drive view, with no page load, get icons too', async ({ docsPage }) => {
+    await docsPage.goto('https://drive.google.com/drive/my-drive', { waitUntil: 'domcontentloaded' });
+    const icons = docsPage.locator('.dr-link');
+    await expect.poll(() => icons.count(), { message: 'My Drive files have docreview icons', timeout: 60_000 }).toBeGreaterThan(0);
+
+    // Drive changes views inside the page. Mark the page, so a full load would show.
+    await docsPage.evaluate(() => { (window as unknown as { drMark: boolean }).drMark = true; });
+    await docsPage.locator('[role="treeitem"]:visible', { hasText: /^Recent$/ }).first().click();
+    await docsPage.waitForURL(/\/drive\/recent/, { timeout: 30_000 });
+    // The Recent view's own file list, rendered after the move, has icons.
+    const recentRow = docsPage.locator('[role="main"] [data-id]:visible').first();
+    await recentRow.waitFor({ timeout: 30_000 });
+    // Count visible icons only: Drive can keep the previous view's rows in the page, hidden.
+    await expect.poll(() => docsPage.locator('[role="main"] .dr-link:visible').count(),
+      { message: 'the Recent files have docreview icons', timeout: 30_000 }).toBeGreaterThan(0);
+    expect(await docsPage.evaluate(() => (window as unknown as { drMark?: boolean }).drMark)).toBe(true);
   });
 });
 
@@ -85,5 +103,15 @@ test.describe('Extension on a "You need access" page', () => {
       return button ? !!(bar.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) : 'no "Request access" button';
     });
     expect(order).toBe(true);
+  });
+});
+
+test.describe('Extension outside Google', () => {
+  // The content scripts run only on Google's pages (and the docreview bridge on docreview's).
+  test('a docreview page gets no docreview badge or icons', async ({ appPage, owner }) => {
+    await gotoComments(appPage, await ensureTracked(owner, getFixtureDoc('threads').docId));
+    // The extension is active on this page: its bridge script answers.
+    expect(await askExtension<{ version?: number }>(appPage, { type: 'ping' })).toMatchObject({ version: expect.any(Number) });
+    await expect(appPage.locator('#dr-badge, .dr-link, .dr-gmail-bar')).toHaveCount(0);
   });
 });

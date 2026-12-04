@@ -9,7 +9,7 @@
 
 import { getFixtureDoc } from '../shared/fixtures-file';
 import { ensureTracked, gotoComments, showAllThreads, threadRow } from '../shared/docreview-app';
-import { test, expect, openGoogleDoc, activeCommentId, closeAfterTest, expectNotReloaded, markDocument } from './fixtures';
+import { test, expect, openGoogleDoc, activeCommentId, closeAfterTest, expectNotReloaded, markDocument, emulateFocus } from './fixtures';
 
 
 test.describe('Tab reuse for the Open button', () => {
@@ -89,5 +89,62 @@ test.describe('Tab reuse for the Open button', () => {
     await expect.poll(() => activeCommentId(fresh), { timeout: 45_000 }).toBe(thread.discoId);
     expect(tabsWith(fixture.docId)).toHaveLength(1);
     expect(docTab.url()).toContain(`/document/d/${other.docId}/`);
+  });
+
+  // Version history replaces the doc's own view, and taking that tab over would
+  // throw away the reader's place in it. So Open leaves such a tab alone.
+  test('a doc tab showing version history is left alone: Open uses another tab until the history is closed', async ({ appPage, docsPage, owner, session }) => {
+    const fixture = getFixtureDoc('threads');
+    const { commentOwnerOpen: first, commentOwnerSecond: second } = fixture.threads;
+    await openGoogleDoc(docsPage, fixture.docId);
+    await gotoComments(appPage, await ensureTracked(owner, fixture.docId));
+    await showAllThreads(appPage);
+    const open = (text: string) => threadRow(appPage, text).getByTitle('Open the document at this comment');
+    const history = docsPage.locator('.docs-revisions-chromecover-content');
+
+    // Open version history in the Docs tab, from the keyboard. A freshly
+    // loaded editor can ignore the first press, so press until it opens.
+    await emulateFocus(docsPage);
+    await expect.poll(async () => {
+      if (await history.isVisible()) return true;
+      await docsPage.locator('.kix-appview-editor').click({ position: { x: 300, y: 200 } });
+      await docsPage.keyboard.press('Control+Alt+Shift+H');
+      return false;
+    }, { message: 'version history opens', intervals: [2000], timeout: 30_000 }).toBe(true);
+    try {
+      // Open brings up a new tab at the comment, and the history tab keeps its view.
+      const openInNewTab = async (text: string, discoId: string) => {
+        const [tab] = await Promise.all([
+          session.context.waitForEvent('page', { timeout: 30_000 }),
+          open(text).click(),
+        ]);
+        closeAfterTest(tab);
+        await expect.poll(() => activeCommentId(tab), { message: 'the comment is selected in the new tab', timeout: 60_000 })
+          .toBe(discoId);
+        await expect(history).toBeVisible();
+        return tab;
+      };
+      const tab = await openInNewTab(first.text, first.discoId);
+
+      // With that tab closed, the next Open again leaves the history tab alone.
+      await tab.close();
+      const secondTab = await openInNewTab(second.text, second.discoId);
+      await secondTab.close();
+
+      // Leave version history with its back arrow, which doesn't load the page again.
+      await markDocument(docsPage);
+      await docsPage.locator('.docs-revisions-chromecover-content [aria-label="Back"]').click();
+      await expect(history).toBeHidden({ timeout: 30_000 });
+    } finally {
+      // After a failure, leave the Docs tab on the doc's own page for the next test.
+      if (await history.isVisible()) await openGoogleDoc(docsPage, fixture.docId);
+    }
+
+    // Without the history view, and with the other doc tabs closed, Open
+    // selects the comment in the doc tab that is open.
+    await open(first.text).click();
+    await expect.poll(() => activeCommentId(docsPage), { message: 'the comment is selected in the doc tab', timeout: 45_000 })
+      .toBe(first.discoId);
+    await expectNotReloaded(docsPage);
   });
 });

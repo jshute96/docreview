@@ -461,3 +461,50 @@ export async function emulateFocus(page: Page): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 }
+
+/**
+ * Do what a click on the extension's toolbar button does, for the tab showing
+ * `page`. Playwright can't click the toolbar, so this calls the button's
+ * handler (`handleToolbarClick`) in the extension's service worker.
+ */
+export async function clickToolbar(page: Page): Promise<void> {
+  const worker = await extensionWorker(page.context());
+  await worker.evaluate(async (url) => {
+    type Tab = { url?: string };
+    const query = chrome.tabs.query as unknown as (q: object) => Promise<Tab[]>;
+    const tabs = (await query({})).filter((t) => t.url === url);
+    // The browser is shared with its user, whose tabs can show the same page.
+    if (tabs.length !== 1) throw new Error(`${tabs.length} tabs show ${url}; expected exactly one`);
+    await (self as unknown as { handleToolbarClick(tab: Tab): Promise<void> }).handleToolbarClick(tabs[0]);
+  }, page.url());
+}
+
+/**
+ * The extension's service worker in this browser. Chrome stops an idle worker
+ * after about 30 seconds, so if it isn't running, a ping from a docreview tab
+ * (through its bridge script) starts it again.
+ */
+async function extensionWorker(context: BrowserContext): Promise<Worker> {
+  const id = unpackedExtensionId(EXTENSION_DIR);
+  const isOurs = (w: Worker) => w.url().startsWith(`chrome-extension://${id}/`);
+  const running = context.serviceWorkers().find(isOurs);
+  if (running) return running;
+  const appPage = context.pages().find((p) => p.url().startsWith(TEST_BASE_URL));
+  if (!appPage) throw new Error("The extension's service worker is not running, and no docreview tab can wake it");
+  const started = context.waitForEvent('serviceworker', { predicate: isOurs, timeout: 15_000 });
+  await askExtension(appPage, { type: 'ping' });
+  return context.serviceWorkers().find(isOurs) ?? await started;
+}
+
+/**
+ * Run `action` and give the next tab that opens in the browser of `page`,
+ * closed after the test. A tab the extension creates can show no URL yet when
+ * it first appears, so callers wait for the URL they expect.
+ */
+export async function nextNewTab(page: Page, action: () => Promise<void>): Promise<Page> {
+  const [opened] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 30_000 }),
+    action(),
+  ]);
+  return closeAfterTest(opened);
+}

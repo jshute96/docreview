@@ -6,7 +6,7 @@
  * hostname/storage checks), and verify that the expected DOM elements
  * are created.
  *
- * See testing/chrome-extension.md for the full test case descriptions.
+ * Their coverage is tracked in testing/TODO.md ("Chrome Extension").
  * See docs/notes-on-dom-snapshot-testing.md for background on this approach.
  */
 

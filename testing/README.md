@@ -129,7 +129,6 @@ by replacing the database name with `docreview_test`.
 | `fixtures.json` | Fixture doc IDs and thread states (gitignored) |
 | `setup-test-db.sh` | Create/migrate the test database |
 | `test_users.json` | Test account credentials (gitignored) |
-| `chrome-extension.md` | Full test case catalog (auto + manual) |
 | `gmail_notifications/` | Sample Gmail notification emails for parser tests |
 
 ## Reload loops
@@ -163,7 +162,6 @@ testing/
   dev-test.sh                      — start dev server on port 3009 for interactive use
   open-browser-live.sh             — open regular Chrome with saved profile
   open-browser-with-extension.sh   — open Chrome with extension loaded
-  chrome-extension.md              — test case catalog
   test_users.json                  — test credentials (gitignored)
   shared/
     test-env.ts                    — shared config (DB URL, port, server command)
@@ -208,11 +206,13 @@ testing/
     tabs.spec.ts                   — tab names, navigation and selection on docs with more than one tab
     two-users.spec.ts              — both test users signed in, each in their own browser; one user's activity in the other's open doc
     page-helper.spec.ts            — the helper that reads comments out of the Docs page
-    tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one
+    tab-reuse.spec.ts              — Open uses a new doc tab once, then the same one; leaves a version-history tab alone
     sidebar-activity.spec.ts       — replies, edits and deletes in the Docs sidebar reach docreview
+    toolbar.spec.ts                — the toolbar button on a Doc, Sheet, Slides file and Drive list
+    gmail.spec.ts                  — the Open in Docreview bar and the toolbar button in Gmail
     suggestion-typing.spec.ts      — suggestions typed, erased, undone and rejected in the Docs editor reach docreview
     sheets-slides.spec.ts          — thread info, Open navigation and a reply on a Sheet and a Slides file
-    google-pages.spec.ts           — icons in Google Drive, link on the "You need access" page
+    google-pages.spec.ts           — icons in Google Drive, link on the "You need access" page, nothing outside Google
     markdown.spec.ts               — a comment, reply and resolve in the Docs editor on a Markdown file reach docreview
   app-multiuser/
     README.md                      — how the two-user tests work

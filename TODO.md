@@ -27,7 +27,6 @@ Easy:
   * maybe: inline/popup docreview status - labels, etc.
   * cosmetic: icon placement in title is glitchy while the page is loading and things move around
   * cosmetic: in drive, omit docreview links for files of unsupported types
-  * testing: automate the remaining `[manual]` cases in `testing/chrome-extension.md`.
   * maybe: sync other users' comment activity live, the way other users' suggestions already sync. Their new comments, replies and resolves show in an open doc's sidebar, so the extension could notice them there. For now they reach docreview on the next refresh.
 
 * testing
@@ -75,7 +74,7 @@ Easy:
 * add a screen for labeling new docs that appeared during a refresh?
 * check and refine rules for detecting hasNewActivity on comment threads - reply count, change timestamp, etc.
 * embedded pgvector index for semantic search on docs, titles, comments
-* tabbed docs - capture and show which tab comments are on, allow filter by tab, etc. (Available via extension only, not in drive API)
+* tabbed docs - allow filter by tab, etc. Each comment's and suggestion's tab is already captured: from the Docs API on Docs, and from the extension on Sheets and Slides.
 * fix prisma-obscure so it's aware of tables, not just column names, and doesn't get confused
 * for non-Gmail users - fetch email notifications from other email, maybe by IMAP
 

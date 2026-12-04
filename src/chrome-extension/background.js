@@ -94,8 +94,9 @@ async function openDocFromGmailTab(tabId) {
 // For Gmail, delegate to openDocFromGmailTab which searches frame contents.
 // Drive file preview pages (drive.google.com/file/d/..., e.g. Markdown) also carry
 // the ID in the URL. Drive list pages don't identify a single document.
-// Named function (not anonymous) so the _test:toolbarClick message handler below
-// can call it. Playwright can't click the extension toolbar icon directly.
+// Named function (not anonymous) so tests can call it: the _test:toolbarClick
+// message handler below, and `clickToolbar` in testing/extension-google, which
+// calls it in the service worker. Playwright can't click the toolbar icon.
 async function handleToolbarClick(tab) {
   if (!tab.url || !isSupportedUrl(tab.url)) {
     if (!tab.url || tab.url === 'chrome://newtab/' || tab.url === 'about:blank') {
