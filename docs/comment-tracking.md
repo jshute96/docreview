@@ -542,8 +542,7 @@ to the real one once the fetch lands. Measuring happens before paint, so nothing
 back out.
 
 Suggestions fold too — it's the same panel — but rarely do: most suggestions have few or no
-replies, and a synthesized single-message suggestion fails both conditions. The suggestion
-summary in `headerContent` is never folded, since it isn't a message. The fold measures the live
+replies, and a synthesized single-message suggestion fails both conditions. The fold measures the live
 thread and clamps the render-space read count to it, so a stored `replyCount` larger than the drawn thread (a
 Gmail-only suggestion) can't distort it.
 

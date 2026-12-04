@@ -1038,14 +1038,6 @@ export function CommentRow({ comment, docId, driveUrl, content, suggestionConten
                   onSelectInDoc={onSelectInDoc ? doSelectInDoc : undefined}
                   isSuggestion={isSuggestion}
                   buttonsRowRef={buttonsRowRef}
-                  headerContent={isSuggestion ? (
-                    /* Debug line: suggestion IDs, where the two ID formats matter. */
-                    <p className="mb-1 text-xs text-zinc-300 font-mono">
-                      {comment.googleSuggestionId && <span>suggest: {comment.googleSuggestionId} </span>}
-                      {comment.googleCommentId && <span>disco: {comment.googleCommentId} </span>}
-                      {!comment.googleSuggestionId && !comment.googleCommentId && <span>(no IDs) </span>}
-                    </p>
-                  ) : undefined}
                   footerContent={isSynthesizedThread ? (
                     <p className="mt-0 mb-3 text-xs text-zinc-400 italic">{
                       // A load that answered (withdrawn, not visible, failed) says

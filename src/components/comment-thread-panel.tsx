@@ -221,8 +221,6 @@ interface CommentThreadPanelProps {
   documentText?: string;
   isSelected?: boolean;
   onSelectInDoc?: () => void;
-  /** Content rendered above the first thread entry (e.g., suggestion summary). */
-  headerContent?: React.ReactNode;
   /** Content rendered below threads, above buttons (e.g., hint for synthesized suggestion threads). */
   footerContent?: React.ReactNode;
   /** Message shown when threads is empty. Defaults to "Comment thread not
@@ -344,7 +342,6 @@ export function CommentThreadPanel({
   documentText,
   isSelected,
   onSelectInDoc,
-  headerContent,
   footerContent,
   emptyMessage,
   isSuggestion,
@@ -1032,7 +1029,6 @@ export function CommentThreadPanel({
     return (
       <div ref={panelRef} className="mx-auto w-[90%] my-3 rounded-lg border bg-zinc-50 p-4">
         {resolvedBar}
-        {headerContent}
         <p className="text-sm text-zinc-400">{emptyMessage ?? "Comment thread not available."}</p>
         {footerContent}
         {replyBox}
@@ -1043,7 +1039,6 @@ export function CommentThreadPanel({
   return (
     <div ref={panelRef} className={`mx-auto w-[90%] my-3 rounded-lg border bg-zinc-50 p-4${isSelected ? " ring-2 ring-blue-400" : ""}`}>
       {resolvedBar}
-      {headerContent}
       {/* Click anywhere in the thread body to select the comment in the Google Doc. */}
       <div className={`divide-y divide-zinc-200${onSelectInDoc ? " cursor-pointer" : ""}`} onClick={onSelectInDoc}>
         {threads.map((thread, threadIndex) => (
