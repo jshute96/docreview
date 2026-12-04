@@ -1,6 +1,3 @@
-required cleanup:
-* remove Redirect logging
-
 P0:
 
 P1:

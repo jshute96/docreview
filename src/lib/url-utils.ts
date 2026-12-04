@@ -1,5 +1,5 @@
 import { parseGoogleDocId } from "@/lib/google-drive";
-import { logInfo } from "@/lib/log";
+import { logWarning } from "@/lib/log";
 
 /** Public URL shorteners safe to follow server-side. */
 const PUBLIC_SHORTENER_HOSTS = new Set([
@@ -29,6 +29,7 @@ export async function tryResolveRedirect(url: string): Promise<string | null> {
     fullUrl = "http://" + fullUrl;
   }
 
+  const t0 = Date.now();
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
@@ -54,18 +55,16 @@ export async function tryResolveRedirect(url: string): Promise<string | null> {
       } catch { /* use resolved as-is */ }
 
       // Only accept if it resolved to a Google Doc URL (mitigates SSRF)
-      if (!parseGoogleDocId(resolved)) {
-        logInfo("[Redirect]", `${fullUrl} → ${resolved} (not a Google Doc, ignoring)`);
-        return null;
-      }
-
-      logInfo("[Redirect]", `${fullUrl} → ${resolved}`);
+      if (!parseGoogleDocId(resolved)) return null;
       return resolved;
     }
-    logInfo("[Redirect]", `${fullUrl} — no redirect`);
     return null;
   } catch (err) {
-    logInfo("[Redirect]", `${fullUrl} — failed: ${err instanceof Error ? err.message : err}`);
+    // No URL in the log: the link is user content. Node's fetch reports only
+    // "fetch failed" and puts the reason (such as ENOTFOUND) in `cause`.
+    const cause = err instanceof Error && err.cause instanceof Error
+      ? ` (${(err.cause as NodeJS.ErrnoException).code ?? err.cause.message})` : "";
+    logWarning(`[API] Resolving a short link failed: ${err instanceof Error ? err.message : err}${cause} (${Date.now() - t0}ms)`);
     return null;
   }
 }
