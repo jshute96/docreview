@@ -130,13 +130,3 @@ export function suggestionShouldUnarchive(opts: {
 
   return false;
 }
-
-/**
- * The stronger of two statuses the user may have chosen for the same
- * suggestion, used when two rows for it are merged: Muted beats Archived beats
- * Inbox.
- */
-export function strongerUserStatus(a: CommentStatus, b: CommentStatus): CommentStatus {
-  const rank = (s: CommentStatus) => (s === CommentStatus.MUTED ? 2 : s === CommentStatus.ARCHIVED ? 1 : 0);
-  return rank(b) > rank(a) ? b : a;
-}

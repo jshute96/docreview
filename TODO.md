@@ -70,18 +70,6 @@ Easy:
 * *the quoted text we display for comments on Sheets and Slides is always a snapshot from creation time*
 * other locales / languages - some parsing code for emails, times and dates, etc, won't work right
 
-## cleanup after the suggestion-threads transition
-Code kept for the move to Docs API suggestion threads (see docs/suggestions.md), removable once
-every doc has synced with it. Check first that no suggestion row is missing either ID:
-`scripts/query_database.sh "SELECT count(*) FROM comments WHERE type = 'SUGGESTION' AND (google_comment_id IS NULL OR google_suggestion_id IS NULL)"`
-The query also counts rows that legitimately lack `google_suggestion_id`: ones a Gmail notification inserted that the thread sync hasn't linked — on docs without comment access (the sync never sees their threads), or where the sync hasn't run since, or the suggestion was withdrawn before it did (a full sync then resolves the row but can't link it). Only rows missing `google_comment_id` (old `suggest.*`-only rows), and disco-only rows on docs whose suggestions are readable and were synced after the row was created, need this code.
-* `parseSuggestionThread`: drop the `deleted: true` tombstone path — the Docs API drops deleted replies instead, so slots = live replies for suggestions
-* `getThreadInfoFromDoc` (bridge-to-extension.ts): drop the compatibility for extension builds before helper VERSION 5 that returned full suggestion objects
-* `syncComments`: drop the "suggestion read had no thread list" guard; make `DocDataResult` say threads are present whenever `suggestionsUnavailable` is unset
-* `updateExistingSuggestion`: drop the quiet first-link baseline for old `suggest.*`-only rows, and the accept/reject "catch-up" rule for rows older versions resolved without seeing the post (`resolvePostCatchUp`; once every doc has synced, a resolved row's posts are always already counted)
-* `syncSuggestionThreads`: drop merging a `suggest.*`-only row with a disco-only row for the same suggestion
-* `syncSuggestionThreads`: drop the "claimed row" (`unclaimed`) protection against rows mis-paired by the old content-hash merge
-
 ## consider later
 * we fetch all comments with full reply text when opening the comments page
   * if there are a lot of comments, it might make sense to split that up

@@ -66,8 +66,8 @@ export async function GET(
     }
 
     // A suggestion's thread comes from the Docs API, not Drive comments. Rows
-    // are addressed by suggest.xxx or, for rows only Gmail/the extension have
-    // seen, by disco ID — so look the row up rather than guessing from the ID.
+    // are addressed by suggest.xxx or, for rows only a Gmail notification has
+    // created, by disco ID — so look the row up rather than guessing from the ID.
     if (commentId && doc.mimeType === GoogleMimeType.Doc) {
       const suggestionRow = await prisma.comment.findFirst({
         where: {
@@ -84,7 +84,8 @@ export async function GET(
           // than claiming the user can't see comments.
           return NextResponse.json({ error: "Failed to fetch suggestion thread from Google Docs" }, { status: 502 });
         }
-        if (!docData.suggestionThreads) {
+        if (docData.suggestionsUnavailable) {
+          // Denied: the user can't see this doc's suggestions.
           return NextResponse.json({ threads: {}, forbidden: true });
         }
         const match = docData.suggestionThreads.find((t) => t.sync.suggestionId === commentId || t.sync.id === commentId);

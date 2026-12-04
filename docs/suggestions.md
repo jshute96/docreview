@@ -69,8 +69,7 @@ with `parseSuggestionThread` (`src/lib/docs-suggestion-threads.ts`) into:
   reference, a thread with a deleted reply simply lists the remaining ones, and there is no
   `includeDeleted`-style option. The deletion does bump the head post's `updateTime`. So
   suggestion threads have no tombstones — see
-  [Read tracking can't see deleted replies](#read-tracking-cant-see-deleted-replies). (The
-  parser still honors `deleted: true` if it ever appears.)
+  [Read tracking can't see deleted replies](#read-tracking-cant-see-deleted-replies).
 
 - Suggestions in headers, footers and footnotes are in the list too (checked manually). In a
   multi-tab doc they get no tab name: the tab of a suggestion comes from walking each tab's
@@ -83,22 +82,15 @@ can't see comments (and so can't see suggestions either) — see
 ## Sync Approach
 
 `syncComments` syncs suggestions with `syncSuggestionThreads` from the thread list
-`fetchDocData` returns. (Older versions read only the suggestions inline in the body; rows
-they created carry just a `suggest.xxx` ID and are linked by the first thread sync — step 4
-below.)
+`fetchDocData` returns.
 
 ### Thread sync (normal path)
 
 For each thread:
 
-1. **Match** the row by `googleSuggestionId`, then by `googleCommentId` (disco ID).
-2. **Merge** if both lookups found *different* rows (an old row with only the suggestion ID and
-   a Gmail-created row with the disco ID): the suggestion-ID row is deleted and its ID moved
-   onto the disco-ID row, which came from a live source and carries the user's read state.
-   A star on either survives, and so does the stronger status the user chose on either
-   (Muted over Archived over Inbox). A row claimed by an earlier thread in the same pass is skipped,
-   so a row whose IDs were once paired wrongly can't be merged away or flip back and forth.
-3. **Create** a missing row with both IDs, the thread's timestamps, authorship, mentions and
+1. **Match** the row by `googleCommentId` (disco ID). Every row has one: the thread sync
+   sets both IDs, and a Gmail notification sets the disco ID.
+2. **Create** a missing row with both IDs, the thread's timestamps, authorship, mentions and
    counts. Status and read state follow the comment rules (`computeInitialInboxStatus`,
    `initialReadSlotCount`), and an Inbox row the user hasn't read unarchives the doc. One
    exception: a suggestion that **closed before the doc's last full sync** is history the old
@@ -110,34 +102,17 @@ For each thread:
    after a transient failure, a suggestion that closed between the last recorded activity and
    the failed sync is treated as new (a separate "last successful sync" time would fix this,
    at the cost of a column).
-4. **Update** an existing row. Activity is new *live* reply slots or a change in resolved
+3. **Update** an existing row. Activity is new reply slots or a change in resolved
    state (not timestamps — Gmail writes minute-precision times, so comparing them would
    flap). Status uses `computeSuggestionStatusUpdate` and doc unarchive
    `suggestionShouldUnarchive` (`src/lib/suggestion-status.ts`); the read boundary uses `nextReadSlotCount`, exactly as for comments.
-   - **Quiet baseline on first link.** A row without a disco ID has never been linked to a
-     thread — it came from an older version's body-only sync, which knew nothing of replies, so its counts
-     are zeros rather than an earlier view of the thread. Diffing against them would report
-     the whole history as new. The first link instead fills in the metadata, marks the
-     thread read, and changes status only as that sync would have (an Inbox row
-     that has closed moves to Archived). This is what keeps the rollout from flooding
-     Inboxes with old replies and old accepts.
    - **Quiet first link for stale Gmail rows.** A row with a disco ID but no suggestion ID
-     came from a Gmail notification (or, before the thread sync, an extension scrape that
-     older versions couldn't pair with a body suggestion); its counts are what that source
-     saw, possibly long ago. If the thread's last activity is before the history cutoff
-     (step 3), the differences are old news: the first
-     link fills in the metadata and keeps the row's status and read boundary (an Inbox row
-     that has closed moves to Archived), without unarchiving the doc. With activity since
-     then, it is diffed like any other row. Unlike the baseline above, this isn't
-     transitional: Gmail keeps inserting rows on docs whose suggestions the sync can't read.
-   - **The accept/reject post on an already-resolved row is catch-up.** Older versions paired
-     Gmail/extension rows with body suggestions by content hash, so many rows have *both*
-     IDs, and resolved them when the suggestion left the body — without seeing the
-     accept/reject post. When a row was already resolved, is still resolved, and its only new
-     posts are accept/reject posts, the update keeps its status, doesn't unarchive, and keeps
-     a fully read thread fully read. A discussion reply among the new posts is activity as
-     usual.
-5. **Resolve** rows whose suggestion is missing from the list. With every open and closed
+     came from a Gmail notification; its counts are what that notification saw, possibly
+     long ago. If the thread's last activity is before the history cutoff (step 2), the
+     differences are old news: the first link fills in the metadata and keeps the row's
+     status and read boundary (an Inbox row that has closed moves to Archived), without
+     unarchiving the doc. With activity since then, it is diffed like any other row.
+4. **Resolve** rows whose suggestion is missing from the list. With every open and closed
    suggestion in the list, absence means the suggestion no longer exists (its author withdrew
    it). The row is kept and marked resolved, and an Inbox row moves to Archived
    (`resolveSuggestionRows`). Rows with a `suggest.xxx` ID are resolved on any sync. Rows with
@@ -146,8 +121,6 @@ For each thread:
 
 The suggestion type comes from the summary label (Add → INSERT, Delete → DELETE, Replace →
 EDIT, anything else → OTHER).
-
-There is no content-hash matching: every row is found by an ID.
 
 ### Single-suggestion sync
 
@@ -181,8 +154,9 @@ and says why it has no thread list with `suggestionsUnavailable`:
 
 `syncComments` returns before the suggestion phase either way — `suggestionsDenied` for
 `"denied"`, `transientError` for `"error"` — so nothing is resolved from a list we were never
-allowed to see. It also treats a read that somehow lacks a thread list as `transientError`.
-This mirrors `permissionDenied` / `commentsAreHidden()` on the comments side.
+allowed to see. `DocDataResult` carries the thread list exactly when `suggestionsUnavailable`
+is unset, so a successful read always has one. This mirrors `permissionDenied` /
+`commentsAreHidden()` on the comments side.
 
 `suggestionsDenied` is deliberately **not** `permissionDenied`: the doc's comments synced
 fine, so it isn't a failed doc, and counting it as one would let a set of view-only docs
@@ -251,9 +225,8 @@ Suggestions are stored with two separate ID fields:
   `headPost.postId`. Used for `?disco=` deep links, to join with Gmail notifications, and to
   key the extension's per-thread flags.
 
-The thread sync sets both on every suggestion it sees. A row can have just one: a disco-only
-row a Gmail notification created for a suggestion the sync can't see, or a
-suggestion-ID-only row left by an older version, until the doc's next sync links it.
+The thread sync sets both on every suggestion it sees. A row can have just the disco ID: one a
+Gmail notification created for a suggestion the sync can't see, until a sync links it.
 
 Comments use only `googleCommentId` (Drive comment ID). Both fields have unique indexes
 with `docId`. PostgreSQL treats NULLs as distinct in unique constraints, so NULL values
@@ -277,14 +250,9 @@ notification merge (`mergeSuggestionsFromGmail`), which mirrors the comment merg
   Add/Delete/Replace label, its times, and its reply count. That happens for a suggestion
   the sync can't see — no comment access (a notification can still arrive for an @-mention,
   or after access was removed) — or one the sync couldn't reach this time. If the sync later sees
-  the suggestion, it links the row by disco ID (and merges it with an old `suggest.xxx`-only
-  row for the same suggestion, if one exists).
+  the suggestion, it links the row by disco ID.
 - A notification without a valid disco ID is skipped, as for comments. (Not observed in
   practice; the check guards the join key.)
-
-There is no content-hash matching. Older versions paired Gmail rows with Docs API rows by a
-hash of the normalized suggestion text, because the Docs API rows had no disco ID; with
-disco IDs on both sides, nothing needs it.
 
 ---
 
@@ -321,10 +289,6 @@ via the item's aria-label (which includes "The original content is deleted."); t
 `docos-docoview-tesla-conflict` CSS class and the orphaned header div appear on all
 stream-view items when the Comments panel is open, so they are unreliable. The flag shows as
 the "Deleted" badge and the "Original content deleted" warning, as for comments.
-
-An extension build from before this change still answers `getCommentsAndSuggestions` with
-full suggestion objects; the page reads only the three info fields, so it keeps working
-(it just can't look up a single suggestion's flags until updated).
 
 ---
 

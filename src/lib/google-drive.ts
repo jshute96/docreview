@@ -615,21 +615,32 @@ export interface SuggestionContent {
  */
 export type SuggestionsUnavailable = "denied" | "error";
 
+/**
+ * The suggestion threads from a documents.get call, or why there are none.
+ * Exactly one of the two fields is set.
+ */
+export type SuggestionThreadsRead =
+  | {
+      /** Every suggestion thread in the doc, open and closed, from the Docs API's
+       *  `suggestions[]` (see docs-suggestion-threads.ts). The list is
+       *  authoritative, even when empty: callers may conclude that every
+       *  suggestion they know about that isn't in it no longer exists. */
+      suggestionThreads: SuggestionThreadData[];
+      suggestionsUnavailable?: undefined;
+    }
+  | {
+      suggestionThreads?: undefined;
+      /** Why the suggestion threads couldn't be read. */
+      suggestionsUnavailable: SuggestionsUnavailable;
+    };
+
 /** Result of fetchDocData — always returns all fields from a single documents.get call. */
-export interface DocDataResult {
+export type DocDataResult = SuggestionThreadsRead & {
   /** Full document text (with suggestion text inlined). Null on permission error. */
   documentText: string | null;
   /** Suggestion content keyed by suggestion ID — for UI display, from each
    *  thread's `summaryText`. */
   suggestionContent: Record<string, SuggestionContent>;
-  /** Set when the suggestion threads couldn't be read, not because the doc has
-   *  none. Absent means the thread list is authoritative — callers may conclude
-   *  every suggestion they know about that isn't in it no longer exists. */
-  suggestionsUnavailable?: SuggestionsUnavailable;
-  /** Every suggestion thread in the doc, open and closed, from the Docs API's
-   *  `suggestions[]` (see docs-suggestion-threads.ts). Present exactly when
-   *  `suggestionsUnavailable` is not; an empty array is authoritative. */
-  suggestionThreads?: SuggestionThreadData[];
   /** Anchor state of each comment thread, keyed by comment (disco) ID, from the
    *  Docs API's `comments[]` and each tab's `commentAnchors`. Absent when
    *  comments couldn't be read. Comments with no anchor have no entry. */
@@ -638,7 +649,7 @@ export interface DocDataResult {
    *  option asked for them (Markdown files, whose comments only the Docs API
    *  has). Absent when comments couldn't be read. */
   commentThreads?: RawDriveComment[];
-}
+};
 
 /** Where a comment's anchor is, as the Docs API reports it. */
 export interface CommentAnchorInfo {
@@ -886,8 +897,7 @@ export async function fetchDocData(
   logInfo(`[Docs] documents.get ${googleDocId} (${documentText.length} chars${suggestionThreads ? `, ${suggestionThreads.length} suggestion threads` : ", no suggestion threads"}${commentAnchors ? `, ${Object.keys(commentAnchors).length} comment anchors (${orphanCount} deleted)` : ""}${commentThreads ? `, ${commentThreads.length} comment threads` : ""}) (${Date.now() - t0}ms)${suggestionsUnavailable ? ` (suggestions ${suggestionsUnavailable})` : ""}`);
   return {
     documentText, suggestionContent,
-    ...(suggestionsUnavailable ? { suggestionsUnavailable } : {}),
-    ...(suggestionThreads ? { suggestionThreads } : {}),
+    ...(suggestionsUnavailable ? { suggestionsUnavailable } : { suggestionThreads: suggestionThreads ?? [] }),
     ...(commentAnchors ? { commentAnchors } : {}),
     ...(commentThreads ? { commentThreads } : {}),
   };

@@ -493,7 +493,7 @@ describe("POST /api/docs/[docId]/threads", () => {
       type: "SUGGESTION", status: "INBOX", resolved: false,
     });
     mockGetDriveClient.mockResolvedValue({} as Awaited<ReturnType<typeof getDriveClient>>);
-    mockSyncSingleSuggestion.mockResolvedValue({ comment: null, shouldUnarchive: false, unavailable: "noThreads" });
+    mockSyncSingleSuggestion.mockResolvedValue({ comment: null, shouldUnarchive: false, unavailable: "denied" });
 
     const req = new NextRequest(
       "http://localhost/api/docs/d1/threads?commentId=suggest.abc",

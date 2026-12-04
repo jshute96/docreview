@@ -382,16 +382,9 @@ the thread's posts give per-reply authorship, and the accept/reject post counts 
 deleted reply rather than keeping a tombstone, so a suggestion's slot count is a live count
 and can go down — see ["Suggestions have no tombstones"](#suggestions-have-no-tombstones-and-what-that-costs).
 
-Two further exceptions:
-
-- **The first link is a quiet baseline.** A row an older version's body-only sync created
-  before thread data existed holds zeros, not an earlier view of the thread, so diffing against it would
-  mark every old reply unread. The first sync that links it to a thread (no disco ID before)
-  marks the thread read and leaves status alone except for an Inbox→Archived move when it
-  has closed.
-- **Rows only a Gmail notification has created** (a suggestion the thread sync can't see,
-  e.g. no comment access) get their reply counts from that notification at insert time, and
-  nothing else; later notifications don't change them (see below).
+One further exception: **rows only a Gmail notification has created** (a suggestion the thread
+sync can't see, e.g. no comment access) get their reply counts from that notification at
+insert time, and nothing else; later notifications don't change them (see below).
 
 ### Gmail notifications insert, never update
 
@@ -812,8 +805,6 @@ thread sync has seen has a `googleCommentId`. They **aren't used in Drive API ca
 Drive's comment endpoints don't return suggestions (`comments.get` with a suggestion's disco
 ID answers 404) — all suggestion
 reads and writes go through the Docs API, which addresses a suggestion by `suggest.xxx`.
-Only an old row from before the thread sync, not yet linked, can lack a disco ID, in which
-case the doc opens without scrolling to the suggestion.
 
 ### Missing disco IDs are transient, never placeholders
 

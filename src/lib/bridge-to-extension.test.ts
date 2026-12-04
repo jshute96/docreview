@@ -273,21 +273,6 @@ describe("getThreadInfoFromDoc", () => {
     });
   });
 
-  it("keeps only the info fields from an older extension's full suggestion objects", async () => {
-    const mod = await import("./bridge-to-extension");
-    const p = mod.getThreadInfoFromDoc("gdoc1");
-    const out = win.outbound[0] as { id: number };
-    win.respond({
-      source: "docreview-extension", id: out.id,
-      response: {
-        success: true,
-        suggestions: [{ id: "AAAB1s", originalContentDeleted: false, status: "open", replies: [], oldText: "a" }],
-        comments: [],
-      },
-    });
-    expect((await p)?.items).toEqual([{ id: "AAAB1s", originalContentDeleted: false }]);
-  });
-
   it("allows more than the default 5s before timing out", async () => {
     // This call runs loadAllComments() (up to ~5s on a cold doc) and only then
     // starts scraping, with up to 3 in-page attempts. At the 5s used by the
@@ -314,7 +299,7 @@ describe("getThreadInfoFromDoc", () => {
       source: "docreview-extension", id: out.id,
       response: {
         success: true,
-        suggestions: [{ id: "AAAB1s" }],
+        suggestions: [{ id: "AAAB1s", originalContentDeleted: false }],
         comments: [],
         missingIdCount: 2,
       },

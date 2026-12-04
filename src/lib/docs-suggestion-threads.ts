@@ -30,7 +30,7 @@ import { logInfo } from "@/lib/log";
 import type { SuggestionAction } from "@/lib/suggestion-status";
 
 /** `fields` fragment for `documents.get` selecting the suggestion threads. */
-const POST_FIELDS = "postId,author(displayName,me),content,contentHtml,createTime,updateTime,deleted,suggestionAction";
+const POST_FIELDS = "postId,author(displayName,me),content,contentHtml,createTime,updateTime,suggestionAction";
 export const SUGGESTION_THREAD_FIELDS =
   `suggestions(suggestionId,status,summaryText,headPost(${POST_FIELDS}),replies(${POST_FIELDS}))`;
 
@@ -71,7 +71,7 @@ const ACTION_OF: Record<string, ThreadReply["action"] | undefined> = {
 /** Whether a post @-mentions the user. Docs renders mentions as `mailto:`
  *  links in `contentHtml`; the plain `content` has them as `@email`. */
 function postMentions(p: docs_v1.Schema$Post, emailLower: string | undefined): boolean {
-  if (!emailLower || p.deleted) return false;
+  if (!emailLower) return false;
   return postMentionsEmail(p.contentHtml, p.content, emailLower);
 }
 
@@ -113,8 +113,8 @@ export function parseSuggestionSummary(summary: string | null | undefined): { ty
  * Reply semantics match comments: every post after the head is a reply slot,
  * including the accept/reject post (it is the suggestion's "resolve"). Unlike
  * Drive comments, a deleted reply is dropped rather than kept as a tombstone,
- * so later replies move down (see `countsAfterReplyRemoved` in read-state.ts).
- * The `deleted` flag is still honored in case the API starts returning it.
+ * so later replies move down (see `countsAfterReplyRemoved` in read-state.ts)
+ * and every slot is a live reply.
  */
 export function parseSuggestionThread(
   t: docs_v1.Schema$SuggestionThread,
@@ -124,17 +124,16 @@ export function parseSuggestionThread(
   const head = t.headPost;
   if (!t.suggestionId || !head?.postId) return null;
   const slots = t.replies ?? [];
-  const live = slots.filter((r) => r.deleted !== true);
 
   const resolved = t.status === "ACCEPTED" || t.status === "REJECTED";
   const isThreadAuthor = head.author?.me === true;
-  const isReplyAuthor = live.some((r) => r.author?.me === true);
-  const lastAction = [...live].reverse().find((r) => ACTION_OF[r.suggestionAction ?? ""]);
+  const isReplyAuthor = slots.some((r) => r.author?.me === true);
+  const lastAction = [...slots].reverse().find((r) => ACTION_OF[r.suggestionAction ?? ""]);
   const iResolvedIt = resolved && lastAction?.author?.me === true;
-  const isRead = live.length > 0 ? live[live.length - 1].author?.me === true : isThreadAuthor;
+  const isRead = slots.length > 0 ? slots[slots.length - 1].author?.me === true : isThreadAuthor;
 
-  // Slot-indexed, like DriveComment: a tombstone contributes false everywhere.
-  const replyAuthorMeFlags = slots.map((r) => r.deleted !== true && r.author?.me === true);
+  // Slot-indexed, like DriveComment.
+  const replyAuthorMeFlags = slots.map((r) => r.author?.me === true);
   const replyMentionedMeFlags = slots.map((r) => postMentions(r, emailLower));
   // The head post of a suggestion has no text (the suggestion *is* the body),
   // so it can't mention anyone.
@@ -166,13 +165,13 @@ export function parseSuggestionThread(
     mentionedMeUnreplied,
     driveCreatedAt,
     driveModifiedAt,
-    replyCount: live.length,
+    replyCount: slots.length,
     replySlotCount: slots.length,
-    replyDeleted: slots.map((r) => r.deleted === true),
+    replyDeleted: slots.map(() => false),
     replyAuthorMeFlags,
     replyMentionedMeFlags,
     replyAssignedToMeFlags: slots.map(() => false),
-    replyActionFlags: slots.map((r) => r.deleted !== true && !!ACTION_OF[r.suggestionAction ?? ""]),
+    replyActionFlags: slots.map((r) => !!ACTION_OF[r.suggestionAction ?? ""]),
   };
 
   const thread: CommentThread = {
@@ -193,7 +192,6 @@ export function parseSuggestionThread(
         ...(r.contentHtml ? { htmlContent: r.contentHtml } : {}),
         createdTime: r.createTime ?? "",
         ...(action ? { action } : {}),
-        ...(r.deleted === true ? { deleted: true } : {}),
       };
     }),
     ...(tabName ? { tabName } : {}),

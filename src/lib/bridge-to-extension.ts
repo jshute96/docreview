@@ -231,8 +231,7 @@ export interface ExtensionCommentInfo {
  * `loadAllComments()` (up to ~5s on a cold doc) and then may re-scrape a few
  * times. Timing out here would discard a usable partial result entirely.
  *
- * Uses the extension's `getCommentsAndSuggestions` message. Older extension
- * builds return full suggestion objects there; only the info fields are read.
+ * Uses the extension's `getCommentsAndSuggestions` message.
  */
 export async function getThreadInfoFromDoc(docId: string): Promise<{
   items: ExtensionCommentInfo[];
@@ -248,12 +247,7 @@ export async function getThreadInfoFromDoc(docId: string): Promise<{
     }>({ type: "getCommentsAndSuggestions", docId }, 8000);
     if (result.success) {
       const missingIdCount = result.missingIdCount ?? 0;
-      const toInfo = (x: ExtensionCommentInfo): ExtensionCommentInfo => ({
-        id: x.id,
-        originalContentDeleted: x.originalContentDeleted === true,
-        ...(x.tabName ? { tabName: x.tabName } : {}),
-      });
-      const items = [...(result.comments ?? []), ...(result.suggestions ?? [])].map(toInfo);
+      const items = [...(result.comments ?? []), ...(result.suggestions ?? [])];
       console.log("[extension] getThreadInfo:", items.length, "items", // eslint-disable-line no-console
         missingIdCount ? `(${missingIdCount} dropped: no disco ID)` : "");
       return { items, missingIdCount };

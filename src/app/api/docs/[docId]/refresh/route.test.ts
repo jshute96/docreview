@@ -49,7 +49,7 @@ describe("Single-doc Refresh API", () => {
     vi.mocked(getValidSession).mockResolvedValue({ user: { id: userId, email: "test@example.com" } } as any);
     // Default mocks for unified fetchers (called in parallel, feeding both sync and UI)
     vi.mocked(fetchCommentData).mockResolvedValue({ comments: [], threads: [] });
-    vi.mocked(fetchDocData).mockResolvedValue({ documentText: null, suggestionContent: {} });
+    vi.mocked(fetchDocData).mockResolvedValue({ documentText: null, suggestionContent: {}, suggestionThreads: [] });
   });
 
   function makeParams() {

@@ -16,11 +16,7 @@ import { CommentStatus, CommentType } from "@prisma/client";
  * A notification only inserts a row when no row has its disco ID — a doc whose
  * suggestion threads the user can't read (no comment access), or one the sync
  * couldn't reach this time. That row carries what the notification knows; if
- * the thread sync later sees the suggestion, it links the row by disco ID (and
- * merges it with a `suggest.*`-only row from before the thread sync, if any).
- *
- * There is no content-hash matching: with disco IDs on both sides, nothing
- * needs it (see docs/suggestions.md).
+ * the thread sync later sees the suggestion, it links the row by disco ID.
  */
 export async function mergeSuggestionsFromGmail(
   docId: string,

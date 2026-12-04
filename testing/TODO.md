@@ -197,11 +197,8 @@ suggestion threads can be covered there.
 - [*] Refresh closes a disco-only suggestion row whose disco ID isn't in the doc's thread list (and leaves one that is)
 - [*] Refresh on a doc whose suggestions can't be read (view-only access) resolves nothing
 - [*] An extension-triggered sync (not a full refresh) never closes disco-only rows, even when the Docs read comes back empty
-- [*] Refresh links an existing suggest.*-only row (from before the thread sync) to its thread quietly: disco ID filled in, thread marked read, no doc unarchive
 - [*] Refresh files a suggestion that closed before the last sync as archived and read
-- [*] Refresh merges a suggest.*-only row and a disco-only row for the same suggestion into one, keeping a star and a Muted/Archived status
 - [*] A Gmail-only suggestion row whose thread was accepted/replied to before the doc's last refresh is linked quietly: its status stays and the doc isn't unarchived
-- [*] A hash-paired suggestion row (both IDs) that older versions had already marked resolved isn't resurfaced by its accept/reject post on the first thread sync
 - [*] A Gmail notification for a suggestion that was withdrawn before the refresh doesn't add an Inbox row or unarchive the doc
 - [x] Suggestions in a child tab show the tab name when the doc has only one top-level tab, and the child tab's text is part of the doc text
 - [x] Refreshing a withdrawn suggestion says it no longer exists (not "click Refresh to load it")
@@ -652,7 +649,6 @@ in Google Docs (or from Docreview) and then a sync, so they belong to the live s
 ### Cross-source suggestion matching
 - [ ] Gmail notification for a thread-linked suggestion joins its row by disco ID (no duplicate)
 - [ ] Gmail notification for a suggestion the sync can't see (no comment access) inserts one INBOX row keyed by disco ID; a repeat notification adds nothing
-- [ ] Disco-only row (Gmail-first) and an old suggest.*-only row for the same suggestion are merged by the next thread sync — one row remains
 
 ---
 

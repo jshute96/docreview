@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { CommentStatus, DocRole } from "@prisma/client";
-import { computeSuggestionStatusUpdate, strongerUserStatus, suggestionShouldUnarchive, type SuggestionThreadState } from "./suggestion-status";
+import { computeSuggestionStatusUpdate, suggestionShouldUnarchive, type SuggestionThreadState } from "./suggestion-status";
 
 /** A thread that was just closed by one accept/reject post. */
 function closed(overrides: Partial<SuggestionThreadState>): SuggestionThreadState {
@@ -42,16 +42,5 @@ describe("computeSuggestionStatusUpdate — closing", () => {
   it("leaves a muted suggestion muted even when I close it", () => {
     const s = closed({ iResolvedIt: true, lastResolveAction: "reject", replyAuthorMeFlags: [true] });
     expect(computeSuggestionStatusUpdate(doc, { status: CommentStatus.MUTED }, 0, s)).toBeUndefined();
-  });
-});
-
-describe("strongerUserStatus", () => {
-  it("prefers Muted over Archived over Inbox, in either order", () => {
-    const { INBOX, ARCHIVED, MUTED } = CommentStatus;
-    expect(strongerUserStatus(INBOX, ARCHIVED)).toBe(ARCHIVED);
-    expect(strongerUserStatus(ARCHIVED, INBOX)).toBe(ARCHIVED);
-    expect(strongerUserStatus(ARCHIVED, MUTED)).toBe(MUTED);
-    expect(strongerUserStatus(MUTED, INBOX)).toBe(MUTED);
-    expect(strongerUserStatus(INBOX, INBOX)).toBe(INBOX);
   });
 });

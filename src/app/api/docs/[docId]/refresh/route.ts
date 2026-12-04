@@ -169,14 +169,11 @@ export async function POST(
           ...(commentResult?.comments ? { comments: commentResult.comments } : {}),
           // The flag must travel with the threads: a doc we couldn't read must
           // not look like a doc with no suggestions left open.
-          ...(docDataResult
-            ? {
-                ...(docDataResult.suggestionThreads ? { suggestionThreads: docDataResult.suggestionThreads } : {}),
-                ...(docDataResult.suggestionsUnavailable
-                  ? { suggestionsUnavailable: docDataResult.suggestionsUnavailable }
-                  : {}),
-              }
-            : {}),
+          ...(!docDataResult
+            ? {}
+            : docDataResult.suggestionsUnavailable
+              ? { suggestionsUnavailable: docDataResult.suggestionsUnavailable }
+              : { suggestionThreads: docDataResult.suggestionThreads }),
         },
       });
 
