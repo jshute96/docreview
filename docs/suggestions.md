@@ -147,9 +147,7 @@ For each thread:
 The suggestion type comes from the summary label (Add → INSERT, Delete → DELETE, Replace →
 EDIT, anything else → OTHER).
 
-There is no content-hash matching: every row is found by an ID. (Older versions paired rows
-from different sources by a hash of the suggestion text; `suggestionContentHash` is no longer
-written or read and is marked for removal in the schema.)
+There is no content-hash matching: every row is found by an ID.
 
 ### Single-suggestion sync
 

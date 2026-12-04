@@ -75,7 +75,6 @@ Code kept for the move to Docs API suggestion threads (see docs/suggestions.md),
 every doc has synced with it. Check first that no suggestion row is missing either ID:
 `scripts/query_database.sh "SELECT count(*) FROM comments WHERE type = 'SUGGESTION' AND (google_comment_id IS NULL OR google_suggestion_id IS NULL)"`
 The query also counts rows that legitimately lack `google_suggestion_id`: ones a Gmail notification inserted that the thread sync hasn't linked — on docs without comment access (the sync never sees their threads), or where the sync hasn't run since, or the suggestion was withdrawn before it did (a full sync then resolves the row but can't link it). Only rows missing `google_comment_id` (old `suggest.*`-only rows), and disco-only rows on docs whose suggestions are readable and were synced after the row was created, need this code.
-* drop the deprecated `comments.suggestion_content_hash` column and its index (migration; needs schema review)
 * `parseSuggestionThread`: drop the `deleted: true` tombstone path — the Docs API drops deleted replies instead, so slots = live replies for suggestions
 * `getThreadInfoFromDoc` (bridge-to-extension.ts): drop the compatibility for extension builds before helper VERSION 5 that returned full suggestion objects
 * `syncComments`: drop the "suggestion read had no thread list" guard; make `DocDataResult` say threads are present whenever `suggestionsUnavailable` is unset

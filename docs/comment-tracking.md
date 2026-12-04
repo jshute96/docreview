@@ -32,7 +32,6 @@ filter and sort controls.
 | `assignedToMe` | Drive | The comment was assigned to me (derived from comment + reply `assigneeEmailAddress`; see limitation below) |
 | `mentionedMe` | Drive | I was @mentioned anywhere in the thread (comment or any reply). Cleared when `assignedToMe` is true (assignment takes precedence) |
 | `mentionedMeUnreplied` | Drive | `mentionedMe` is true and there's no reply/resolve by me after the last mention. Cleared when `assignedToMe` is true |
-| `suggestionContentHash` | — | **Deprecated, no longer written or read** (formerly a content hash for pairing suggestion rows across sources). To be dropped. |
 | `status` | User | `INBOX`, `ARCHIVED`, or `MUTED` — see below |
 
 ---

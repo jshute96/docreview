@@ -120,8 +120,6 @@ describe("mergeSuggestionsFromGmail", () => {
       driveCreatedAt: new Date("2026-03-20T15:00:00Z"),
       driveModifiedAt: new Date("2026-03-20T15:45:00Z"),
     });
-    // No content hash any more — matching is by disco ID only.
-    expect(data.suggestionContentHash).toBeUndefined();
     expect(result).toEqual({ inserted: 1, shouldUnarchive: true });
   });
 

@@ -1650,7 +1650,7 @@ describe("syncComments suggestion threads", () => {
   function suggestionRow(overrides: Record<string, unknown> = {}) {
     return dbComment({
       commentId: "sr1", type: "SUGGESTION", suggestionType: "INSERT",
-      googleCommentId: null, googleSuggestionId: "suggest.s1", suggestionContentHash: null,
+      googleCommentId: null, googleSuggestionId: "suggest.s1",
       ...overrides,
     });
   }
@@ -1678,7 +1678,6 @@ describe("syncComments suggestion threads", () => {
       mentionedMe: true, mentionedMeUnreplied: true, status: CommentStatus.INBOX,
       driveCreatedAt: new Date("2026-03-01T10:00:00Z"),
     });
-    expect(row.suggestionContentHash).toBeUndefined();
     expect(result.shouldUnarchive).toBe(true);
   });
 
