@@ -12,7 +12,7 @@
  */
 
 import { defineConfig } from '@playwright/test';
-import { TEST_BASE_URL, TEST_PORT, buildServerCommand, PROJECT_ROOT } from '../shared/test-env';
+import { TEST_BASE_URL, TEST_PORT, buildServerCommand, PROJECT_ROOT, browserEnv } from '../shared/test-env';
 
 export default defineConfig({
   testDir: '.',
@@ -29,6 +29,7 @@ export default defineConfig({
   workers: 1, // tests share the two accounts, the fixture docs and the test database
   use: {
     baseURL: TEST_BASE_URL,
+    launchOptions: { env: browserEnv() },
     channel: 'chrome',
     screenshot: 'only-on-failure',
   },

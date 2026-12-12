@@ -115,7 +115,7 @@ by replacing the database name with `docreview_test`.
 
 | File | Purpose |
 |------|---------|
-| `shared/test-env.ts` | Test database URL, port, and server command builder |
+| `shared/test-env.ts` | Test database URL, port, server command builder, and temp folder for launched browsers |
 | `shared/test-db.ts` | Prisma client for test DB, used for DB assertions in tests |
 | `shared/test-drive.ts` | Google OAuth client for a test user, using OAuth tokens from test DB |
 | `shared/test-session.ts` | Docreview session cookie for a test user, from test DB |
@@ -164,7 +164,7 @@ testing/
   open-browser-with-extension.sh   — open Chrome with extension loaded
   test_users.json                  — test credentials (gitignored)
   shared/
-    test-env.ts                    — shared config (DB URL, port, server command)
+    test-env.ts                    — shared config (DB URL, port, server command, browser temp folder)
     test-db.ts                     — Prisma client for test DB (with base64 encoding)
     test-drive.ts                  — Google OAuth client for live tests
     test-session.ts                — docreview session cookie for live tests

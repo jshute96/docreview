@@ -14,7 +14,7 @@
  */
 
 import { defineConfig } from '@playwright/test';
-import { TEST_BASE_URL, TEST_PORT, buildServerCommand, PROJECT_ROOT } from '../shared/test-env';
+import { TEST_BASE_URL, TEST_PORT, buildServerCommand, PROJECT_ROOT, browserEnv } from '../shared/test-env';
 
 export default defineConfig({
   testDir: '.',
@@ -26,6 +26,7 @@ export default defineConfig({
   workers: 1, // tests share DB state and Drive comments
   use: {
     baseURL: TEST_BASE_URL,
+    launchOptions: { env: browserEnv() },
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',
   },

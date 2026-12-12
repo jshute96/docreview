@@ -10,7 +10,7 @@
 
 import { test as base, chromium, type BrowserContext, type Page, type Worker } from '@playwright/test';
 import * as path from 'path';
-import { PROJECT_ROOT } from '../shared/test-env';
+import { PROJECT_ROOT, browserEnv } from '../shared/test-env';
 
 const EXTENSION_DIR = path.join(PROJECT_ROOT, 'src', 'chrome-extension');
 
@@ -29,6 +29,7 @@ export const test = base.extend<ExtensionFixtures>({
     // Chromium's native headless mode which does support extensions.
     const context = await chromium.launchPersistentContext('', {
       headless: false,
+      env: browserEnv(),
       args: [
         '--headless=new',
         `--disable-extensions-except=${EXTENSION_DIR}`,

@@ -299,7 +299,7 @@ Shadcn/ui components:
 | `fixtures.json` | IDs and thread states of the fixture docs (gitignored) |
 | `open-browser-with-extension.sh` | Open Chromium with the Docreview extension loaded and a debugging port that the `extension-google` tests attach to |
 | `test_users.json` | Test account credentials (gitignored) |
-| `shared/test-env.ts` | Shared config: test DB URL, port 3010, server command builder |
+| `shared/test-env.ts` | Shared config: test DB URL, port 3010, server command builder, browser temp folder |
 | `shared/test-db.ts` | Prisma client for the test database (with base64 field encoding), used for DB assertions in tests |
 | `shared/test-drive.ts` | Google OAuth client for a test user, using OAuth tokens from the test database |
 | `shared/test-session.ts` | Docreview session cookie for a test user, read from the test database |

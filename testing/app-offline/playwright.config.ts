@@ -9,7 +9,7 @@
  */
 
 import { defineConfig } from '@playwright/test';
-import { TEST_BASE_URL, TEST_PORT, buildServerCommand, PROJECT_ROOT, getFirstTestUser } from '../shared/test-env';
+import { TEST_BASE_URL, TEST_PORT, buildServerCommand, PROJECT_ROOT, getFirstTestUser, browserEnv } from '../shared/test-env';
 
 const testUser = getFirstTestUser();
 
@@ -23,6 +23,7 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: TEST_BASE_URL,
+    launchOptions: { env: browserEnv() },
     channel: 'chrome',
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',

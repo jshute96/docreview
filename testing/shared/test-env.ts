@@ -3,9 +3,11 @@
  *
  * Reads the production .env, derives the test DATABASE_URL, and provides
  * constants used by all Playwright configs that run a real docreview instance.
+ * Also gives the environment for the browsers that any test config launches.
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 const PROJECT_DIR = path.resolve(__dirname, '../..');
@@ -62,6 +64,37 @@ export function buildServerCommand(opts: { offline?: boolean; userId?: string } 
 
 /** Project root directory */
 export const PROJECT_ROOT = PROJECT_DIR;
+
+/**
+ * Temp folder for the browsers that the tests launch, given to them as TMPDIR.
+ *
+ * Browsers leave empty folders in their temp folder. Chrome starts a component
+ * download at launch, and a browser that closes before the download finishes
+ * leaves its `com.google.Chrome.chrome_chrome_url_fetcher_.*` folder behind
+ * (`--disable-component-update` doesn't stop this download). A Chromium that
+ * is killed leaves its `org.chromium.Chromium.*` folder. Setting TMPDIR puts
+ * these leftovers here instead of in /tmp.
+ */
+const BROWSER_TMPDIR = path.join(os.tmpdir(), 'docreview-test-browser');
+
+/**
+ * The environment for a browser that a test launches, with TMPDIR set to
+ * BROWSER_TMPDIR. Deletes the entries there that are over a day old. Test
+ * browsers run for minutes, so no running browser still uses an entry that old.
+ */
+export function browserEnv(): Record<string, string | undefined> {
+  fs.mkdirSync(BROWSER_TMPDIR, { recursive: true });
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  for (const name of fs.readdirSync(BROWSER_TMPDIR)) {
+    const entry = path.join(BROWSER_TMPDIR, name);
+    try {
+      if (fs.statSync(entry).mtimeMs < cutoff) fs.rmSync(entry, { recursive: true, force: true });
+    } catch {
+      // The cleanup is best effort. Another test worker may have deleted it first.
+    }
+  }
+  return { ...process.env, TMPDIR: BROWSER_TMPDIR };
+}
 
 /**
  * Look up a test user by email from test_users.json.
