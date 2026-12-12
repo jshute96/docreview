@@ -74,8 +74,11 @@ export const PROJECT_ROOT = PROJECT_DIR;
  * (`--disable-component-update` doesn't stop this download). A Chromium that
  * is killed leaves its `org.chromium.Chromium.*` folder. Setting TMPDIR puts
  * these leftovers here instead of in /tmp.
+ *
+ * The folder name has the OS username, because a folder that one OS user made
+ * can't be written by another OS user on the same machine.
  */
-const BROWSER_TMPDIR = path.join(os.tmpdir(), 'docreview-test-browser');
+const BROWSER_TMPDIR = path.join(os.tmpdir(), `docreview-test-browser-${os.userInfo().username}`);
 
 /**
  * The environment for a browser that a test launches, with TMPDIR set to
