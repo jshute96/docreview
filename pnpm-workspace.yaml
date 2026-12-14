@@ -21,3 +21,6 @@ overrides:
   # the lockfile resolves to these versions without overrides.
   vite: ^8.2.4
   happy-dom: ^21.0.4
+  # @typescript-eslint/typescript-estree pins minimatch 11.0.9, which has a
+  # low-severity audit finding.  Remove once it depends on >=11.0.10.
+  minimatch@11: ^11.0.10

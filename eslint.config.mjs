@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     ".next-test-interactive/**",
     ".chrome-test-profile/**",
     ".chrome-test-extension-profile/**",
+    // Chrome profiles for the live Google tests, with downloaded extension code.
+    "testing/**/.auth/**",
     ".playwright-mcp/**",
     "test-results/**",
     "playwright-report/**",
